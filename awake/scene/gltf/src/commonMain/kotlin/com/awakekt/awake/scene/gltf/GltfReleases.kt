@@ -9,6 +9,7 @@ import com.awakekt.awake.asset.gltf.GltfMesh
 import com.awakekt.awake.asset.gltf.LoadedSkinnedScene
 import com.awakekt.awake.core.host.DeviceProfile
 import com.awakekt.awake.core.host.readDeviceProfile
+import com.awakekt.awake.scene.runtime.SceneMeshLevels
 
 /**
  * Which models a [GltfAssetResolver] lets go of the CPU copies of once they are uploaded, and what it
@@ -55,6 +56,21 @@ internal class GltfReleases {
         kept -= path
         droppedMeshes.removeAll { belongsTo(it, path) }
         releasedMaterials.removeAll { belongsTo(it, path) }
+    }
+
+    /** Whether any LOD level mesh in [levels] has dropped its CPU geometry. */
+    fun hasDroppedLevel(levels: SceneMeshLevels?): Boolean {
+        val meshes = if (droppedMeshes.isEmpty()) null else levels?.meshes
+        var dropped = false
+        if (meshes != null) {
+            for (i in 0 until meshes.size) {
+                if (meshes[i] in droppedMeshes) {
+                    dropped = true
+                    break
+                }
+            }
+        }
+        return dropped
     }
 
     /** The dropped mesh keys of model [path]. */

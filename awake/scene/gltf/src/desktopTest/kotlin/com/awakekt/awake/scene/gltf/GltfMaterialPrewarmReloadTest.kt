@@ -26,7 +26,8 @@ import com.awakekt.awake.scene.runtime.SceneMeshLoad
 import com.awakekt.awake.scene.runtime.SceneRenderableKey
 import com.awakekt.awake.scene.runtime.prewarm
 import com.awakekt.awake.scene.runtime.runPrewarms
-import com.sun.management.ThreadMXBean
+import com.awakekt.awake.testing.allocation.assertAllocatesNothing
+import com.awakekt.awake.testing.allocation.readAllocation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +35,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import java.lang.management.ManagementFactory
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.io.encoding.Base64
@@ -46,15 +46,14 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * Regression and zero-allocation tests for `gltf-material:` resolution during [prewarm] (#2001):
- * - A resolver swap (as in an in-place scene switch) while the GPU mesh remains in `retainedMeshes`
- * - `GltfSceneRetention` LRU eviction (`forget`) while the GPU mesh remains in `retainedMeshes`
- * - Nonexistent models and invalid material slots fail cleanly without looping
- * - Steady-state [runPrewarms] stepping and fast-path material checks allocate zero bytes per frame
+ * Verifies `gltf-material:` reload during [prewarm] and zero-allocation stepping (#2001).
+ *
+ * Covers resolver swaps while GPU meshes stay in `retainedMeshes`, `GltfSceneRetention` LRU
+ * eviction while GPU meshes stay retained, missing models and invalid material slots failing
+ * cleanly without looping, and zero-allocation steady-state [runPrewarms] stepping.
  */
 @OptIn(ExperimentalEncodingApi::class)
 class GltfMaterialPrewarmReloadTest {
-
     @Test
     fun prewarmResolvesGltfMaterialAfterResolverSwapWhenMeshIsStillRetained() = runTest {
         val reads = mutableListOf<String>()
@@ -262,14 +261,7 @@ class GltfMaterialPrewarmReloadTest {
 
     private fun assertZeroAlloc(label: String, action: () -> Unit) {
         repeat(WARMUP) { action() }
-        val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
-        val windows = LongArray(WINDOWS)
-        repeat(WINDOWS) { window ->
-            val before = bean.currentThreadAllocatedBytes
-            repeat(FRAMES) { action() }
-            windows[window] = bean.currentThreadAllocatedBytes - before
-        }
-        assertEquals(0L, windows.min(), "$label allocated in every window: ${windows.toList()}")
+        assertAllocatesNothing(readAllocation(FRAMES) { repeat(FRAMES) { action() } }, label)
     }
 
     private suspend fun runPrewarmsUntil(library: SceneAssetLibrary, done: () -> Boolean) {
@@ -364,7 +356,6 @@ class GltfMaterialPrewarmReloadTest {
         const val RETAINED_BUDGET_BYTES = 1024L * 1024L
         const val HELD_PREWARMS = 64
         const val WARMUP = 20_000
-        const val WINDOWS = 5
         const val FRAMES = 1_000
         const val ATTEMPTS = 400
         const val WAIT_MILLIS = 5L

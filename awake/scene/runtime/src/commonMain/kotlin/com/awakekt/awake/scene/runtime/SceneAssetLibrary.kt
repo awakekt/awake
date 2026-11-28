@@ -365,9 +365,9 @@ class SceneAssetLibrary(
     }
 
     private fun resolverForMaterialLoad(name: String): SceneAssetResolver? {
-        if (name in materialFactories || name in materials || (retainedMaterials.isNotEmpty() && NamedMaterialKey(name) in retainedMaterials)) {
-            return null
-        }
+        val isHeld = name in materialFactories || name in materials
+        val isRetained = retainedMaterials.isNotEmpty() && NamedMaterialKey(name) in retainedMaterials
+        if (isHeld || isRetained) return null
         var found: SceneAssetResolver? = null
         for (i in 0 until dynamicResolvers.size) {
             val resolver = dynamicResolvers[i]

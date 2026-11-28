@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reload unpreloaded `gltf-material:` models during scene prewarm and eliminate per-frame prewarm queue allocations (#2001).** `GltfAssetResolver.loadMaterial()` now reloads the backing `.glb`/`.gltf` model when it is not yet preloaded in the active resolver (such as after an in-place scene switch in `ProjectSceneRunner.switchTo()` or `GltfSceneRetention` LRU eviction while the GPU mesh remains built or retained in `SceneAssetLibrary`), preventing spurious `No scene material named 'gltf-material:...'` prewarm errors and first-draw hitches. Eliminated intermediate collection allocations in `GltfAssetResolver.loadMaterial()` / `releaseUploadedImages()` and per-frame snapshot, closure, iterator, and label allocations in `ScenePrewarmQueue` and `SceneAssetLibrary`.
+
 ## [0.87.1] - 2026-11-28
 
 ### Fixed

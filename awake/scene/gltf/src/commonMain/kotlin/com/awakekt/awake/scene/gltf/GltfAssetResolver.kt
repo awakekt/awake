@@ -40,8 +40,6 @@ import com.awakekt.awake.render.texture.PbrImageSet
 import com.awakekt.awake.render.texture.TextureAsset
 import com.awakekt.awake.render.texture.TextureFiltering
 import com.awakekt.awake.render.texture.asReleasingGpuImageSource
-import com.awakekt.awake.render.texture.needsDecode
-import com.awakekt.awake.render.texture.releaseImageData
 import com.awakekt.awake.scene.rendering.mesh.PbrMaterial
 import com.awakekt.awake.scene.runtime.SceneAppLifecycleRuntime
 import com.awakekt.awake.scene.runtime.SceneAssetResolver
@@ -371,20 +369,8 @@ class GltfAssetResolver(
     override fun loadMesh(name: String, scope: CoroutineScope): SceneMeshLoad? {
         if (!canResolveMesh(name)) return null
         val path = modelPath(name)
-        val needsLevel = releases.droppedMeshes.isNotEmpty() && hasDroppedLevel(meshLevels(name))
+        val needsLevel = releases.hasDroppedLevel(meshLevels(name))
         return if (!isPreloaded(path) || name in releases.droppedMeshes || needsLevel) loadModel(path, scope) else null
-    }
-
-    private fun hasDroppedLevel(levels: SceneMeshLevels?): Boolean {
-        val meshes = levels?.meshes ?: return false
-        var dropped = false
-        for (i in 0 until meshes.size) {
-            if (meshes[i] in releases.droppedMeshes) {
-                dropped = true
-                break
-            }
-        }
-        return dropped
     }
 
     // A resolver like this one, for a load to read a model into off the frame thread.
@@ -713,57 +699,13 @@ class GltfAssetResolver(
         val key = name.removePrefix(GLTF_MATERIAL_PREFIX)
         val path = materialModelPath(key)
         return when {
-            // Let go of once uploaded: the model is read again, which brings its images back.
+            // Released once uploaded, or not preloaded here (scene switch / LRU eviction): reload the model.
             key in releases.releasedMaterials -> loadModel(path, scope)
-            // Not preloaded in this resolver (e.g. after a scene switch or LRU eviction): read the
-            // model so its material resolves even when the library still holds or retains its mesh.
             !isPreloaded(path) -> if (canResolveMesh(path)) loadModel(path, scope) else null
-            else -> decodePendingMaterial(key, scope)
+            else -> loadedMaterials[key].let {
+                decodePendingMaterialImages(skinnedPartTextures[key], it?.texture, skinnedPartPbr[key], it?.pbrImages, scope)
+            }
         }
-    }
-
-    private fun decodePendingMaterial(key: String, scope: CoroutineScope): SceneMeshLoad? {
-        val loaded = loadedMaterials[key]
-        val skinnedTexture = skinnedPartTextures[key]
-        val loadedTexture = loaded?.texture
-        val skinnedPbr = skinnedPartPbr[key]
-        val loadedPbr = loaded?.pbrImages
-        val needsDecode = skinnedTexture?.needsDecode == true ||
-            loadedTexture?.needsDecode == true ||
-            pbrNeedsDecode(skinnedPbr) ||
-            pbrNeedsDecode(loadedPbr)
-        if (!needsDecode) return null
-        val pending = ArrayList<GpuImageSource>(MAX_MATERIAL_DECODE_IMAGES)
-        if (skinnedTexture?.needsDecode == true) pending.add(skinnedTexture)
-        if (loadedTexture?.needsDecode == true) pending.add(loadedTexture)
-        collectPendingPbrImages(skinnedPbr, pending)
-        collectPendingPbrImages(loadedPbr, pending)
-        return GltfImageDecodeLoad(pending, scope)
-    }
-
-    private fun pbrNeedsDecode(pbr: PbrImageSet?): Boolean = pbr != null && (
-        pbr.metallicRoughness?.needsDecode == true ||
-            pbr.normal?.needsDecode == true ||
-            pbr.occlusion?.needsDecode == true ||
-            pbr.emissive?.needsDecode == true
-        )
-
-    private fun collectPendingPbrImages(pbr: PbrImageSet?, out: MutableList<GpuImageSource>) {
-        if (pbr == null) return
-        pbr.metallicRoughness?.takeIf { it.needsDecode }?.let(out::add)
-        pbr.normal?.takeIf { it.needsDecode }?.let(out::add)
-        pbr.occlusion?.takeIf { it.needsDecode }?.let(out::add)
-        pbr.emissive?.takeIf { it.needsDecode }?.let(out::add)
-    }
-
-    private fun releasePbrImageData(pbr: PbrImageSet?): Boolean {
-        if (pbr == null) return false
-        var released = false
-        pbr.metallicRoughness?.let { if (it.releaseImageData()) released = true }
-        pbr.normal?.let { if (it.releaseImageData()) released = true }
-        pbr.occlusion?.let { if (it.releaseImageData()) released = true }
-        pbr.emissive?.let { if (it.releaseImageData()) released = true }
-        return released
     }
 
     override fun canResolveMaterial(name: String): Boolean =
@@ -808,13 +750,7 @@ class GltfAssetResolver(
         val path = materialModelPath(key)
         if (!releases.isReleasable(path)) return
         val loaded = loadedMaterials[key]
-        // Every image, not only the first: short-circuit `||` would stop at the first one released.
-        var released = false
-        skinnedPartTextures[key]?.let { if (it.releaseImageData()) released = true }
-        loaded?.texture?.let { if (it.releaseImageData()) released = true }
-        if (releasePbrImageData(skinnedPartPbr[key])) released = true
-        if (releasePbrImageData(loaded?.pbrImages)) released = true
-        if (released) {
+        if (releaseMaterialImages(skinnedPartTextures[key], loaded?.texture, skinnedPartPbr[key], loaded?.pbrImages)) {
             releases.releasedMaterials += key
             // Drop raw image bytes still pinned on the skinned scene/parts now that every texture has been extracted.
             loadedScenes[path]?.let { loadedScenes[path] = it.withoutImageBytes() }
@@ -939,7 +875,6 @@ private val log = Logger("scene.gltf")
 internal const val PRIMITIVE_MESH_PREFIX = "gltf-primitive:"
 private const val GLTF_MATERIAL_PREFIX = "gltf-material:"
 private const val UNTEXTURED_MATERIAL = "lit-shadow"
-private const val MAX_MATERIAL_DECODE_IMAGES = 5
 
 // What a material whose image fails to upload draws: white, so the model's base colour factor shows as it is.
 private val PLAIN_TEXTURE = TextureAsset(byteArrayOf(-1, -1, -1, -1), 1, 1)

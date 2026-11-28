@@ -152,20 +152,21 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
             loading.toList()
         }
         try {
-            for (i in 0 until snapshot.size) {
-                if (!prewarm.isPending) break
-                val entry = snapshot[i]
+            var i = 0
+            while (i < snapshot.size && prewarm.isPending) {
+                val entry = snapshot[i++]
                 val (key, load) = entry
-                if (!load.poll()) continue
-                loading.remove(entry)
-                load.close()
-                val failure = load.failure
-                if (failure == null) {
-                    prewarm.pendingRenderables.addFirst(key)
-                } else {
-                    val label = "${key.mesh} + ${key.material}"
-                    log.error(failure) { "Can't prewarm $label: what it loads first failed (${failure.message})." }
-                    prewarm.settle(label, failure)
+                if (load.poll()) {
+                    loading.remove(entry)
+                    load.close()
+                    val failure = load.failure
+                    if (failure == null) {
+                        prewarm.pendingRenderables.addFirst(key)
+                    } else {
+                        val label = "${key.mesh} + ${key.material}"
+                        log.error(failure) { "Can't prewarm $label: what it loads first failed (${failure.message})." }
+                        prewarm.settle(label, failure)
+                    }
                 }
             }
         } finally {
