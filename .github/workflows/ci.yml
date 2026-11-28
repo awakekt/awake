@@ -1070,15 +1070,15 @@ jobs:
       - name: Resolve the wait for Core on Central
         run: scripts/gradle-retry.sh ./gradlew waitForCoreCentral -Pawake.waitForCoreVersion="${{ steps.release.outputs.version }}" --dry-run --no-configuration-cache
 
-  # awake-plugins built against this change's Core, so a Core change that breaks the plugins or makes
+  # awakekt/game-kits built against this change's Core, so a Core change that breaks the kits or makes
   # them allocate more fails here, before a release. Core 0.28.0 shipped a canvas read that allocated
-  # every frame (#1169); only the plugins' HUD allocation scorecard (rpg-hud-studio's install path)
-  # caught it, after the release, and 0.28.1 had to fix it.
+  # every frame (#1169); only the HUD allocation scorecard caught it, after the release, and 0.28.1
+  # had to fix it.
   #
-  # awake-plugins is private, so this reads it with PLUGINS_READ_TOKEN, a fine-grained token with
+  # awakekt/game-kits is private, so this reads it with PLUGINS_READ_TOKEN, a fine-grained token with
   # Contents read-only on that one repository. Without the secret (a fork, Dependabot, or before the
   # owner adds it) the job skips with a notice rather than failing. The token reaches only the checkout,
-  # which keeps no credentials, so neither Core's build nor the plugins' can read it; the job's own
+  # which keeps no credentials, so neither Core's build nor the kits' can read it; the job's own
   # GITHUB_TOKEN is read-only. Not a required check yet (docs/release-process.md, "Plugins consumer").
   plugins-consumer:
     name: Plugins consumer
@@ -1089,20 +1089,20 @@ jobs:
     permissions:
       contents: read
     env:
-      # A version no release uses, so the plugins resolve exactly what this run publishes.
+      # A version no release uses, so the kits resolve exactly what this run publishes.
       CORE_VERSION: 0.0.0-plugins-consumer
-      # The awake-plugins branch to build: main, unless the repository variable names another (one
+      # The game-kits branch to build: main, unless the repository variable names another (one
       # already moved to a newer Core, while main catches up).
       PLUGINS_REF: ${{ vars.AWAKE_PLUGINS_REF || 'main' }}
 
     steps:
-      - name: Check access to awake-plugins
+      - name: Check access to game-kits
         id: access
         env:
           PLUGINS_READ_TOKEN: ${{ secrets.PLUGINS_READ_TOKEN }}
         run: |
           if [[ -z "$PLUGINS_READ_TOKEN" ]]; then
-            message="Skipped: the PLUGINS_READ_TOKEN secret is not available to this run (a fork or Dependabot pull request, or the secret is not set), and awake-plugins is private."
+            message="Skipped: the PLUGINS_READ_TOKEN secret is not available to this run (a fork or Dependabot pull request, or the secret is not set), and awakekt/game-kits is private."
             echo "::notice title=Plugins consumer skipped::$message"
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -1116,19 +1116,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Checkout awake-plugins
+      - name: Checkout game-kits
         if: steps.access.outputs.enabled == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: awakekt/awake-plugins
+          repository: awakekt/game-kits
           ref: ${{ env.PLUGINS_REF }}
           token: ${{ secrets.PLUGINS_READ_TOKEN }}
-          path: awake-plugins
+          path: game-kits
           persist-credentials: false
 
-      # The Core projects the plugins' catalog names and everything they depend on, or the build that
+      # The Core projects the kits' catalog names and everything they depend on, or the build that
       # publishes them. A pull request is diffed against its merged base, as the Changelog job is.
-      - name: Does this change reach the plugins?
+      - name: Does this change reach the kits?
         id: reach
         if: steps.access.outputs.enabled == 'true'
         env:
@@ -1136,10 +1136,10 @@ jobs:
         run: |
           base="$BASE_SHA"
           if [[ "$base" == 'HEAD^1' ]]; then base=$(git rev-parse HEAD^1); fi
-          reach=$(tools/check_plugins_consumer.sh affected awake-plugins "$base" HEAD)
+          reach=$(tools/check_plugins_consumer.sh affected game-kits "$base" HEAD)
           echo "run=$reach" >> "$GITHUB_OUTPUT"
           if [[ "$reach" != 'true' ]]; then
-            message="Skipped: nothing this change touches reaches a Core module awake-plugins uses ($(tools/check_plugins_consumer.sh modules awake-plugins | wc -l) projects)."
+            message="Skipped: nothing this change touches reaches a Core module game-kits uses ($(tools/check_plugins_consumer.sh modules game-kits | wc -l) projects)."
             echo "::notice title=Plugins consumer skipped::$message"
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -1157,7 +1157,7 @@ jobs:
         with:
           cache-provider: basic
 
-      # awake-plugins' own settings don't list Central's mirror; this lists it right before Central in
+      # game-kits' own settings don't list Central's mirror; this lists it right before Central in
       # every build this job runs (#1592). Central has answered these runners 429 and wrong 404s.
       - name: List Central's mirror before Central in every build
         if: steps.reach.outputs.run == 'true'
@@ -1166,55 +1166,55 @@ jobs:
           mkdir -p "$init_d"
           cp scripts/central-mirror-before.init.gradle.kts "$init_d/"
 
-      # JVM and wasm only: the plugins' ABI dumps take the wasm klib. No natives, Android or iOS.
+      # JVM and wasm only: the kits' ABI dumps take the wasm klib. No natives, Android or iOS.
       - name: Publish this change's Core locally
         if: steps.reach.outputs.run == 'true'
-        run: tools/check_plugins_consumer.sh publish awake-plugins "$CORE_VERSION"
+        run: tools/check_plugins_consumer.sh publish game-kits "$CORE_VERSION"
 
-      - name: Point awake-plugins at it
+      - name: Point game-kits at it
         if: steps.reach.outputs.run == 'true'
-        run: tools/check_plugins_consumer.sh point awake-plugins "$CORE_VERSION"
+        run: tools/check_plugins_consumer.sh point game-kits "$CORE_VERSION"
 
-      - name: Plugin JVM tests (plain and obfuscated)
+      - name: Kit JVM tests (plain and obfuscated)
         id: tests
         if: steps.reach.outputs.run == 'true'
-        run: tools/check_plugins_consumer.sh test awake-plugins "$CORE_VERSION"
+        run: tools/check_plugins_consumer.sh test game-kits "$CORE_VERSION"
 
       # Allocations are the gate; shared-runner throughput is reported, not enforced.
-      - name: HUD scorecard (allocation gate, rpg-hud-studio install included)
+      - name: HUD scorecard (allocation gate)
         id: scorecard
         if: ${{ !cancelled() && steps.reach.outputs.run == 'true' && steps.tests.outcome != 'skipped' }}
-        run: tools/check_plugins_consumer.sh scorecard awake-plugins "$CORE_VERSION"
+        run: tools/check_plugins_consumer.sh scorecard game-kits "$CORE_VERSION"
 
       - name: Scorecard summary
         if: ${{ !cancelled() && (steps.scorecard.outcome == 'success' || steps.scorecard.outcome == 'failure') }}
-        working-directory: awake-plugins
+        working-directory: game-kits
         env:
           SCORECARD_OUTCOME: ${{ steps.scorecard.outcome }}
         run: |
-          # pluginScorecard writes its table even when its own gate fails, but not when a task it depends
+          # kitScorecard writes its table even when its own gate fails, but not when a task it depends
           # on failed first; the report task then writes what was measured, marking the rest unverified.
           if [[ "$SCORECARD_OUTCOME" != 'success' ]]; then
             ../tools/check_plugins_consumer.sh report . "$CORE_VERSION"
           fi
           {
-            echo "### awake-plugins HUD scorecard against Core $CORE_VERSION ($PLUGINS_REF)"
+            echo "### game-kits HUD scorecard against Core $CORE_VERSION ($PLUGINS_REF)"
             sed -n '/HUD-SCORECARDS:START/,/HUD-SCORECARDS:END/p' README.md | sed '1d;$d'
             echo
-            for card in docs/scorecards/rpg-hud*.md; do
+            for card in docs/scorecards/hud*.md; do
               echo "- $(basename "$card" .md): $(grep -m1 '^Required gates:' "$card" || echo 'no result')"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload plugin test reports and scorecards
+      - name: Upload kit test reports and scorecards
         if: ${{ !cancelled() && steps.reach.outputs.run == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugins-consumer-reports
           path: |
-            awake-plugins/docs/scorecards/
-            awake-plugins/tools/hud-benchmarks/build/reports/benchmarks/
-            awake-plugins/plugins/*/*/build/reports/tests/
-            awake-plugins/plugins/*/*/build/reports/scorecard/
+            game-kits/docs/scorecards/
+            game-kits/tools/hud-benchmarks/build/reports/benchmarks/
+            game-kits/kits/*/*/build/reports/tests/
+            game-kits/kits/*/*/build/reports/scorecard/
           if-no-files-found: ignore
           retention-days: 14

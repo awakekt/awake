@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 // CI only: lists Google's mirror of Maven Central right before Central in every build Gradle runs, for
-// builds whose own settings don't, such as the awake-plugins checkout the Plugins consumer job builds
+// builds whose own settings don't, such as the game-kits checkout the Plugins consumer job builds
 // (#1592). CI copies it into the Gradle User Home's init.d, so every `./gradlew` in that job gets it.
 //
 // Before, not after: a 429 or 5xx ends the lookup at the repository that answers it, and Central

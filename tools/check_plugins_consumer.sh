@@ -3,10 +3,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-# Builds awake-plugins against this working tree's Core, published to Maven Local, so a Core change
-# that breaks the plugins or makes them allocate more fails on the Core pull request that causes it,
+# Builds awakekt/game-kits against this working tree's Core, published to Maven Local, so a Core change
+# that breaks the kits or makes them allocate more fails on the Core pull request that causes it,
 # not after a release. Core 0.28.0 shipped a canvas read that allocated every frame (#1169); only
-# awake-plugins' HUD allocation scorecard caught it, after the release, and it took 0.28.1 to fix.
+# the HUD allocation scorecard caught it, after the release, and it took 0.28.1 to fix.
 #
 # The plugins name the Core modules they use in their version catalog (gradle/libs.versions.toml,
 # `version.ref = "awake"`). This publishes those modules and every Core project they depend on, and
@@ -53,7 +53,7 @@ catalog_projects() {
     group="${coordinate%%:*}"
     name="${coordinate#*:}"
     [[ "$group" == com.awakekt.awake || "$group" == com.awakekt.awake.* ]] || continue
-    [[ "$group" == com.awakekt.awake.plugins* ]] && continue
+    [[ "$group" == com.awakekt.awake.plugins* || "$group" == com.awakekt.game.kits* ]] && continue
     path=":awake$(tr . : <<< "${group#com.awakekt.awake}"):$name"
     if [[ ! -f "$ENGINE_ROOT/$(module_dir "$path")/build.gradle.kts" ]]; then
       echo "The plugins' catalog names $coordinate, which is no Core project ($path)." >&2
@@ -131,7 +131,7 @@ publish() {
     -Pawake.version="$version" --no-configuration-cache --stacktrace)
 }
 
-# Whether the plugins' settings take the Core version from -Pawake.version (awakekt/awake-plugins#127).
+# Whether the kits' settings take the Core version from -Pawake.version (awakekt/game-kits#127).
 reads_version_property() {
   grep -q 'gradleProperty("awake.version")' "$1/settings.gradle.kts"
 }
@@ -145,7 +145,7 @@ point() {
   core_kotlin=$(sed -nE 's/^kotlin *= *"([^"]+)"/\1/p' "$ENGINE_ROOT/gradle/libs.versions.toml" | head -n 1)
   if [[ -n "$core_kotlin" && -f "$catalog" ]] && grep -qE '^kotlin *= *"' "$catalog"; then
     sed -i.bak -E "s/^kotlin *= *\"[^\"]*\"/kotlin = \"$core_kotlin\"/" "$catalog" && rm -f "$catalog.bak"
-    echo "==> awake-plugins aligned to Core Kotlin $core_kotlin"
+    echo "==> game-kits aligned to Core Kotlin $core_kotlin"
   fi
   core_gradle=$(sed -n 's/^distributionUrl=//p' "$ENGINE_ROOT/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
   core_sha=$(sed -n 's/^distributionSha256Sum=//p' "$ENGINE_ROOT/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
@@ -156,44 +156,44 @@ point() {
     fi
     printf 'distributionUrl=%s\n' "$core_gradle" >> "$wrapper.tmp"
     mv "$wrapper.tmp" "$wrapper"
-    echo "==> awake-plugins aligned to Core Gradle wrapper ($core_gradle)"
+    echo "==> game-kits aligned to Core Gradle wrapper ($core_gradle)"
   fi
   if reads_version_property "$plugins"; then
-    echo "==> awake-plugins builds against Core $version through -Pawake.version; its awake version is unchanged"
+    echo "==> game-kits builds against Core $version through -Pawake.version; its awake version is unchanged"
     return
   fi
   grep -qE '^awake *= *"' "$catalog" || { echo "No 'awake = \"...\"' version in $catalog" >&2; exit 1; }
   sed -i.bak -E "s/^awake *= *\"[^\"]*\"/awake = \"$version\"/" "$catalog" && rm -f "$catalog.bak"
-  echo "==> awake-plugins now builds against Core $version"
+  echo "==> game-kits now builds against Core $version"
   grep -E '^awake *=' "$catalog"
 }
 
 # Linux cross-compiles Apple klibs by default, and those need Core's, which only a Mac publishes. Off,
-# the iOS targets are skipped here as they are on the plugins' own Windows CI.
+# the iOS targets are skipped here as they are on the kits' own Windows CI.
 NO_APPLE_KLIBS=-Pkotlin.native.enableKlibsCrossCompilation=false
-# publish() skips publishAndroidPublicationToMavenLocal, so skip optional Android targets in awake-plugins too.
-NO_ANDROID=-Pawake.plugins.android=false
+# publish() skips publishAndroidPublicationToMavenLocal, so skip optional Android targets in game-kits too.
+NO_ANDROID=-Pgame.kits.android=false
 
-# Every plugin's JVM suite, on its own jar and on the R8-renamed one a game ships, which also proves
-# R8 still resolves everything the plugins reach in Core.
+# Every kit's JVM suite, on its own jar and on the R8-renamed one a game ships, which also proves
+# R8 still resolves everything the kits reach in Core.
 run_tests() {
   (cd "$1" && ./gradlew jvmTest jvmObfuscatedTest "$NO_APPLE_KLIBS" "$NO_ANDROID" -Pawake.version="$2" --continue \
     --max-workers=2 --stacktrace)
 }
 
 # The HUD modules' ABI, coverage and source gates, the zero-allocation read ratchet, and the JMH
-# allocation gate: B/op within 10% of config/scorecards/hud-baselines.json, which is where
-# rpg-hud-studio's install path is held. Nothing changes on the plugins' side, so HEAD is the base
-# their detekt baseline is compared with. Throughput stays informational on a shared runner.
+# allocation gate: B/op within 10% of config/scorecards/hud-baselines.json. Nothing changes on the
+# kits' side, so HEAD is the base their detekt baseline is compared with. Throughput stays informational
+# on a shared runner.
 scorecard() {
-  (cd "$1" && ./gradlew pluginScorecard "$NO_APPLE_KLIBS" "$NO_ANDROID" -Pawake.version="$2" --continue \
+  (cd "$1" && ./gradlew kitScorecard "$NO_APPLE_KLIBS" "$NO_ANDROID" -Pawake.version="$2" --continue \
     -Pscorecard.baseRef=HEAD --max-workers=2 --stacktrace)
 }
 
-# The table pluginScorecard writes even when its own gate fails, but not when a task it depends on failed
+# The table kitScorecard writes even when its own gate fails, but not when a task it depends on failed
 # first: this writes what was measured and marks the rest unverified. It never fails the step itself.
 report() {
-  (cd "$1" && ./gradlew pluginScorecardReport "$NO_ANDROID" -Pawake.version="$2" --max-workers=2) || true
+  (cd "$1" && ./gradlew kitScorecardReport "$NO_ANDROID" -Pawake.version="$2" --max-workers=2) || true
 }
 
 command="${1:-}"
