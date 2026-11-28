@@ -158,15 +158,16 @@ class GltfMaterialPrewarmReloadTest {
 
     @Test
     fun prewarmFailsCleanlyForMissingModelAndInvalidSlotWithoutLooping() = runTest {
-        var validReads = 0
+        var skinnedReads = 0
         var missingReads = 0
+        val skinnedBytes = skinnedTexturedTriangle().encodeToByteArray()
         val resolver = GltfAssetResolver().apply {
             setAssetSource(
                 AssetSource { path ->
                     when (path.value) {
-                        EFFECT_PATH -> {
-                            validReads++
-                            Result.success(STATIC_TEXTURED_GLTF.encodeToByteArray())
+                        SKINNED_PATH -> {
+                            skinnedReads++
+                            Result.success(skinnedBytes)
                         }
                         MISSING_PATH -> {
                             missingReads++
@@ -199,11 +200,11 @@ class GltfMaterialPrewarmReloadTest {
             missing.close()
 
             val badSlot = runtime.prewarm(
-                SceneAssetReferences(renderables = setOf(SceneRenderableKey("unit-mesh", "gltf-material:$EFFECT_PATH#99"))),
+                SceneAssetReferences(renderables = setOf(SceneRenderableKey("unit-mesh", "gltf-material:$SKINNED_PATH#99"))),
             )
             runPrewarmsUntil(library) { badSlot.isReady }
-            assertEquals(setOf("unit-mesh + gltf-material:$EFFECT_PATH#99"), badSlot.failed.keys)
-            assertEquals(1, validReads, "valid model with unknown material slot is read once and fails without looping")
+            assertEquals(setOf("unit-mesh + gltf-material:$SKINNED_PATH#99"), badSlot.failed.keys)
+            assertEquals(1, skinnedReads, "valid model with unknown material slot is read once and fails without looping")
             badSlot.close()
         } finally {
             game.dispose()
@@ -351,6 +352,7 @@ class GltfMaterialPrewarmReloadTest {
 
     private companion object {
         const val EFFECT_PATH = "assets/fx/spark.gltf"
+        const val SKINNED_PATH = "assets/fx/guardian.gltf"
         const val MISSING_PATH = "assets/fx/missing.glb"
         const val PENDING_MESH = "assets/fx/pending.model"
         const val RETAINED_BUDGET_BYTES = 1024L * 1024L

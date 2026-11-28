@@ -367,9 +367,9 @@ class GltfAssetResolver(
 
     /** [loadModel] for the model [name] is drawn from, when this resolves it and hasn't loaded that model. */
     override fun loadMesh(name: String, scope: CoroutineScope): SceneMeshLoad? {
-        if (!canResolveMesh(name)) return null
         val path = modelPath(name)
-        val needsLevel = releases.hasDroppedLevel(meshLevels(name))
+        if (!path.endsWith(".gltf", ignoreCase = true) && !path.endsWith(".glb", ignoreCase = true)) return null
+        val needsLevel = releases.droppedMeshes.isNotEmpty() && releases.hasDroppedLevel(meshLevels(name))
         return if (!isPreloaded(path) || name in releases.droppedMeshes || needsLevel) loadModel(path, scope) else null
     }
 
