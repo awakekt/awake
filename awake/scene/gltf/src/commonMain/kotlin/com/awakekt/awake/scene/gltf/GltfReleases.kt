@@ -9,6 +9,7 @@ import com.awakekt.awake.asset.gltf.GltfMesh
 import com.awakekt.awake.asset.gltf.LoadedSkinnedScene
 import com.awakekt.awake.core.host.DeviceProfile
 import com.awakekt.awake.core.host.readDeviceProfile
+import com.awakekt.awake.scene.runtime.SceneMeshLevels
 
 /**
  * Which models a [GltfAssetResolver] lets go of the CPU copies of once they are uploaded, and what it
@@ -57,11 +58,28 @@ internal class GltfReleases {
         releasedMaterials.removeAll { belongsTo(it, path) }
     }
 
+    /** Whether any LOD level mesh in [levels] has dropped its CPU geometry. */
+    fun hasDroppedLevel(levels: SceneMeshLevels?): Boolean {
+        val meshes = if (droppedMeshes.isEmpty()) null else levels?.meshes
+        var dropped = false
+        if (meshes != null) {
+            for (i in 0 until meshes.size) {
+                if (meshes[i] in droppedMeshes) {
+                    dropped = true
+                    break
+                }
+            }
+        }
+        return dropped
+    }
+
     /** The dropped mesh keys of model [path]. */
-    fun droppedMeshesOf(path: String): List<String> = droppedMeshes.filter { belongsTo(it, path) }
+    fun droppedMeshesOf(path: String): List<String> =
+        if (droppedMeshes.isEmpty()) emptyList() else droppedMeshes.filter { belongsTo(it, path) }
 
     /** The released material keys of model [path]. */
-    fun releasedMaterialsOf(path: String): List<String> = releasedMaterials.filter { belongsTo(it, path) }
+    fun releasedMaterialsOf(path: String): List<String> =
+        if (releasedMaterials.isEmpty()) emptyList() else releasedMaterials.filter { belongsTo(it, path) }
 
     private fun belongsTo(key: String, path: String): Boolean {
         val base = GltfLodLevels.stripLevelPrefix(key)

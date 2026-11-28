@@ -295,23 +295,42 @@ class SceneAssetLibrary(
      * Where a resolver's texture [name] stands for a prewarm: [texture]'s answer, without its logging.
      * Asking starts the resolver's load, as drawing does.
      */
-    internal fun prewarmTexture(name: String): SceneTextureLoad? = dynamicResolvers.firstNotNullOfOrNull { it.texture(name) }
+    internal fun prewarmTexture(name: String): SceneTextureLoad? {
+        for (i in 0 until dynamicResolvers.size) {
+            dynamicResolvers[i].texture(name)?.let { return it }
+        }
+        return null
+    }
 
     /**
      * The load mesh [name] needs before it can be built, started or joined in [scope]; null when it can
      * be built now: one registered or already built, or one its resolver has loaded.
      */
     internal fun loadMesh(name: String, scope: CoroutineScope): SceneMeshLoad? {
-        if (name !in meshFactories && !isMeshBuilt(name)) {
-            dynamicResolvers.firstOrNull { it.canResolveMesh(name) }?.loadMesh(name, scope)?.let { return it }
-        }
-        return levelsOf(name)?.meshes?.firstNotNullOfOrNull { level ->
-            if (level in meshFactories || isMeshBuilt(level)) {
-                null
-            } else {
-                dynamicResolvers.firstOrNull { it.canResolveMesh(level) }?.loadMesh(level, scope)
+        var pending: SceneMeshLoad? = if (name !in meshFactories && !isMeshBuilt(name)) findMeshLoad(name, scope) else null
+        val levels = if (pending == null) levelsOf(name)?.meshes else null
+        if (levels != null) {
+            for (i in 0 until levels.size) {
+                val level = levels[i]
+                if (level !in meshFactories && !isMeshBuilt(level)) {
+                    pending = findMeshLoad(level, scope)
+                    if (pending != null) break
+                }
             }
         }
+        return pending
+    }
+
+    private fun findMeshLoad(name: String, scope: CoroutineScope): SceneMeshLoad? {
+        var load: SceneMeshLoad? = null
+        for (i in 0 until dynamicResolvers.size) {
+            val resolver = dynamicResolvers[i]
+            if (resolver.canResolveMesh(name)) {
+                load = resolver.loadMesh(name, scope)
+                break
+            }
+        }
+        return load
     }
 
     /**
@@ -321,19 +340,43 @@ class SceneAssetLibrary(
      * nothing to load for.
      */
     internal fun loadMaterial(name: String, scope: CoroutineScope, mipSkip: () -> Int = { 0 }): SceneMeshLoad? {
-        if (name in materialFactories || name in materials || NamedMaterialKey(name) in retainedMaterials) {
-            return null
+        val resolver = resolverForMaterialLoad(name) ?: return null
+        val hasShared = (sharedMaterials.isNotEmpty() || retainedMaterials.isNotEmpty()) &&
+            resolver.sharedMaterialKey(name)?.let { key ->
+                val activeMipSkip = mipSkip()
+                lastTextureMipSkip = activeMipSkip
+                val sharedKey = SharedMaterialKey(key, activeMipSkip)
+                sharedKey in sharedMaterials || sharedKey in retainedMaterials
+            } == true
+        return if (hasShared) null else resolver.loadMaterial(name, scope)
+    }
+
+    /** Zero-allocation overload for [ScenePrewarmQueue], reading mip-skip lazily from [runtime]. */
+    internal fun loadMaterial(name: String, scope: CoroutineScope, runtime: SceneAppLifecycleRuntime): SceneMeshLoad? {
+        val resolver = resolverForMaterialLoad(name) ?: return null
+        val hasShared = (sharedMaterials.isNotEmpty() || retainedMaterials.isNotEmpty()) &&
+            resolver.sharedMaterialKey(name)?.let { key ->
+                val activeMipSkip = runtime.renderer.textureMipSkip
+                lastTextureMipSkip = activeMipSkip
+                val sharedKey = SharedMaterialKey(key, activeMipSkip)
+                sharedKey in sharedMaterials || sharedKey in retainedMaterials
+            } == true
+        return if (hasShared) null else resolver.loadMaterial(name, scope)
+    }
+
+    private fun resolverForMaterialLoad(name: String): SceneAssetResolver? {
+        val isHeld = name in materialFactories || name in materials
+        val isRetained = retainedMaterials.isNotEmpty() && NamedMaterialKey(name) in retainedMaterials
+        if (isHeld || isRetained) return null
+        var found: SceneAssetResolver? = null
+        for (i in 0 until dynamicResolvers.size) {
+            val resolver = dynamicResolvers[i]
+            if (resolver.canResolveMaterial(name)) {
+                found = resolver
+                break
+            }
         }
-        return dynamicResolvers.firstOrNull { it.canResolveMaterial(name) }?.let { resolver ->
-            val hasShared = (sharedMaterials.isNotEmpty() || retainedMaterials.isNotEmpty()) &&
-                resolver.sharedMaterialKey(name)?.let { key ->
-                    val activeMipSkip = mipSkip()
-                    lastTextureMipSkip = activeMipSkip
-                    val sharedKey = SharedMaterialKey(key, activeMipSkip)
-                    sharedKey in sharedMaterials || sharedKey in retainedMaterials
-                } == true
-            if (hasShared) null else resolver.loadMaterial(name, scope)
-        }
+        return found
     }
 
     /** Whether [key] draws through a renderer factory of its own, so it holds nothing to prewarm. */
@@ -376,17 +419,21 @@ class SceneAssetLibrary(
     /** Builds [name] on first use and takes a reference to it; see [releaseMaterial]. */
     fun requireMaterial(runtime: SceneAppLifecycleRuntime, name: String): Material {
         frameThread.check("SceneAssetLibrary.requireMaterial")
-        val material = retainedMaterials.remove(NamedMaterialKey(name))?.also { revived ->
-            materials[name] = revived
+        val revived = if (retainedMaterials.isNotEmpty()) retainedMaterials.remove(NamedMaterialKey(name)) else null
+        val material = revived?.also {
+            materials[name] = it
         } ?: materials.getOrPut(name) { resolveMaterial(runtime, name) }
         materialHolders[name] = (materialHolders[name] ?: 0) + 1
         return material
     }
 
-    private fun resolveMaterial(runtime: SceneAppLifecycleRuntime, name: String): Material =
-        materialFactories[name]?.invoke(runtime)
-            ?: dynamicResolvers.firstNotNullOfOrNull { resolver -> resolveMaterialFromResolver(resolver, runtime, name) }
-            ?: error("No scene material named '$name' is registered or could be resolved by installed plugins.")
+    private fun resolveMaterial(runtime: SceneAppLifecycleRuntime, name: String): Material {
+        materialFactories[name]?.let { return it(runtime) }
+        for (i in 0 until dynamicResolvers.size) {
+            resolveMaterialFromResolver(dynamicResolvers[i], runtime, name)?.let { return it }
+        }
+        error("No scene material named '$name' is registered or could be resolved by installed plugins.")
+    }
 
     private fun resolveMaterialFromResolver(
         resolver: SceneAssetResolver,
@@ -504,13 +551,21 @@ class SceneAssetLibrary(
 
     internal fun retainedMaterialCount(): Int = retainedMaterials.size
 
-    internal fun isMaterialRetained(name: String): Boolean = retainedMaterials.isNotEmpty() && (
-        NamedMaterialKey(name) in retainedMaterials ||
-            dynamicResolvers.any { resolver ->
-                resolver.canResolveMaterial(name) &&
-                    resolver.sharedMaterialKey(name)?.let { SharedMaterialKey(it, lastTextureMipSkip) in retainedMaterials } == true
+    internal fun isMaterialRetained(name: String): Boolean {
+        if (retainedMaterials.isEmpty()) return false
+        var retained = NamedMaterialKey(name) in retainedMaterials
+        if (!retained) {
+            for (i in 0 until dynamicResolvers.size) {
+                val resolver = dynamicResolvers[i]
+                val key = if (resolver.canResolveMaterial(name)) resolver.sharedMaterialKey(name) else null
+                if (key != null && SharedMaterialKey(key, lastTextureMipSkip) in retainedMaterials) {
+                    retained = true
+                    break
+                }
             }
-        )
+        }
+        return retained
+    }
 
     /**
      * Whether mesh [name] is built now, held by a renderer or retained, so a renderer can take it with

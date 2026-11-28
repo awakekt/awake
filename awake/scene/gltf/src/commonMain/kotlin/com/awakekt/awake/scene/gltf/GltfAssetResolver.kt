@@ -40,8 +40,6 @@ import com.awakekt.awake.render.texture.PbrImageSet
 import com.awakekt.awake.render.texture.TextureAsset
 import com.awakekt.awake.render.texture.TextureFiltering
 import com.awakekt.awake.render.texture.asReleasingGpuImageSource
-import com.awakekt.awake.render.texture.needsDecode
-import com.awakekt.awake.render.texture.releaseImageData
 import com.awakekt.awake.scene.rendering.mesh.PbrMaterial
 import com.awakekt.awake.scene.runtime.SceneAppLifecycleRuntime
 import com.awakekt.awake.scene.runtime.SceneAssetResolver
@@ -369,10 +367,10 @@ class GltfAssetResolver(
 
     /** [loadModel] for the model [name] is drawn from, when this resolves it and hasn't loaded that model. */
     override fun loadMesh(name: String, scope: CoroutineScope): SceneMeshLoad? {
-        if (!canResolveMesh(name)) return null
         val path = modelPath(name)
-        val needsLevel = meshLevels(name)?.meshes?.any { it in releases.droppedMeshes } == true
-        return path.takeIf { !isPreloaded(it) || name in releases.droppedMeshes || needsLevel }?.let { loadModel(it, scope) }
+        if (!path.endsWith(".gltf", ignoreCase = true) && !path.endsWith(".glb", ignoreCase = true)) return null
+        val needsLevel = releases.droppedMeshes.isNotEmpty() && releases.hasDroppedLevel(meshLevels(name))
+        return if (!isPreloaded(path) || name in releases.droppedMeshes || needsLevel) loadModel(path, scope) else null
     }
 
     // A resolver like this one, for a load to read a model into off the frame thread.
@@ -691,22 +689,22 @@ class GltfAssetResolver(
         if (lodLevels.isLevelKey(name)) null else lodLevels.levels(name, modelPath(name))
 
     /**
-     * Decodes off the frame thread, in [scope], the images material [name] is made from whose pixels
-     * were let go once a material made from them was uploaded, so making it again decodes nothing on
-     * the frame thread (#1619); null when none need it.
+     * Loads the model file behind [name] off the frame thread when its images were let go once
+     * uploaded or when this resolver has not preloaded the model (e.g. after a scene switch or
+     * LRU eviction while the GPU mesh is still retained), or decodes off the frame thread any
+     * retained images whose pixels were let go (#1619); null when ready to build on the frame thread.
      */
     override fun loadMaterial(name: String, scope: CoroutineScope): SceneMeshLoad? {
-        val key = name.takeIf { it.startsWith("gltf-material:") }?.removePrefix("gltf-material:") ?: return null
-        val loaded = loadedMaterials[key]
-        val images = listOfNotNull(skinnedPartTextures[key], loaded?.texture) +
-            skinnedPartPbr[key]?.maps.orEmpty().filterNotNull() +
-            loaded?.pbrImages?.maps.orEmpty().filterNotNull()
-        val pending = images.filter { it.needsDecode }
+        if (!name.startsWith(GLTF_MATERIAL_PREFIX)) return null
+        val key = name.removePrefix(GLTF_MATERIAL_PREFIX)
+        val path = materialModelPath(key)
         return when {
-            // Let go of once uploaded: the model is read again, which brings its images back.
-            key in releases.releasedMaterials -> loadModel(materialModelPath(key), scope)
-            pending.isEmpty() -> null
-            else -> GltfImageDecodeLoad(pending, scope)
+            // Released once uploaded, or not preloaded here (scene switch / LRU eviction): reload the model.
+            key in releases.releasedMaterials -> loadModel(path, scope)
+            !isPreloaded(path) -> if (canResolveMesh(path)) loadModel(path, scope) else null
+            else -> loadedMaterials[key].let {
+                decodePendingMaterialImages(skinnedPartTextures[key], it?.texture, skinnedPartPbr[key], it?.pbrImages, scope)
+            }
         }
     }
 
@@ -747,17 +745,12 @@ class GltfAssetResolver(
 
     // A releasable model's images go once a material is made from them; loadMaterial reads the model again first.
     private fun releaseUploadedImages(name: String) {
-        val key = name.takeIf { it.startsWith("gltf-material:") }?.removePrefix("gltf-material:") ?: return
+        if (!name.startsWith(GLTF_MATERIAL_PREFIX)) return
+        val key = name.removePrefix(GLTF_MATERIAL_PREFIX)
         val path = materialModelPath(key)
         if (!releases.isReleasable(path)) return
         val loaded = loadedMaterials[key]
-        val images = listOfNotNull(skinnedPartTextures[key], loaded?.texture) +
-            skinnedPartPbr[key]?.maps.orEmpty().filterNotNull() +
-            loaded?.pbrImages?.maps.orEmpty().filterNotNull()
-        // Every image, not only the first: `any` would stop at the first one it let go of.
-        var released = false
-        for (image in images) released = image.releaseImageData() || released
-        if (released) {
+        if (releaseMaterialImages(skinnedPartTextures[key], loaded?.texture, skinnedPartPbr[key], loaded?.pbrImages)) {
             releases.releasedMaterials += key
             // Drop raw image bytes still pinned on the skinned scene/parts now that every texture has been extracted.
             loadedScenes[path]?.let { loadedScenes[path] = it.withoutImageBytes() }
@@ -880,6 +873,7 @@ class GltfAssetResolver(
 private val log = Logger("scene.gltf")
 
 internal const val PRIMITIVE_MESH_PREFIX = "gltf-primitive:"
+private const val GLTF_MATERIAL_PREFIX = "gltf-material:"
 private const val UNTEXTURED_MATERIAL = "lit-shadow"
 
 // What a material whose image fails to upload draws: white, so the model's base colour factor shows as it is.

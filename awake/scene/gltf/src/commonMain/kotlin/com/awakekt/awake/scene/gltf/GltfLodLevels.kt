@@ -96,7 +96,7 @@ internal class GltfLodLevels(private val meshes: MutableMap<String, MeshGeometry
     }
 
     /** Whether [name] is a level's mesh key rather than a full mesh's. */
-    fun isLevelKey(name: String): Boolean = LEVEL_PREFIX.containsMatchIn(name)
+    fun isLevelKey(name: String): Boolean = findLevelPrefix(name) >= 0
 
     /** The model path a level key [name] belongs to, with its `lod<k>:` prefix removed. */
     fun baseKey(name: String): String = stripLevelPrefix(name)
@@ -127,11 +127,36 @@ internal class GltfLodLevels(private val meshes: MutableMap<String, MeshGeometry
 
     internal companion object {
         const val DEFAULT_BASE_COVERAGE = 0.25f
-        val LEVEL_PREFIX = Regex("lod\\d+:")
 
-        /** Removes any `lod<k>:` prefix from [name]. */
-        fun stripLevelPrefix(name: String): String = name.replace(LEVEL_PREFIX, "")
+        /** Removes any `lod<k>:` prefix from [name] without allocating when none is present. */
+        fun stripLevelPrefix(name: String): String {
+            val start = findLevelPrefix(name)
+            if (start < 0) return name
+            val end = levelPrefixEnd(name, start)
+            return if (start == 0) name.substring(end) else name.substring(0, start) + name.substring(end)
+        }
     }
+}
+
+private const val LOD_TAG = "lod"
+
+private fun findLevelPrefix(name: String): Int {
+    var index = name.indexOf(LOD_TAG)
+    var found = -1
+    while (index >= 0) {
+        if (levelPrefixEnd(name, index) >= 0) {
+            found = index
+            break
+        }
+        index = name.indexOf(LOD_TAG, index + LOD_TAG.length)
+    }
+    return found
+}
+
+private fun levelPrefixEnd(name: String, start: Int): Int {
+    var cursor = start + LOD_TAG.length
+    while (cursor < name.length && name[cursor] in '0'..'9') cursor++
+    return if (cursor > start + LOD_TAG.length && cursor < name.length && name[cursor] == ':') cursor + 1 else -1
 }
 
 private fun ByteArray.startsWithGlbMagic(): Boolean =

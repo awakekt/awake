@@ -17,6 +17,11 @@ import com.awakekt.awake.render.texture.GpuImageSource
 internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
     private val open = mutableListOf<ScenePrewarm>()
 
+    // Reusable per-frame scratch buffers so stepping open prewarms allocates nothing in steady state;
+    // always cleared at the end of step()/pollModels() and on dispose() so no references are retained.
+    private val stepSnapshot = ArrayList<ScenePrewarm>()
+    private val loadSnapshot = ArrayList<Pair<SceneRenderableKey, SceneMeshLoad>>()
+
     /** Bytes of new mesh one [step] may upload; one mesh is uploaded whatever its size. */
     var frameBudgetBytes: Long = Long.MAX_VALUE
 
@@ -34,22 +39,45 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
 
     /** Polls each pending prewarm's textures, and builds renderables until the frame's budget is spent. */
     fun step() {
-        if (open.isEmpty()) return
+        if (!hasActivePrewarms()) return
         var spent = 0L
-        // A copy: a progress callback may close a prewarm, or open another, while this runs.
-        for (prewarm in open.toList()) {
-            if (prewarm.isGivenUp) prewarm.close()
-            if (!prewarm.isPending) continue
-            pollTextures(prewarm)
-            pollModels(prewarm)
-            prewarm.audioClips.poll(prewarm, prewarm.scope)
-            prewarm.particleImages.poll(prewarm, prewarm.scope)
-            while (prewarm.isPending && prewarm.pendingRenderables.isNotEmpty() && spent < frameBudgetBytes) {
-                val key = prewarm.pendingRenderables.removeFirst()
-                if (!startedLoading(prewarm, key)) spent += build(prewarm, key)
-            }
-            prewarm.finishIfDone()
+        // A snapshot: a progress callback may close a prewarm, or open another, while this runs.
+        val snapshot = if (stepSnapshot.isEmpty()) {
+            for (i in 0 until open.size) stepSnapshot.add(open[i])
+            stepSnapshot
+        } else {
+            open.toList()
         }
+        try {
+            for (i in 0 until snapshot.size) {
+                val prewarm = snapshot[i]
+                if (prewarm.isGivenUp) prewarm.close()
+                if (!prewarm.isPending) continue
+                pollTextures(prewarm)
+                pollModels(prewarm)
+                prewarm.audioClips.poll(prewarm, prewarm.scope)
+                prewarm.particleImages.poll(prewarm, prewarm.scope)
+                while (prewarm.isPending && prewarm.pendingRenderables.isNotEmpty() && spent < frameBudgetBytes) {
+                    val key = prewarm.pendingRenderables.removeFirst()
+                    if (!startedLoading(prewarm, key)) spent += build(prewarm, key)
+                }
+                prewarm.finishIfDone()
+            }
+        } finally {
+            if (snapshot === stepSnapshot) stepSnapshot.clear()
+        }
+    }
+
+    private fun hasActivePrewarms(): Boolean {
+        var active = false
+        for (i in 0 until open.size) {
+            val prewarm = open[i]
+            if (prewarm.isPending || prewarm.isGivenUp) {
+                active = true
+                break
+            }
+        }
+        return active
     }
 
     /**
@@ -58,6 +86,8 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
      * still loading is not, as a scene switched while it loaded stops it on purpose.
      */
     fun dispose() {
+        stepSnapshot.clear()
+        loadSnapshot.clear()
         val all = open.toList()
         open.clear()
         all.forEach { prewarm ->
@@ -72,6 +102,7 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
     }
 
     private fun pollTextures(prewarm: ScenePrewarm) {
+        if (prewarm.pendingTextures.isEmpty()) return
         val names = prewarm.pendingTextures.iterator()
         while (names.hasNext() && prewarm.isPending) {
             val name = names.next()
@@ -100,7 +131,7 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
             null
         } else {
             library.loadMesh(key.mesh, prewarm.scope)
-                ?: library.loadMaterial(key.material, prewarm.scope) { prewarm.runtime.renderer.textureMipSkip }
+                ?: library.loadMaterial(key.material, prewarm.scope, prewarm.runtime)
         }
         if (load != null) prewarm.loadingModels += key to load
         return load != null
@@ -111,21 +142,35 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
      * first, and one whose model failed to load settles as failed.
      */
     private fun pollModels(prewarm: ScenePrewarm) {
-        // A copy: settling calls the progress callback, which may close the prewarm and its loads.
-        for (entry in prewarm.loadingModels.toList()) {
-            if (!prewarm.isPending) return
-            val (key, load) = entry
-            if (!load.poll()) continue
-            prewarm.loadingModels.remove(entry)
-            load.close()
-            val failure = load.failure
-            if (failure == null) {
-                prewarm.pendingRenderables.addFirst(key)
-            } else {
-                val label = "${key.mesh} + ${key.material}"
-                log.error(failure) { "Can't prewarm $label: what it loads first failed (${failure.message})." }
-                prewarm.settle(label, failure)
+        val loading = prewarm.loadingModels
+        if (loading.isEmpty()) return
+        // A snapshot: settling calls the progress callback, which may close the prewarm and its loads.
+        val snapshot = if (loadSnapshot.isEmpty()) {
+            for (i in 0 until loading.size) loadSnapshot.add(loading[i])
+            loadSnapshot
+        } else {
+            loading.toList()
+        }
+        try {
+            var i = 0
+            while (i < snapshot.size && prewarm.isPending) {
+                val entry = snapshot[i++]
+                val (key, load) = entry
+                if (load.poll()) {
+                    loading.remove(entry)
+                    load.close()
+                    val failure = load.failure
+                    if (failure == null) {
+                        prewarm.pendingRenderables.addFirst(key)
+                    } else {
+                        val label = "${key.mesh} + ${key.material}"
+                        log.error(failure) { "Can't prewarm $label: what it loads first failed (${failure.message})." }
+                        prewarm.settle(label, failure)
+                    }
+                }
             }
+        } finally {
+            if (snapshot === loadSnapshot) loadSnapshot.clear()
         }
     }
 
@@ -136,9 +181,8 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
     // TooGenericExceptionCaught: a factory or resolver reports a mesh it can't build in its own exception type.
     @Suppress("TooGenericExceptionCaught")
     private fun build(prewarm: ScenePrewarm, key: SceneRenderableKey): Long {
-        val label = "${key.mesh} + ${key.material}"
         if (library.hasCustomRenderer(key)) {
-            prewarm.settle(label, null)
+            prewarm.settleSucceeded()
             return 0
         }
         var uploaded = 0L
@@ -146,9 +190,13 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
             uploaded += hold(prewarm, key.mesh)
             library.requireMaterial(prewarm.runtime, key.material)
             prewarm.heldMaterials += key.material
-            library.levelsOf(key.mesh)?.meshes?.forEach { level -> uploaded += hold(prewarm, level) }
-            prewarm.settle(label, null)
+            val levels = library.levelsOf(key.mesh)?.meshes
+            if (levels != null) {
+                for (i in 0 until levels.size) uploaded += hold(prewarm, levels[i])
+            }
+            prewarm.settleSucceeded()
         } catch (failure: Exception) {
+            val label = "${key.mesh} + ${key.material}"
             log.error(failure) { "Can't prewarm $label: ${failure.message}. It builds when it is first drawn instead." }
             prewarm.settle(label, failure)
         }

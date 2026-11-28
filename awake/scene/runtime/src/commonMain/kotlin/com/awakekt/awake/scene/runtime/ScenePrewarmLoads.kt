@@ -63,6 +63,7 @@ internal class ScenePrewarmLoads<T : Any>(
 
     /** Settles each path that finished loading, or failed, since the last frame. */
     fun poll(prewarm: ScenePrewarm, scope: CoroutineScope) {
+        if (pending.isEmpty()) return
         val paths = pending.iterator()
         while (paths.hasNext() && prewarm.isPending) {
             val path = paths.next()
