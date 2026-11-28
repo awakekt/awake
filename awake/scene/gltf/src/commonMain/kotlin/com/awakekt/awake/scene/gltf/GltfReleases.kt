@@ -58,10 +58,12 @@ internal class GltfReleases {
     }
 
     /** The dropped mesh keys of model [path]. */
-    fun droppedMeshesOf(path: String): List<String> = droppedMeshes.filter { belongsTo(it, path) }
+    fun droppedMeshesOf(path: String): List<String> =
+        if (droppedMeshes.isEmpty()) emptyList() else droppedMeshes.filter { belongsTo(it, path) }
 
     /** The released material keys of model [path]. */
-    fun releasedMaterialsOf(path: String): List<String> = releasedMaterials.filter { belongsTo(it, path) }
+    fun releasedMaterialsOf(path: String): List<String> =
+        if (releasedMaterials.isEmpty()) emptyList() else releasedMaterials.filter { belongsTo(it, path) }
 
     private fun belongsTo(key: String, path: String): Boolean {
         val base = GltfLodLevels.stripLevelPrefix(key)

@@ -171,6 +171,107 @@ class ProjectPrewarmTest {
         prewarm.close()
     }
 
+    @Test
+    fun aPrewarmedGltfMaterialResolvesAfterAnInPlaceSceneSwitch() = runTest {
+        val files = mapOf(
+            "awake.project.json" to MANIFEST,
+            "scenes/main.scene.json" to SCENE,
+            "scenes/next.scene.json" to NEXT_SCENE,
+            EFFECT to texturedTriangleGltf(),
+        )
+        val project = loadProject(
+            AssetSource { path ->
+                readsLock.withLock { reads += path.value }
+                runCatching { files.getValue(path.value).encodeToByteArray() }
+            },
+        )
+        val game = app {
+            scene("play") {
+                retainedMeshBudgetBytes(RETAINED_BUDGET_BYTES)
+                runProject(project)
+            }
+        }
+        game.ready(TestRenderer())
+        val runtime = game.requireService<SceneAppLifecycleRuntime>()
+        val switch = game.requireService<SceneSwitch>()
+        val library = runtime.requireAssetLibrary()
+        val effectNode = node(EFFECT, "gltf-material:$EFFECT")
+
+        try {
+            game.update(DELTA, WIDTH, HEIGHT)
+            // Prewarm in Scene A, then release so the GPU mesh stays in retainedMeshes across the switch.
+            val first = runtime.prewarm(effectNode)
+            game.updateUntil { first.isReady }
+            assertEquals(emptyMap(), first.failed)
+            first.close()
+            assertTrue(library.isMeshRetained(EFFECT))
+
+            // Switch in place to Scene B, whose fresh GltfAssetResolver did not preload EFFECT.
+            switch.request("scenes/next.scene.json")
+            game.updateUntil { project.scene.name == "next" }
+            assertFalse(project.models.isPreloaded(EFFECT))
+
+            val second = runtime.prewarm(effectNode)
+            game.updateUntil { second.isReady }
+            assertEquals(emptyMap(), second.failed, "prewarm reloads EFFECT so gltf-material: resolves after an in-place scene switch")
+
+            val spawned = runtime.spawn(project, effectNode)
+            assertNotNull(runtime.world.get<MeshRenderer>(spawned.root), "the effect draws on its spawn frame")
+            assertTrue(spawned.unattachedRenderables.isEmpty())
+            second.close()
+        } finally {
+            game.dispose()
+        }
+    }
+
+    @Test
+    fun anInFlightPrewarmSpanningASceneSwitchReloadsIntoTheNextScene() = runTest {
+        held = CompletableDeferred()
+        val files = mapOf(
+            "awake.project.json" to MANIFEST,
+            "scenes/main.scene.json" to SCENE,
+            "scenes/next.scene.json" to NEXT_SCENE,
+            EFFECT to texturedTriangleGltf(),
+        )
+        val project = loadProject(
+            AssetSource { path ->
+                readsLock.withLock { reads += path.value }
+                if (path.value == EFFECT) holdRead()
+                runCatching { files.getValue(path.value).encodeToByteArray() }
+            },
+        )
+        val game = app {
+            scene("play") {
+                retainedMeshBudgetBytes(RETAINED_BUDGET_BYTES)
+                runProject(project)
+            }
+        }
+        game.ready(TestRenderer())
+        val runtime = game.requireService<SceneAppLifecycleRuntime>()
+        val switch = game.requireService<SceneSwitch>()
+        val effectNode = node(EFFECT, "gltf-material:$EFFECT")
+
+        try {
+            game.update(DELTA, WIDTH, HEIGHT)
+            val prewarm = runtime.prewarm(effectNode)
+            game.updateUntil { readsOf(EFFECT) == 1 }
+            assertFalse(prewarm.isReady)
+
+            // Switch to Scene B while Scene A's prewarm load is still in flight.
+            switch.request("scenes/next.scene.json")
+            game.updateUntil { project.scene.name == "next" }
+
+            held?.complete(Unit)
+            held = null
+            game.updateUntil { prewarm.isReady }
+            assertEquals(emptyMap(), prewarm.failed, "an in-flight prewarm across a scene switch reloads into the next scene")
+            assertTrue(project.models.isPreloaded(EFFECT))
+            prewarm.close()
+        } finally {
+            game.dispose()
+        }
+    }
+
     private suspend fun play(onFrame: ((SceneHostServices) -> Unit)? = null): Triple<LoadedProject, AwakeAppLifecycle, SceneAppLifecycleRuntime> {
         val files = mapOf("awake.project.json" to MANIFEST, "scenes/main.scene.json" to SCENE, HELD to triangleGltf())
         val capabilities = if (onFrame == null) {
@@ -227,7 +328,8 @@ class ProjectPrewarmTest {
     // In real time: the loads run on the session's dispatcher, not the test's virtual clock.
     private suspend fun awaitReal(block: suspend () -> Unit) = withContext(Dispatchers.Default) { withTimeout(TIMEOUT_MILLIS) { block() } }
 
-    private fun node(model: String): SceneNode = SceneLoader.decode(REMOTE.replace("\"$HELD\"", "\"$model\"")).nodes.single()
+    private fun node(model: String, material: String = MATERIAL): SceneNode =
+        SceneLoader.decode(REMOTE.replace("\"$HELD\"", "\"$model\"").replace("\"$MATERIAL\"", "\"$material\"")).nodes.single()
 
     private class TestRenderer :
         NoopRenderer(),
@@ -263,6 +365,36 @@ class ProjectPrewarmTest {
         """.trimIndent()
     }
 
+    /** One unskinned textured triangle, its buffer and 1x1 PNG embedded. */
+    private fun texturedTriangleGltf(): String {
+        val positions = floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        val buffer = ByteArray(positions.size * 4 + 8)
+        positions.forEachIndexed { index, value ->
+            val bits = value.toRawBits()
+            for (byte in 0 until 4) buffer[index * 4 + byte] = (bits ushr (byte * 8)).toByte()
+        }
+        buffer[positions.size * 4 + 2] = 1
+        buffer[positions.size * 4 + 4] = 2
+        return """
+        {
+          "asset": {"version": "2.0"},
+          "buffers": [{"uri": "data:application/octet-stream;base64,${Base64.encode(buffer)}", "byteLength": ${buffer.size}}],
+          "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 6}],
+          "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0]},
+            {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}
+          ],
+          "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+          "textures": [{"source": 0}],
+          "images": [{"uri": "data:image/png;base64,$PIXEL_PNG"}],
+          "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+          "nodes": [{"name": "Body", "mesh": 0}],
+          "scenes": [{"nodes": [0]}],
+          "scene": 0
+        }
+        """.trimIndent()
+    }
+
     private companion object {
         const val DELTA = 1f / 60f
         const val WIDTH = 800f
@@ -270,13 +402,17 @@ class ProjectPrewarmTest {
         const val ATTEMPTS = 400
         const val WAIT_MILLIS = 5L
         const val TIMEOUT_MILLIS = 5_000L
+        const val RETAINED_BUDGET_BYTES = 1024L * 1024L
         const val MATERIAL = "lit-shadow"
+        const val PIXEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
         /** A model the scene never places, as an item picked up at runtime is. */
         const val HELD = "models/lantern.gltf"
+        const val EFFECT = "models/spark.gltf"
         const val MISSING = "models/missing.gltf"
         const val MANIFEST = """{"formatVersion":1,"id":"com.example.harbor-town","name":"Harbor Town","version":"1.0.0","entryScene":"scenes/main.scene.json"}"""
         const val SCENE = """{ "version": 1, "name": "harbor", "nodes": [ { "name": "Dock" } ] }"""
+        const val NEXT_SCENE = """{ "version": 1, "name": "next", "nodes": [ { "name": "Pier" } ] }"""
         const val REMOTE = """
 { "version": 1, "nodes": [
   { "name": "Lantern", "components": [ { "component": "meshRenderer", "mesh": "$HELD", "material": "$MATERIAL" } ] }

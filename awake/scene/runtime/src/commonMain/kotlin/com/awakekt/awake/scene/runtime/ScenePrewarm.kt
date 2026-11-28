@@ -147,6 +147,11 @@ class ScenePrewarm internal constructor(
         onProgress(settled, total)
     }
 
+    internal fun settleSucceeded() {
+        settled++
+        onProgress(settled, total)
+    }
+
     // Whether any renderable, texture, clip or image is still waiting to be built, loaded or polled.
     private val hasWork: Boolean
         get() = pendingRenderables.isNotEmpty() || pendingTextures.isNotEmpty() || loadingModels.isNotEmpty() ||

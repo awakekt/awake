@@ -573,6 +573,8 @@ internal class PlayingModels(var target: GltfAssetResolver) : SceneAssetResolver
     override fun loadMesh(name: String, scope: CoroutineScope): SceneMeshLoad? = target.loadMesh(name, scope)
 
     override fun loadMaterial(name: String, scope: CoroutineScope): SceneMeshLoad? = target.loadMaterial(name, scope)
+
+    override fun trimMemory() = target.trimMemory()
 }
 
 /**
