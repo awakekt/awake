@@ -1,1 +1,0 @@
-- Point the `Plugins consumer` CI job and `tools/check_plugins_consumer.sh` at `awakekt/game-kits` (`kits/*/*`, `docs/scorecards/hud*.md`, `-Pgame.kits.android=false`, and `kitScorecard` / `kitScorecardReport`).
