@@ -80,16 +80,18 @@ fun MotionEvent.syncAwakeGamepadInput(input: Input): Boolean {
  * that axis. The hat is -1 to 1, up and left negative, and a trigger 0 to 1.
  */
 internal fun applyAndroidGamepadAxes(hatX: Float?, hatY: Float?, leftTrigger: Float?, rightTrigger: Float?, input: Input) {
-    if (hatX != null) {
-        input.setGamepadButton(GamepadButton.DpadLeft, hatX <= -AXIS_PRESSED)
-        input.setGamepadButton(GamepadButton.DpadRight, hatX >= AXIS_PRESSED)
+    input.withLock {
+        if (hatX != null) {
+            input.setGamepadButton(GamepadButton.DpadLeft, hatX <= -AXIS_PRESSED)
+            input.setGamepadButton(GamepadButton.DpadRight, hatX >= AXIS_PRESSED)
+        }
+        if (hatY != null) {
+            input.setGamepadButton(GamepadButton.DpadUp, hatY <= -AXIS_PRESSED)
+            input.setGamepadButton(GamepadButton.DpadDown, hatY >= AXIS_PRESSED)
+        }
+        if (leftTrigger != null) input.setGamepadButton(GamepadButton.LeftTrigger, leftTrigger >= AXIS_PRESSED)
+        if (rightTrigger != null) input.setGamepadButton(GamepadButton.RightTrigger, rightTrigger >= AXIS_PRESSED)
     }
-    if (hatY != null) {
-        input.setGamepadButton(GamepadButton.DpadUp, hatY <= -AXIS_PRESSED)
-        input.setGamepadButton(GamepadButton.DpadDown, hatY >= AXIS_PRESSED)
-    }
-    if (leftTrigger != null) input.setGamepadButton(GamepadButton.LeftTrigger, leftTrigger >= AXIS_PRESSED)
-    if (rightTrigger != null) input.setGamepadButton(GamepadButton.RightTrigger, rightTrigger >= AXIS_PRESSED)
 }
 
 private fun isFromController(source: Int): Boolean =

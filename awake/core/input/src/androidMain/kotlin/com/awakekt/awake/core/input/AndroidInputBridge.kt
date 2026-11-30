@@ -24,15 +24,19 @@ private fun MotionEvent.syncMouse(input: Input): Boolean {
     val secondary = buttonState and MotionEvent.BUTTON_SECONDARY != 0
     return when (actionMasked) {
         MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-            input.setSecondaryPointer(secondary)
-            // A right-click must not also read as a primary press, or it would activate
-            // whatever widget it opened the context menu over.
-            input.setPointer(down = !secondary, x = x, y = y)
+            input.withLock {
+                input.setSecondaryPointer(secondary)
+                // A right-click must not also read as a primary press, or it would activate
+                // whatever widget it opened the context menu over.
+                input.setPointer(down = !secondary, x = x, y = y)
+            }
             true
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-            input.setSecondaryPointer(false)
-            input.setPointer(down = false, x = x, y = y)
+            input.withLock {
+                input.setSecondaryPointer(false)
+                input.setPointer(down = false, x = x, y = y)
+            }
             true
         }
         else -> false
@@ -63,30 +67,34 @@ internal inline fun syncAndroidTouches(
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> ALL_LIFTED
         else -> return false
     }
-    // Android reports no pinch: the first two fingers still down give it, about their midpoint.
-    var first = -1
-    var second = -1
-    for (index in 0 until count) {
-        val down = lifted != ALL_LIFTED && index != lifted
-        input.setTouch(id(index).toLong(), x(index), y(index), down)
-        if (down && first < 0) {
-            first = index
-        } else if (down && second < 0) {
-            second = index
+    // Commit every pointer in the MotionEvent plus its pinch update under one lock acquisition so
+    // the render thread's updateSnapshot() never observes a half-applied multi-touch event.
+    input.withLock {
+        // Android reports no pinch: the first two fingers still down give it, about their midpoint.
+        var first = -1
+        var second = -1
+        for (index in 0 until count) {
+            val down = lifted != ALL_LIFTED && index != lifted
+            input.setTouch(id(index).toLong(), x(index), y(index), down)
+            if (down && first < 0) {
+                first = index
+            } else if (down && second < 0) {
+                second = index
+            }
         }
-    }
-    if (second < 0) {
-        input.touchPinch.end()
-    } else {
-        input.touchPinch.track(
-            input,
-            id(first).toLong(),
-            x(first),
-            y(first),
-            id(second).toLong(),
-            x(second),
-            y(second),
-        )
+        if (second < 0) {
+            input.touchPinch.end()
+        } else {
+            input.touchPinch.track(
+                input,
+                id(first).toLong(),
+                x(first),
+                y(first),
+                id(second).toLong(),
+                x(second),
+                y(second),
+            )
+        }
     }
     return true
 }

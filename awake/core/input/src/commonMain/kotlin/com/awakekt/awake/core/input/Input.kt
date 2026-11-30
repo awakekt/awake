@@ -5,6 +5,8 @@
  */
 package com.awakekt.awake.core.input
 
+import kotlin.concurrent.Volatile
+
 /**
  * Every physical key this engine can be told about.
  *
@@ -454,9 +456,16 @@ data class InputSnapshot(
 /**
  * Accumulator for polled input state.
  *
- * One instance per game session. Decoupled from global state.
+ * One instance per game session. Decoupled from global state. Safe to mutate from a platform's UI
+ * or event thread (such as Android's `onTouchEvent` / `onKeyDown`) concurrently with
+ * [updateSnapshot] on a dedicated render thread.
  */
 class Input {
+    internal val lock = InputLock()
+
+    /** Runs [action] under [lock] so multi-pointer platform events commit atomically. */
+    internal inline fun <T> withLock(action: () -> T): T = lock.withLock(action)
+
     private val keysDown = mutableSetOf<Key>()
     private val typedText = StringBuilder()
     private val pendingEditActions = mutableListOf<TextEditAction>()
@@ -464,26 +473,54 @@ class Input {
     private var imeComposition: ImeComposition? = null
     private var pendingImeCommit: String? = null
 
+    private var pointerDownState: Boolean = false
+    private var pointerXState: Float = 0f
+    private var pointerYState: Float = 0f
+    private var scrollDeltaXState: Float = 0f
+    private var scrollDeltaYState: Float = 0f
+    private var scrollSourceState: ScrollSource = ScrollSource.Unknown
+
     /** True if the primary pointer is currently pressed down. */
-    var pointerDown: Boolean = false
-        private set
+    var pointerDown: Boolean
+        get() = lock.withLock { pointerDownState }
+        private set(value) {
+            pointerDownState = value
+        }
 
     /** Current horizontal coordinate of the primary pointer in pixels. */
-    var pointerX: Float = 0f
-        private set
+    var pointerX: Float
+        get() = lock.withLock { pointerXState }
+        private set(value) {
+            pointerXState = value
+        }
 
     /** Current vertical coordinate of the primary pointer in pixels. */
-    var pointerY: Float = 0f
-        private set
+    var pointerY: Float
+        get() = lock.withLock { pointerYState }
+        private set(value) {
+            pointerYState = value
+        }
 
     /** Horizontal scroll delta accumulated since the last snapshot. */
-    var scrollDeltaX: Float = 0f
+    var scrollDeltaX: Float
+        get() = lock.withLock { scrollDeltaXState }
+        set(value) {
+            lock.withLock { scrollDeltaXState = value }
+        }
 
     /** Vertical scroll delta accumulated since the last snapshot. */
-    var scrollDeltaY: Float = 0f
+    var scrollDeltaY: Float
+        get() = lock.withLock { scrollDeltaYState }
+        set(value) {
+            lock.withLock { scrollDeltaYState = value }
+        }
 
     /** Set by a bridge that can tell a trackpad from a wheel; cleared each snapshot like the deltas. */
-    var scrollSource: ScrollSource = ScrollSource.Unknown
+    var scrollSource: ScrollSource
+        get() = lock.withLock { scrollSourceState }
+        set(value) {
+            lock.withLock { scrollSourceState = value }
+        }
 
     // The pinch since the last snapshot: its steps multiplied, about the latest focus. A scale of
     // exactly 1 is no pinch, which is what keeps a snapshot's pinch null on the frames without one.
@@ -501,9 +538,11 @@ class Input {
      */
     fun addPinch(scale: Float, focusX: Float, focusY: Float) {
         if (!scale.isFinite() || scale <= 0f) return
-        pendingPinchScale *= scale
-        pendingPinchX = focusX
-        pendingPinchY = focusY
+        lock.withLock {
+            pendingPinchScale *= scale
+            pendingPinchX = focusX
+            pendingPinchY = focusY
+        }
     }
 
     /** The pinch since the last snapshot, or `null` for none, and starts the next frame without one. */
@@ -524,6 +563,7 @@ class Input {
     private var releaseOwed = false
 
     /** Set by the UI pass to signal focus to platform bridges (e.g. soft keyboard). */
+    @Volatile
     var textInputFocused: Boolean = false
 
     /**
@@ -533,6 +573,7 @@ class Input {
      * Meaningful only while [textInputFocused] is true. A bridge whose platform has no such hint
      * ignores it; the field still masks what it draws either way.
      */
+    @Volatile
     var textInputPassword: Boolean = false
 
     /**
@@ -543,18 +584,28 @@ class Input {
      * Read when the keyboard connects to a field, so a change reaches it the next time one gains
      * focus. A bridge whose platform has no extract editor ignores it.
      */
+    @Volatile
     var textInputExtractEditor: Boolean = false
+
+    private var clipboardWriteState: String? = null
 
     /**
      * Text the UI answered a [ClipboardCommand] with, waiting for the platform bridge to put it on
      * the system clipboard. Set by the UI pass; a bridge takes it with [takeClipboardWrite].
      */
-    var clipboardWrite: String? = null
+    var clipboardWrite: String?
+        get() = lock.withLock { clipboardWriteState }
+        set(value) {
+            lock.withLock { clipboardWriteState = value }
+        }
 
     /** Returns the pending [clipboardWrite] and clears it, so each answer is written once. */
-    fun takeClipboardWrite(): String? = clipboardWrite.also { clipboardWrite = null }
+    fun takeClipboardWrite(): String? = lock.withLock {
+        clipboardWriteState.also { clipboardWriteState = null }
+    }
 
     /** The stable hardware state for the current frame. Updated via [updateSnapshot]. */
+    @Volatile
     var currentSnapshot: InputSnapshot = InputSnapshot(
         pointerX = -1f,
         pointerY = -1f,
@@ -571,7 +622,7 @@ class Input {
 
     /** Captures the current state into an immutable snapshot and prepares the
      * accumulator for the next frame. */
-    fun updateSnapshot(): InputSnapshot {
+    fun updateSnapshot(): InputSnapshot = lock.withLock {
         val previousKeysDown = currentSnapshot.keysDown
         val previousButtonsDown = currentSnapshot.buttonsDown
         val previousGamepadDown = currentSnapshot.gamepadButtonsDown
@@ -584,15 +635,15 @@ class Input {
         // press still takes it first. A press that comes while that release is owed joins the
         // first: two clicks inside two frames read as one.
         val owed = releaseOwed
-        val tap = !owed && pendingPointerPressed && !pointerDown
+        val tap = !owed && pendingPointerPressed && !pointerDownState
         releaseOwed = tap
         val shownButtons = if (tap) heldButtons + PointerButton.Primary else heldButtons.toSet()
-        currentSnapshot = InputSnapshot(
-            pointerX = pointerX,
-            pointerY = pointerY,
-            pointerDown = pointerDown || tap,
-            scrollDeltaX = scrollDeltaX,
-            scrollDeltaY = scrollDeltaY,
+        val snapshot = InputSnapshot(
+            pointerX = pointerXState,
+            pointerY = pointerYState,
+            pointerDown = pointerDownState || tap,
+            scrollDeltaX = scrollDeltaXState,
+            scrollDeltaY = scrollDeltaYState,
             keysDown = heldKeys,
             keysPressed = heldKeys - previousKeysDown,
             keysReleased = previousKeysDown - heldKeys,
@@ -600,13 +651,13 @@ class Input {
             imeComposition = imeComposition,
             imeCommit = pendingImeCommit,
             editActions = pendingEditActions.toList(),
-            secondaryPointerDown = secondaryPointerDown,
+            secondaryPointerDown = secondaryPointerDownState,
             pointerPressed = pendingPointerPressed && !owed,
-            pointerReleased = if (owed) !pointerDown else pendingPointerReleased && !tap,
+            pointerReleased = if (owed) !pointerDownState else pendingPointerReleased && !tap,
             buttonsDown = shownButtons,
             buttonsPressed = shownButtons - previousButtonsDown,
             buttonsReleased = previousButtonsDown - shownButtons,
-            scrollSource = scrollSource,
+            scrollSource = scrollSourceState,
             // The shared empty list on the frames without one, which is nearly all of them.
             clipboardCommands = pendingClipboardCommands.takeIf { it.isNotEmpty() }?.toList() ?: emptyList(),
             touches = if (fingers.isEmpty()) emptyList() else fingers.values.map(Finger::snapshot),
@@ -616,75 +667,103 @@ class Input {
             gamepadButtonsPressed = if (heldGamepad.isEmpty()) emptySet() else heldGamepad - previousGamepadDown,
             gamepadButtonsReleased = if (previousGamepadDown.isEmpty()) emptySet() else previousGamepadDown - heldGamepad,
         )
+        currentSnapshot = snapshot
+        resetTransientState()
+        snapshot
+    }
+
+    /** Clears one-frame accumulators and advances finger edges after a snapshot is captured. */
+    private fun resetTransientState() {
         // A lifted finger shows in exactly one snapshot, released; the rest start the next frame clean.
-        fingers.values.removeAll { !it.down }
-        fingers.values.forEach { it.pressed = false }
-        // Clear transient buffers
-        scrollDeltaX = 0f
-        scrollDeltaY = 0f
-        scrollSource = ScrollSource.Unknown
+        if (fingers.isNotEmpty()) {
+            val iterator = fingers.values.iterator()
+            while (iterator.hasNext()) {
+                val finger = iterator.next()
+                if (!finger.down) {
+                    iterator.remove()
+                } else {
+                    finger.pressed = false
+                    finger.released = false
+                }
+            }
+        }
+        scrollDeltaXState = 0f
+        scrollDeltaYState = 0f
+        scrollSourceState = ScrollSource.Unknown
         typedText.clear()
         pendingEditActions.clear()
         pendingClipboardCommands.clear()
         pendingImeCommit = null
         pendingPointerPressed = false
         pendingPointerReleased = false
-        return currentSnapshot
     }
 
     /** Legacy support or internal use. Prefer [updateSnapshot]. */
     fun snapshot(): InputSnapshot = updateSnapshot()
 
     /** Checks whether the specified [key] is currently held down. */
-    fun isKeyDown(key: Key): Boolean = keysDown.contains(key)
+    fun isKeyDown(key: Key): Boolean = lock.withLock { keysDown.contains(key) }
 
     /** Appends typed character [text] to the current frame accumulator. */
     fun pushTypedText(text: String) {
-        typedText.append(text)
+        lock.withLock { typedText.append(text) }
     }
 
     /** Updates visible IME pre-edit text without adding it to [typedText]. */
     fun setImeComposition(composition: ImeComposition?) {
-        imeComposition = composition
+        lock.withLock { imeComposition = composition }
     }
 
     /** Finalizes IME text once and clears the persistent pre-edit range. */
     fun commitImeText(text: String) {
-        imeComposition = null
-        pendingImeCommit = text
+        lock.withLock {
+            imeComposition = null
+            pendingImeCommit = text
+        }
     }
 
     /** Appends a text [action] command to the current frame accumulator. */
     fun pushEditAction(action: TextEditAction) {
-        pendingEditActions.add(action)
+        lock.withLock { pendingEditActions.add(action) }
     }
 
     /** Appends a clipboard [command] for the focused field to answer this frame. */
     fun pushClipboardCommand(command: ClipboardCommand) {
-        pendingClipboardCommands.add(command)
+        lock.withLock { pendingClipboardCommands.add(command) }
     }
 
     /** Updates the held state of the specified physical [key]. */
     fun setKeyDown(key: Key, down: Boolean) {
-        if (down) keysDown.add(key) else keysDown.remove(key)
+        lock.withLock {
+            if (down) keysDown.add(key) else keysDown.remove(key)
+        }
     }
 
     private val heldButtons = mutableSetOf<PointerButton>()
 
+    private var secondaryPointerDownState: Boolean = false
+
     /** True if the secondary pointer (right mouse button) is currently pressed down. */
-    var secondaryPointerDown: Boolean = false
-        private set
+    var secondaryPointerDown: Boolean
+        get() = lock.withLock { secondaryPointerDownState }
+        private set(value) {
+            secondaryPointerDownState = value
+        }
 
     /** Updates the pressed state of the secondary pointer. */
     fun setSecondaryPointer(down: Boolean) {
-        secondaryPointerDown = down
-        setButton(PointerButton.Secondary, down)
+        lock.withLock {
+            secondaryPointerDownState = down
+            setButtonLocked(PointerButton.Secondary, down)
+        }
     }
 
     /** Updates the pressed state and pixel position ([x], [y]) of the primary pointer. */
     fun setPointer(down: Boolean, x: Float, y: Float) {
-        pointerFromTouch = false
-        movePointer(down, x, y)
+        lock.withLock {
+            pointerFromTouch = false
+            movePointer(down, x, y)
+        }
     }
 
     private val fingers = LinkedHashMap<Long, Finger>()
@@ -700,34 +779,38 @@ class Input {
      * screen. A finger already down never takes it over: the pointer would jump between them.
      */
     fun setTouch(id: Long, x: Float, y: Float, down: Boolean) {
-        val finger = fingers.getOrPut(id) { Finger(id) }
-        val touchedDown = down && !finger.down
-        if (touchedDown) finger.pressed = true
-        if (!down && finger.down) finger.released = true
-        finger.x = x
-        finger.y = y
-        finger.down = down
-        if (touchedDown && primaryFinger == null && !pointerDown) primaryFinger = id
-        if (primaryFinger == id) {
-            pointerFromTouch = true
-            movePointer(down, x, y)
-            if (!down) primaryFinger = null
+        lock.withLock {
+            val finger = fingers.getOrPut(id) { Finger(id) }
+            val touchedDown = down && !finger.down
+            if (touchedDown) finger.pressed = true
+            if (!down && finger.down) finger.released = true
+            finger.x = x
+            finger.y = y
+            finger.down = down
+            if (touchedDown && primaryFinger == null && !pointerDownState) primaryFinger = id
+            if (primaryFinger == id) {
+                pointerFromTouch = true
+                movePointer(down, x, y)
+                if (!down) primaryFinger = null
+            }
         }
     }
 
     /** Steps [pinch] from the first two fingers down, in the order they touched down; see [TouchPinch.update]. */
     internal fun stepTouchPinch(pinch: TouchPinch) {
-        var first: Finger? = null
-        for (finger in fingers.values) {
-            if (!finger.down) continue
-            if (first == null) {
-                first = finger
-            } else {
-                pinch.track(this, first.id, first.x, first.y, finger.id, finger.x, finger.y)
-                return
+        lock.withLock {
+            var first: Finger? = null
+            for (finger in fingers.values) {
+                if (!finger.down) continue
+                if (first == null) {
+                    first = finger
+                } else {
+                    pinch.track(this, first.id, first.x, first.y, finger.id, finger.x, finger.y)
+                    return
+                }
             }
+            pinch.end()
         }
-        pinch.end()
     }
 
     private class Finger(val id: Long) {
@@ -741,12 +824,16 @@ class Input {
     }
 
     private fun movePointer(down: Boolean, x: Float, y: Float) {
-        if (down && !pointerDown) pendingPointerPressed = true
-        if (!down && pointerDown) pendingPointerReleased = true
-        pointerDown = down
-        pointerX = x
-        pointerY = y
-        setButton(PointerButton.Primary, down)
+        if (down && !pointerDownState) pendingPointerPressed = true
+        if (!down && pointerDownState) pendingPointerReleased = true
+        pointerDownState = down
+        pointerXState = x
+        pointerYState = y
+        setButtonLocked(PointerButton.Primary, down)
+    }
+
+    private fun setButtonLocked(button: PointerButton, down: Boolean) {
+        if (down) heldButtons.add(button) else heldButtons.remove(button)
     }
 
     /**
@@ -757,7 +844,7 @@ class Input {
      * knows those two keeps working unchanged and one that knows more can call this directly.
      */
     fun setButton(button: PointerButton, down: Boolean) {
-        if (down) heldButtons.add(button) else heldButtons.remove(button)
+        lock.withLock { setButtonLocked(button, down) }
     }
 
     private val gamepadButtonsDown = mutableSetOf<GamepadButton>()
@@ -767,12 +854,19 @@ class Input {
      * is read: a host with several feeds the one that plays.
      */
     fun setGamepadButton(button: GamepadButton, down: Boolean) {
-        if (down) gamepadButtonsDown.add(button) else gamepadButtonsDown.remove(button)
+        lock.withLock {
+            if (down) gamepadButtonsDown.add(button) else gamepadButtonsDown.remove(button)
+        }
+    }
+
+    /** Clears all held controller buttons atomically. */
+    internal fun clearGamepadButtons() {
+        lock.withLock { gamepadButtonsDown.clear() }
     }
 
     /** Clears all held physical keys from the accumulator. */
     fun clearKeys() {
-        keysDown.clear()
+        lock.withLock { keysDown.clear() }
     }
 }
 
