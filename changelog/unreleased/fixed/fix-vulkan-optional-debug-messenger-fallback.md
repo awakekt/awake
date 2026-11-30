@@ -1,1 +1,0 @@
-- **Vulkan startup no longer crashes when the driver omits `VK_EXT_debug_utils`.** `GraphicsDevice` now catches `VK_ERROR_EXTENSION_NOT_PRESENT` when creating the optional debug utils messenger, logs a warning, and continues with `debugUtilsMessenger = 0L` instead of aborting device initialization on Android 14/15 devices.
