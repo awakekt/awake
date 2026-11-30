@@ -15,5 +15,5 @@ inline fun Input.setGamepadButtons(isDown: (GamepadButton) -> Boolean) {
 
 /** Releases every controller button, as a host does when its controller goes away or its window loses focus. */
 fun Input.releaseGamepadButtons() {
-    for (button in GamepadButton.entries) setGamepadButton(button, false)
+    clearGamepadButtons()
 }

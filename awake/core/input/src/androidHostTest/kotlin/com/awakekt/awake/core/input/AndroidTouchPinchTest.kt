@@ -6,6 +6,9 @@
 package com.awakekt.awake.core.input
 
 import android.view.MotionEvent
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -100,5 +103,50 @@ internal class AndroidTouchPinchTest {
         assertEquals(150f, snapshot.pointerX)
         assertEquals(250f, snapshot.pointerY)
         assertTrue(snapshot.pointerFromTouch)
+    }
+
+    @Test
+    fun concurrentSyncAndroidTouchesAndSnapshotNeverTearMultiPointerEvents() {
+        val start = CountDownLatch(1)
+        val producerDone = AtomicBoolean(false)
+        val failure = AtomicReference<Throwable?>(null)
+
+        val uiThread = Thread(
+            {
+                start.await()
+                runCatching {
+                    for (step in 1..10_000) {
+                        val base = (step % 500).toFloat()
+                        val right = base + 100f + (step % 50).toFloat()
+                        // Two pointers updated in one MotionEvent must land atomically.
+                        event(MotionEvent.ACTION_MOVE, Triple(0, base, 500f), Triple(1, right, 500f))
+                        if (step % 8 == 0) {
+                            event(MotionEvent.ACTION_CANCEL, Triple(0, base, 500f), Triple(1, right, 500f))
+                        }
+                    }
+                }.onFailure { failure.compareAndSet(null, it) }
+                producerDone.set(true)
+            },
+            "AndroidTouchPinchTest-UiThread",
+        )
+
+        uiThread.start()
+        start.countDown()
+        runCatching {
+            while (!producerDone.get()) {
+                val snapshot = input.updateSnapshot()
+                val touches = snapshot.touches
+                if (touches.isEmpty()) continue
+                assertEquals(2, touches.size, "MotionEvent must commit both pointers together: $touches")
+                assertEquals(touches[0].down, touches[1].down, "ACTION_CANCEL must lift both pointers together: $touches")
+                val pinch = snapshot.pinch
+                if (pinch != null) {
+                    assertTrue(pinch.scale.isFinite() && pinch.scale > 0f, "corrupt pinch: $pinch")
+                }
+            }
+        }.onFailure { failure.compareAndSet(null, it) }
+
+        uiThread.join()
+        assertNull(failure.get(), "concurrent Android touch sync failed: ${failure.get()}")
     }
 }

@@ -59,6 +59,23 @@ class TouchInputTest {
     }
 
     @Test
+    fun sameFrameLiftAndRetouchClearsReleasedEdgeOnFollowingFrame() {
+        val input = Input()
+        input.setTouch(0, 10f, 10f, down = true)
+        input.updateSnapshot()
+
+        // Lift finger 0 and immediately touch down again reusing pointer id 0 before the next snapshot.
+        input.setTouch(0, 10f, 10f, down = false)
+        input.setTouch(0, 20f, 20f, down = true)
+
+        val retouch = input.updateSnapshot().touches.single()
+        assertTrue(retouch.down && retouch.pressed && retouch.released)
+
+        val held = input.updateSnapshot().touches.single()
+        assertEquals(TouchPoint(0, 20f, 20f, down = true, pressed = false, released = false), held)
+    }
+
+    @Test
     fun aMouseTakesThePrimaryPointerBack() {
         val input = Input()
         input.setTouch(0, 10f, 20f, down = true)
