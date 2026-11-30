@@ -85,24 +85,34 @@ private fun TextureAsset.boxDownsample(
         for (x in 0 until newWidth) {
             val srcX0 = (x * width) / newWidth
             val srcX1 = (((x + 1) * width) / newWidth).coerceAtLeast(srcX0 + 1).coerceAtMost(width)
-            averageBlock(source, srcX0 until srcX1, srcY0 until srcY1, channels, out, target + (y * newWidth + x) * channels)
+            averageBlock(source, srcX0, srcX1, srcY0, srcY1, channels, out, target + (y * newWidth + x) * channels)
         }
     }
 }
 
-/** Averages each channel over one source block into [out] at [outOffset]. */
+/**
+ * Averages each channel over one source block, columns [x0] until [x1] of rows [y0] until [y1], into [out] at
+ * [outOffset]. The block is plain bounds, not ranges: this runs once per output texel of every level, and a range (and
+ * the iterator that counting one walks) per texel was most of what loading a texture allocated.
+ */
+@Suppress("LongParameterList")
 private fun TextureAsset.averageBlock(
     source: Int,
-    columns: IntRange,
-    rows: IntRange,
+    x0: Int,
+    x1: Int,
+    y0: Int,
+    y1: Int,
     channels: Int,
     out: ByteArray,
     outOffset: Int,
 ) {
-    val count = columns.count() * rows.count()
+    val count = (x1 - x0) * (y1 - y0)
     for (channel in 0 until channels) {
         var sum = 0
-        for (sy in rows) for (sx in columns) sum += data[source + (sy * width + sx) * channels + channel].toInt() and 0xFF
+        for (sy in y0 until y1) {
+            val row = source + sy * width * channels + channel
+            for (sx in x0 until x1) sum += data[row + sx * channels].toInt() and 0xFF
+        }
         out[outOffset + channel] = (sum / count).toByte()
     }
 }
