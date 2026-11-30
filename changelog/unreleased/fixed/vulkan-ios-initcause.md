@@ -1,0 +1,1 @@
+- Removed JVM-only `Throwable.initCause` call from common Vulkan `enrichAllocationError` so iOS Kotlin/Native targets (`iosArm64`, `iosSimulatorArm64`) compile cleanly.
