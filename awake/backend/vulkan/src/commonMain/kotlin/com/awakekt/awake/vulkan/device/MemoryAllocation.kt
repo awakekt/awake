@@ -358,5 +358,5 @@ private fun enrichAllocationError(
         "preferred=0x${preferredProperties.toUInt().toString(16)}, " +
         "required=0x${requiredProperties.toUInt().toString(16)}, " +
         "triedMask=0x${triedMask.toUInt().toString(16)})"
-    return VkResultException(detail, error.result).apply { initCause(error) }
+    return VkResultException(detail, error.result)
 }
