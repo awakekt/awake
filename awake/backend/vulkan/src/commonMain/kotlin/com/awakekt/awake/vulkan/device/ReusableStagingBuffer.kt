@@ -6,11 +6,9 @@
 package com.awakekt.awake.vulkan.device
 
 import com.awakekt.awake.render.pipeline.GpuDeviceClass
-import com.awakekt.awake.vulkan.enums.flags.VkMemoryPropertyFlagBits
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.models.info.VkBufferCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkBufferUsageFlagBits
-import com.awakekt.awake.vulkan.models.info.VkMemoryAllocateInfo
 
 /**
  * A persistently mapped `TRANSFER_SRC` staging buffer checked out from [ReusableStagingBuffer].
@@ -178,16 +176,7 @@ internal class ReusableStagingBuffer(private val graphicsDevice: GraphicsDevice)
             VkBufferCreateInfo(size = byteSize, usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT),
         )
         val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
-        val memoryTypeIndex = VulkanBuffers.findMemoryType(
-            graphicsDevice.physicalDevice,
-            requirements.memoryTypeBits,
-            VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT or
-                VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        )
-        val memory = VulkanBuffers.vkAllocateMemory(
-            device,
-            VkMemoryAllocateInfo(allocationSize = requirements.size, memoryTypeIndex = memoryTypeIndex),
-        )
+        val memory = graphicsDevice.allocateStagingBufferMemory(requirements)
         VulkanBuffers.vkBindBufferMemory(device, buffer, memory, 0L)
         val mappedPtr = VulkanBuffers.vkMapMemory(device, memory, 0L, requirements.size)
         lock.withLock { allocations++ }

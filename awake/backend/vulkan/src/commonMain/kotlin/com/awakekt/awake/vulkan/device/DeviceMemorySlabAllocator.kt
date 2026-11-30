@@ -6,7 +6,6 @@
 package com.awakekt.awake.vulkan.device
 
 import com.awakekt.awake.vulkan.Version.Companion.vkVersion
-import com.awakekt.awake.vulkan.enums.VkResult
 import com.awakekt.awake.vulkan.enums.flags.VkMemoryPropertyFlagBits
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.models.VkMemoryRequirements
@@ -89,15 +88,16 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
         image: Long = 0L,
     ): DeviceMemoryAllocation {
         val device = graphicsDevice.device
-        val memoryTypeIndex = VulkanBuffers.findMemoryType(
+        val memoryTypeIndex = VulkanBuffers.findPreferredMemoryType(
             graphicsDevice.physicalDevice,
             requirements.memoryTypeBits,
             VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            0,
         )
         val size = requirements.size.coerceAtLeast(1L)
         val alignment = requirements.alignment.coerceAtLeast(1L)
-        if (size > MAX_SUBALLOC_BYTES || alignment > MAX_SUBALLOC_BYTES) {
-            return allocateStandalone(device, size, memoryTypeIndex, kind, image)
+        if (memoryTypeIndex < 0 || size > MAX_SUBALLOC_BYTES || alignment > MAX_SUBALLOC_BYTES) {
+            return allocateStandalone(device, size, requirements.memoryTypeBits, memoryTypeIndex, kind, image)
         }
         val sizeClass = if (size <= SMALL_SUBALLOC_MAX_BYTES && alignment <= SMALL_SUBALLOC_MAX_BYTES) {
             SlabSizeClass.Small
@@ -119,7 +119,7 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
             val slabSize = nextSlabSize(slabs.size, sizeClass)
             val newSlab = tryCreateSlab(device, slabSize, memoryTypeIndex, key)
             if (newSlab == null) {
-                return@withLock allocateStandalone(device, size, memoryTypeIndex, kind, image)
+                return@withLock allocateStandalone(device, size, requirements.memoryTypeBits, memoryTypeIndex, kind, image)
             }
             slabs.add(newSlab)
             slabCountCreated += 1L
@@ -205,26 +205,40 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
         }
     }
 
+    @Suppress("LongParameterList")
     private fun allocateStandalone(
         device: Long,
         size: Long,
-        memoryTypeIndex: Int,
+        typeFilter: Int,
+        preferredType: Int,
         kind: SlabKind,
         image: Long,
     ): DeviceMemoryAllocation {
-        val memory = if (kind == SlabKind.Image && image != 0L) {
-            VulkanBuffers.vkAllocateDedicatedImageMemory(
-                device = device,
-                allocationSize = size,
-                memoryTypeIndex = memoryTypeIndex,
-                image = image,
-                deviceApiVersion = graphicsDevice.effectiveApiVersion.vkVersion,
-            )
-        } else {
-            VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(size, memoryTypeIndex))
-        }
+        val allocated = allocateMemoryWithFallback(
+            request = MemoryAllocationRequest(
+                size = size,
+                typeFilter = typeFilter,
+                preferredProperties = VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                requiredProperties = 0,
+                preferredFirstType = preferredType,
+            ),
+            findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(graphicsDevice.physicalDevice, mask, props, props) },
+            allocate = { allocSize, typeIndex ->
+                if (kind == SlabKind.Image && image != 0L) {
+                    VulkanBuffers.vkAllocateDedicatedImageMemory(
+                        device = device,
+                        allocationSize = allocSize,
+                        memoryTypeIndex = typeIndex,
+                        image = image,
+                        deviceApiVersion = graphicsDevice.effectiveApiVersion.vkVersion,
+                    )
+                } else {
+                    VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(allocSize, typeIndex))
+                }
+            },
+        )
         standaloneAllocationCount += 1L
-        return DeviceMemoryAllocation(memory, 0L, size, slab = null)
+        return DeviceMemoryAllocation(allocated.memory, 0L, size, slab = null)
     }
 
     private fun tryCreateSlab(device: Long, slabSize: Long, memoryTypeIndex: Int, key: BucketKey): Slab? =
@@ -232,7 +246,7 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
             val memory = VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(slabSize, memoryTypeIndex))
             Slab(memory, slabSize, key)
         } catch (error: VkResultException) {
-            if (error.result == VkResult.VK_ERROR_OUT_OF_DEVICE_MEMORY) null else throw error
+            if (isMemoryExhausted(error.result)) null else throw error
         }
 
     internal data class BucketKey(

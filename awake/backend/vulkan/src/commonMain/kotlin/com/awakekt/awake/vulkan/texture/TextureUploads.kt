@@ -10,13 +10,12 @@ import com.awakekt.awake.render.texture.TextureRegion
 import com.awakekt.awake.render.texture.TextureUploadRecorder
 import com.awakekt.awake.render.texture.WritableTexture
 import com.awakekt.awake.vulkan.device.GraphicsDevice
-import com.awakekt.awake.vulkan.enums.flags.VkMemoryPropertyFlagBits
+import com.awakekt.awake.vulkan.device.allocateStagingBufferMemory
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.gen.VulkanImages
 import com.awakekt.awake.vulkan.models.info.VkBufferCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkBufferUsageFlagBits
 import com.awakekt.awake.vulkan.models.info.VkImageLayout2
-import com.awakekt.awake.vulkan.models.info.VkMemoryAllocateInfo
 
 /** Smallest staging buffer worth keeping for reuse. */
 private const val MIN_STAGING_BYTES = 64L * 1024
@@ -153,12 +152,7 @@ internal class TextureUploads(private val graphicsDevice: GraphicsDevice) : Text
         var memory = 0L
         try {
             val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
-            val type = VulkanBuffers.findMemoryType(
-                graphicsDevice.physicalDevice,
-                requirements.memoryTypeBits,
-                VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT or VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            )
-            memory = VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(allocationSize = requirements.size, memoryTypeIndex = type))
+            memory = graphicsDevice.allocateStagingBufferMemory(requirements)
             VulkanBuffers.vkBindBufferMemory(device, buffer, memory, 0)
             val mappedPtr = VulkanBuffers.vkMapMemory(device, memory, 0L, requirements.size)
             return Staging(buffer, memory, mappedPtr, size)

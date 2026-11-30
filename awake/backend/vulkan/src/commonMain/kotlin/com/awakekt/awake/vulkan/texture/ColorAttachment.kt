@@ -8,6 +8,7 @@ package com.awakekt.awake.vulkan.texture
 import com.awakekt.awake.vulkan.Vulkan
 import com.awakekt.awake.vulkan.device.GraphicsDevice
 import com.awakekt.awake.vulkan.device.allocateDeviceImageMemory
+import com.awakekt.awake.vulkan.device.isMemoryExhausted
 import com.awakekt.awake.vulkan.enums.VkFormat
 import com.awakekt.awake.vulkan.enums.VkImageAspectFlagBits
 import com.awakekt.awake.vulkan.enums.flags.VkMemoryPropertyFlagBits
@@ -18,6 +19,7 @@ import com.awakekt.awake.vulkan.models.info.VkImageSubresourceRange
 import com.awakekt.awake.vulkan.models.info.VkImageUsageFlagBits2
 import com.awakekt.awake.vulkan.models.info.VkImageViewCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkMemoryAllocateInfo
+import com.awakekt.awake.vulkan.utils.VkResultException
 
 /**
  * Render-pass-only image storage, never sampled directly: multisampled colour resolved by the render
@@ -63,8 +65,14 @@ internal class ColorAttachment(
             val requirements = VulkanImages.vkGetImageMemoryRequirements(graphicsDevice.device, image)
             val lazyType = findLazyAttachmentMemoryTypeOrNegative(graphicsDevice.physicalDevice, requirements.memoryTypeBits)
             memory = if (lazyType >= 0) {
-                lazilyAllocated = true
-                VulkanBuffers.vkAllocateMemory(graphicsDevice.device, VkMemoryAllocateInfo(requirements.size, lazyType))
+                try {
+                    VulkanBuffers.vkAllocateMemory(graphicsDevice.device, VkMemoryAllocateInfo(requirements.size, lazyType)).also {
+                        lazilyAllocated = true
+                    }
+                } catch (error: VkResultException) {
+                    if (!isMemoryExhausted(error.result)) throw error
+                    graphicsDevice.allocateDeviceImageMemory(image, requirements)
+                }
             } else {
                 graphicsDevice.allocateDeviceImageMemory(image, requirements)
             }

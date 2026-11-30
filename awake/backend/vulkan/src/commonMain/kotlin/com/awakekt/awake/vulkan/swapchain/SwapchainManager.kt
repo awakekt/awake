@@ -8,6 +8,7 @@ package com.awakekt.awake.vulkan.swapchain
 import com.awakekt.awake.engine.platform.config.PresentMode
 import com.awakekt.awake.vulkan.Vulkan
 import com.awakekt.awake.vulkan.device.GraphicsDevice
+import com.awakekt.awake.vulkan.device.allocateDeviceImageMemory
 import com.awakekt.awake.vulkan.enums.VkColorSpaceKHR
 import com.awakekt.awake.vulkan.enums.VkComponentSwizzle
 import com.awakekt.awake.vulkan.enums.VkCompositeAlphaFlagBitsKHR
@@ -20,7 +21,6 @@ import com.awakekt.awake.vulkan.enums.VkResult
 import com.awakekt.awake.vulkan.enums.VkSharingMode
 import com.awakekt.awake.vulkan.enums.VkSurfaceTransformFlagBitsKHR
 import com.awakekt.awake.vulkan.enums.flags.VkFenceCreateFlagBits
-import com.awakekt.awake.vulkan.enums.flags.VkMemoryPropertyFlagBits
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.gen.VulkanImages
 import com.awakekt.awake.vulkan.has
@@ -33,7 +33,6 @@ import com.awakekt.awake.vulkan.models.info.VkImageCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkImageSubresourceRange
 import com.awakekt.awake.vulkan.models.info.VkImageUsageFlagBits2
 import com.awakekt.awake.vulkan.models.info.VkImageViewCreateInfo
-import com.awakekt.awake.vulkan.models.info.VkMemoryAllocateInfo
 import com.awakekt.awake.vulkan.models.info.VkSemaphoreCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkSwapchainCreateInfoKHR
 import com.awakekt.awake.vulkan.utils.findQueueFamilies
@@ -308,17 +307,7 @@ class SwapchainManager(
         images = headlessImages.toList()
         headlessImageMemory = LongArray(HEADLESS_IMAGE_COUNT) { index ->
             val requirements = VulkanImages.vkGetImageMemoryRequirements(device, headlessImages[index])
-            val memory = VulkanBuffers.vkAllocateMemory(
-                device,
-                VkMemoryAllocateInfo(
-                    allocationSize = requirements.size,
-                    memoryTypeIndex = VulkanBuffers.findMemoryType(
-                        physicalDevice,
-                        requirements.memoryTypeBits,
-                        VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                    ),
-                ),
-            )
+            val memory = graphicsDevice.allocateDeviceImageMemory(headlessImages[index], requirements)
             VulkanImages.vkBindImageMemory(device, headlessImages[index], memory, 0)
             memory
         }
