@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.87.3] - 2026-11-30
+
+### Fixed
+
+- **Thread-safe `Input` accumulator across UI and render threads.** Guarded `Input`'s mutable touch, pointer, key, text, IME, clipboard, pinch, and gamepad state behind a re-entrant `InputLock` (with `@Volatile` focus/snapshot visibility and zero-cost inlining on Wasm), batched Android multi-pointer `MotionEvent` and gamepad axis updates atomically against `updateSnapshot()`, and cleared `Finger.released` when a lifted pointer id touches down again in the same frame.
+- Fixed Vulkan `vkAllocateMemory` startup and runtime out-of-memory crashes on small-VRAM integrated GPUs by falling back across remaining allowed `memoryTypeBits` (including shared system memory) without retrying already-exhausted heaps, preferring non-`DEVICE_LOCAL` memory for CPU staging buffers, and attaching `VkResult` and allocation size metadata to thrown `VkResultException` messages.
+
 ## [0.87.2] - 2026-11-28
 
 ### Changed
