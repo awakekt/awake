@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.87.4] - 2026-11-30
+
+### Fixed
+
+- **Vulkan startup no longer crashes when the driver omits `VK_EXT_debug_utils`.** `GraphicsDevice` now catches `VK_ERROR_EXTENSION_NOT_PRESENT` when creating the optional debug utils messenger, logs a warning, and continues with `debugUtilsMessenger = 0L` instead of aborting device initialization on Android 14/15 devices.
+- Removed JVM-only `Throwable.initCause` call from common Vulkan `enrichAllocationError` so iOS Kotlin/Native targets (`iosArm64`, `iosSimulatorArm64`) compile cleanly.
+
 ## [0.87.3] - 2026-11-30
 
 ### Fixed
