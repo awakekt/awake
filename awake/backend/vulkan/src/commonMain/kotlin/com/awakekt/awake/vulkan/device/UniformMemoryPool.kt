@@ -6,7 +6,6 @@
 package com.awakekt.awake.vulkan.device
 
 import com.awakekt.awake.render.pipeline.GroupBindings
-import com.awakekt.awake.vulkan.enums.VkResult
 import com.awakekt.awake.vulkan.enums.flags.VkMemoryPropertyFlagBits
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.gen.VulkanDescriptors
@@ -89,22 +88,28 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
             requirements.memoryTypeBits,
             minRebarHeapBytes,
         )
-        val fallbackType = VulkanBuffers.findMemoryType(
+        val fallbackMask = if (fastType >= 0) {
+            requirements.memoryTypeBits and (1 shl fastType).inv()
+        } else {
+            requirements.memoryTypeBits
+        }
+        val fallbackType = VulkanBuffers.findPreferredMemoryType(
             graphicsDevice.physicalDevice,
-            requirements.memoryTypeBits,
+            fallbackMask,
+            HOST_VISIBLE_COHERENT,
             HOST_VISIBLE_COHERENT,
         )
         if (size > MAX_SUBALLOC_BYTES || alignment > MAX_SUBALLOC_BYTES) {
-            return allocateStandalone(device, size, fastType, fallbackType)
+            return allocateStandalone(device, size, requirements.memoryTypeBits, fastType)
         }
         return lock.withLock {
             if (fastType >= 0) {
                 tryAllocateFromBucket(device, fastType, size, alignment)?.let { return@withLock it }
             }
-            if (fallbackType != fastType) {
+            if (fallbackType >= 0 && fallbackType != fastType) {
                 tryAllocateFromBucket(device, fallbackType, size, alignment)?.let { return@withLock it }
             }
-            allocateStandalone(device, size, fastType, fallbackType)
+            allocateStandalone(device, size, requirements.memoryTypeBits, fastType)
         }
     }
 
@@ -238,7 +243,7 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
         val memory = try {
             VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(slabSize, memoryTypeIndex))
         } catch (error: VkResultException) {
-            if (error.result == VkResult.VK_ERROR_OUT_OF_DEVICE_MEMORY) return null else throw error
+            if (isMemoryExhausted(error.result)) return null else throw error
         }
         return try {
             val mappedPtr = VulkanBuffers.vkMapMemory(device, memory, 0L, slabSize)
@@ -253,10 +258,22 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
     private fun allocateStandalone(
         device: Long,
         size: Long,
+        typeFilter: Int,
         fastType: Int,
-        fallbackType: Int,
     ): HostUniformAllocation {
-        val memory = allocateStandaloneMemory(device, size, fastType, fallbackType)
+        val memory = allocateMemoryWithFallback(
+            request = MemoryAllocationRequest(
+                size = size,
+                typeFilter = typeFilter,
+                preferredProperties = HOST_VISIBLE_COHERENT,
+                requiredProperties = HOST_VISIBLE_COHERENT,
+                preferredFirstType = fastType,
+            ),
+            findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(graphicsDevice.physicalDevice, mask, props, props) },
+            allocate = { allocSize, typeIndex ->
+                VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(allocSize, typeIndex))
+            },
+        ).memory
         val mappedPtr = try {
             VulkanBuffers.vkMapMemory(device, memory, 0L, size)
         } catch (failure: Throwable) {
@@ -265,22 +282,6 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
         }
         standaloneAllocationCount += 1L
         return HostUniformAllocation(memory, 0L, mappedPtr, size, slab = null)
-    }
-
-    private fun allocateStandaloneMemory(
-        device: Long,
-        size: Long,
-        fastType: Int,
-        fallbackType: Int,
-    ): Long {
-        if (fastType >= 0) {
-            try {
-                return VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(size, fastType))
-            } catch (error: VkResultException) {
-                if (error.result != VkResult.VK_ERROR_OUT_OF_DEVICE_MEMORY) throw error
-            }
-        }
-        return VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(size, fallbackType))
     }
 
     private class FreeRange(var offset: Long, var size: Long)

@@ -8,12 +8,11 @@ package com.awakekt.awake.vulkan.commands
 import com.awakekt.awake.render.pipeline.GpuDeviceClass
 import com.awakekt.awake.vulkan.device.GraphicsDevice
 import com.awakekt.awake.vulkan.device.QueueLock
-import com.awakekt.awake.vulkan.enums.flags.VkMemoryPropertyFlagBits
+import com.awakekt.awake.vulkan.device.allocateStagingBufferMemory
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.gen.VulkanCommands
 import com.awakekt.awake.vulkan.models.info.VkBufferCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkBufferUsageFlagBits
-import com.awakekt.awake.vulkan.models.info.VkMemoryAllocateInfo
 
 /**
  * Batches `Mesh` and `Texture` staging uploads into persistently-mapped staging chunks so
@@ -402,19 +401,10 @@ internal class UploadBatcher(private val graphicsDevice: GraphicsDevice) {
             ),
         )
         val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
-        val memoryType = VulkanBuffers.findMemoryType(
-            graphicsDevice.physicalDevice,
-            requirements.memoryTypeBits,
-            VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT or
-                VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        )
         var memory = 0L
         var mappedPtr = 0L
         try {
-            memory = VulkanBuffers.vkAllocateMemory(
-                device,
-                VkMemoryAllocateInfo(allocationSize = requirements.size, memoryTypeIndex = memoryType),
-            )
+            memory = graphicsDevice.allocateStagingBufferMemory(requirements)
             VulkanBuffers.vkBindBufferMemory(device, buffer, memory, 0L)
             mappedPtr = VulkanBuffers.vkMapMemory(device, memory, 0L, requirements.size)
             return StagingChunk(buffer, memory, mappedPtr, capacity)
