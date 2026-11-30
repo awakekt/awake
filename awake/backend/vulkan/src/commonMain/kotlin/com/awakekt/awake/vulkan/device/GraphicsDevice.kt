@@ -371,7 +371,9 @@ class GraphicsDevice {
             },
             pUserData = null,
         )
-        debugUtilsMessenger = Vulkan.vkCreateDebugUtilsMessengerEXT(instance, createInfo)
+        debugUtilsMessenger = createOptionalDebugMessenger {
+            Vulkan.vkCreateDebugUtilsMessengerEXT(instance, createInfo)
+        }
     }
 
     private fun pickPhysicalDevice() {
