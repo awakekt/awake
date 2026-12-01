@@ -344,6 +344,79 @@ fun renderStylizedWaterWithRockScene(
     }
 }
 
+/**
+ * Renders stylized water viewed from below the surface looking upward at a tall backdrop wall (`y > waterY`),
+ * verifying that negative signed depth (`rawVertDepth < 0` and underwater camera views) never clamp to `0.0`
+ * and flood the water surface with contact foam.
+ */
+fun renderUnderwaterLookingUpWaterScene(
+    backend: HeadlessUiBackend,
+    samplesDepth: Boolean = true,
+    size: Int = SCENE_SIZE,
+): ByteArray {
+    val look = StylizedWaterLook(
+        enabled = true,
+        quality = StylizedWaterQuality.Standard,
+        timeSeconds = 1.0f,
+        waveScale = 0.50f,
+        contactFoamWidth = 1.10f,
+        contactFoamStrength = 0.92f,
+    )
+    val feature = stylizedWaterContentFeature(
+        geometry = horizontalPlaneGeometry(24f),
+        look = look,
+        name = "stylized_water_underwater_test",
+        samplesDepth = samplesDepth,
+    )
+    return runBlocking {
+        openDepthWaterSession(backend, feature, size)
+    }.use { session ->
+        val r = session.renderer
+        val target = r.createRenderTarget(size, size)
+        val wallMesh = r.createMesh(aboveWaterBackdropWallGeometry())
+        val wallMaterial = r.createMaterial(LitShadowUniformLayout)
+        try {
+            val lens = Lens(eye = Vec3f(0f, -1.8f, 6f), center = Vec3f(0f, 1.5f, -6f), fovYRadians = 0.85f, near = 0.2f, far = 150f)
+            r.renderToTexture(
+                target,
+                ScenePassCompiler.compile(
+                    lens = lens,
+                    drawCalls = listOf(RenderDrawCommand(mesh = wallMesh, material = wallMaterial, model = Mat4())),
+                    light = SceneLight(direction = DAY_SUN, color = Vec3f(1f, 0.96f, 0.88f), ambient = 0.35f),
+                    environment = EnvironmentUniforms(
+                        showSky = true,
+                        horizonColor = DAY_SKY_HORIZON,
+                        zenithColor = DAY_SKY_ZENITH,
+                        fogColor = DAY_SKY_HORIZON,
+                        shadowsEnabled = false,
+                        clearColor = DAY_SKY_HORIZON,
+                    ),
+                    clipSpace = r.clipSpace,
+                    aspect = 1f,
+                    drawPreparer = (r as GpuDrawPreparationSource).gpuDrawPreparer,
+                ),
+            )
+            runBlocking { r.readPixels(target) }.data
+        } finally {
+            r.waitIdle()
+            wallMesh.destroy()
+            wallMaterial.destroy()
+            target.destroy()
+        }
+    }
+}
+
+private fun aboveWaterBackdropWallGeometry(): MeshGeometry {
+    val c = Color(0.50f, 0.46f, 0.40f, 1f)
+    val verts = floatArrayOf(
+        -20f, 1.0f, -12f, 0f, 0f, 1f, c.r, c.g, c.b,
+        20f, 1.0f, -12f, 0f, 0f, 1f, c.r, c.g, c.b,
+        20f, 12.0f, -12f, 0f, 0f, 1f, c.r, c.g, c.b,
+        -20f, 12.0f, -12f, 0f, 0f, 1f, c.r, c.g, c.b,
+    )
+    return MeshGeometry(verts, intArrayOf(0, 1, 2, 0, 2, 3), VertexFormat.PositionNormalColor)
+}
+
 private fun transparentWaterQuadGeometry(): MeshGeometry {
     // Large quad sitting right across the deep foreground water (z = 3.6..5.2, y = -0.05..1.85),
     // matching imported additive billboard VFX (VertexFormat.PositionNormalColorUv, alphaMode = Opaque,

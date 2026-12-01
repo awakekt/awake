@@ -101,6 +101,25 @@ class WaterAndCloudParityTest {
     fun webGpuTransparentQuadDoesNotWriteSceneDepthFoamSquare() =
         verifyTransparentQuadExcludedFromSceneDepth(HeadlessUiBackend.WebGpu)
 
+    @Test
+    fun vulkanUnderwaterAndAboveWaterGeometryNeverFloodsSurfaceWithFoam() =
+        verifyUnderwaterAndAboveWaterNoRunawayFoam(HeadlessUiBackend.Vulkan)
+
+    @Test
+    fun webGpuUnderwaterAndAboveWaterGeometryNeverFloodsSurfaceWithFoam() =
+        verifyUnderwaterAndAboveWaterNoRunawayFoam(HeadlessUiBackend.WebGpu)
+
+    private fun verifyUnderwaterAndAboveWaterNoRunawayFoam(backend: HeadlessUiBackend) {
+        val withDepth = renderUnderwaterLookingUpWaterScene(backend, samplesDepth = true)
+        val withoutDepth = renderUnderwaterLookingUpWaterScene(backend, samplesDepth = false)
+        val diff = meanRgbDiff(withDepth, withoutDepth)
+        println("WATER_UNDERWATER_DEPTH[$backend] diffAgainstNoDepth=$diff")
+        assertTrue(
+            diff < 1.0f,
+            "$backend: underwater/above-water SceneDepth samples must not clamp to 0 and flood water with foam (diff=$diff)",
+        )
+    }
+
     private fun verifyTransparentQuadExcludedFromSceneDepth(backend: HeadlessUiBackend) {
         val clean = renderStylizedWaterWithRockScene(backend, StylizedWaterQuality.Standard, samplesDepth = true)
         val withQuad = renderStylizedWaterWithRockScene(
