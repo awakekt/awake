@@ -67,7 +67,7 @@ must not register or consume that overlay.
 | Awake UI layers, shadcn component authoring, icons, parity, and frame cost | `awake-ui-authoring`, `awake-shadcn-recipe-authoring`, `awake-shadcn-parity-workflow`, `awake-ui-icons`, `awake-ui-performance`, `awake-ui-verification` |
 | ECS, scenes, features, app lifecycle, and retained Compose-shaped UI | `awake-ecs-authoring`, `awake-ecs-scene-runtime`, `awake-app-composition`, `awake-compose-authoring`, `awake-state-management`, `awake-core-math` |
 | Portable features, editor contracts, framework boundaries, provenance, and milestones | `awake-platform-capability-design`, `awake-core-editor`, `awake-framework-boundary`, `awake-copyright-provenance`, `awake-milestone-workflow` |
-| KMP module boundaries, coroutines/Flow, `expect`/`actual`, JNI, publishing, and CI | `kmp-clean-architecture`, `kmp-coroutines-flow-patterns`, `kmp-expect-actual`, `kmp-jni-pro`, `kmp-library-publishing`, `kmp-ci-github-actions` |
+| KMP module boundaries, Kotlin code quality & Detekt complexity, coroutines/Flow, `expect`/`actual`, JNI, publishing, and CI | `kmp-clean-architecture`, `kmp-code-quality`, `kmp-coroutines-flow-patterns`, `kmp-expect-actual`, `kmp-jni-pro`, `kmp-library-publishing`, `kmp-ci-github-actions` |
 
 To install them without the prompt:
 
