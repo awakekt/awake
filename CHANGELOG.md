@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.87.5] - 2026-12-01
+
+### Fixed
+
+- **Building a texture's mip chain no longer allocates per texel.** `TextureAsset.mipChain` built two ranges for every output texel of every level and walked an iterator over each to count it. A 256 x 256 RGBA texture's chain allocated 3,058,840 bytes for 87,380 bytes of levels; it now allocates 87,912. In a private consumer pack's traced phone run this was the largest single source of garbage while a scene's textures loaded, about a fifth of everything the run allocated. The levels' bytes are unchanged.
+
 ## [0.87.4] - 2026-11-30
 
 ### Fixed
