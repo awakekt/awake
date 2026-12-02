@@ -228,9 +228,9 @@ fun stylizedWaterShader(clipSpace: ClipSpace, samplesDepth: Boolean = false): As
             val baseWater = let("baseWater", mix(deepColor.rgb, shallowColor.rgb, wave) * dayTint)
             val nDotV = let("nDotV", clamp(abs(dot(baseNormal, viewDir)), 0.01f.lit, 1f.lit))
             val fresnel = let("fresnel", 0.04f.lit + 0.96f.lit * pow(1f.lit - nDotV, 5f.lit))
-            val sheen = let("sheen", mix(baseWater, horizonColor.rgb, fresnel * 0.65f.lit))
+            val sheen = let("sheen", mix(baseWater, horizonColor.rgb, fresnel * 0.48f.lit))
             assign(surfaceRgb, sheen)
-            assign(surfaceAlpha, clamp(zenithColor.w + fresnel * 0.18f.lit, 0f.lit, 1f.lit))
+            assign(surfaceAlpha, clamp(zenithColor.w * 0.94f.lit + fresnel * 0.16f.lit, 0f.lit, 1f.lit))
         }
 
         iff(isStandard) {
@@ -313,45 +313,75 @@ fun stylizedWaterShader(clipSpace: ClipSpace, samplesDepth: Boolean = false): As
             val sunVis = let("sunVis", smoothstep(0f.lit, 0.15f.lit, sunDir.y))
             val sunAlign = let("sunAlign", max(dot(refl, sunDir), 0f.lit))
             val sunGlint = let("sunGlint", pow(sunAlign, 96f.lit) * lightColor.rgb * (highlightParams.x * sunVis))
-            val baseAlpha = let("baseAlpha", clamp(zenithColor.w * 0.85f.lit + fresnel * 0.28f.lit, 0f.lit, 1f.lit))
+            val baseAlpha = let("baseAlpha", clamp(zenithColor.w * 0.92f.lit + fresnel * 0.18f.lit, 0f.lit, 1f.lit))
 
             if (depthSample != null && clipPos != null) {
-                val ndc = let("ndc", clipPos.xy / max(abs(clipPos.w), 1e-4f.lit))
+                val invW = let("invW", 1f.lit / max(abs(clipPos.w), 1e-4f.lit))
+                val ndc = let("ndc", clipPos.xy * invW)
+                val waterD = let("waterD", clipPos.z * invW)
                 val uv = let("sceneDepthUv", ndcToUv(ndc, clipSpace))
                 val sceneD = let("sceneD", depthSample(uv))
                 val sceneClip = let("sceneClip", inverseViewProjection * vec4(ndc, sceneD, 1f.lit))
                 val sceneWorld = let("sceneWorld", sceneClip.xyz / sceneClip.w)
-                val validDepth = let("validDepth", step(sceneD, WATER_FAR_PLANE.lit))
-                val vertDepth = let("vertDepth", max(worldPos.y - sceneWorld.y, 0f.lit))
-                val rayDepth = let("rayDepth", max(length(sceneWorld - cameraEye.xyz) - dist, 0f.lit))
+                val rawVertDepth = let("rawVertDepth", worldPos.y - sceneWorld.y)
+                val rawRayDepth = let("rawRayDepth", length(sceneWorld - cameraEye.xyz) - dist)
+                // Reject far-plane sky, foreground/MSAA-silhouette occluders (sceneD <= waterD or rawRayDepth <= 0),
+                // geometry strictly above the water surface (rawVertDepth < -0.02), and underwater views looking up.
+                val validDepth = let(
+                    "validDepth",
+                    step(sceneD, WATER_FAR_PLANE.lit) *
+                        step(waterD + 1e-5f.lit, sceneD) *
+                        step(0.002f.lit, rawRayDepth) *
+                        step(-0.02f.lit, rawVertDepth) *
+                        step(worldPos.y + 0.02f.lit, cameraEye.y),
+                )
+                val vertDepth = let("vertDepth", max(rawVertDepth, 0f.lit))
+                val rayDepth = let("rayDepth", max(rawRayDepth, 0f.lit))
                 val contactDepth = let("contactDepth", min(vertDepth, rayDepth))
                 val foamWidth = let("foamWidth", max(flowAndFoam.z, 0.01f.lit))
-                val absorbDepth = let("absorbDepth", max(foamWidth * 2.5f.lit, 0.25f.lit))
-                // Beyond shoreCutoff, depthFactor == 1, causticZone == 0, and contactRatio == 1 so
-                // open deep water skips 3-octave cellular noise, caustics pow(), and lapWave sin().
-                val shoreCutoff = let("shoreCutoff", max(absorbDepth, foamWidth * 1.35f.lit))
-                val inShoreZone = (validDepth gt 0.5f.lit) and (contactDepth lt shoreCutoff)
-
-                val deepWithCrest = let("deepWithCrest", mix(bodyColor, crestTint, crestMask))
-                val deepBlended = let(
-                    "deepBlended",
-                    mix(deepWithCrest, skyRefl, clamp(fresnel * 0.62f.lit, 0f.lit, 0.68f.lit)) + sunGlint,
+                val absorbDepth = let("absorbDepth", max(foamWidth * 4.5f.lit, 2.2f.lit))
+                val depthFactor = let(
+                    "depthFactor",
+                    mix(1f.lit, smoothstep(0f.lit, absorbDepth, vertDepth), validDepth),
                 )
-                assign(surfaceRgb, deepBlended)
-                assign(surfaceAlpha, baseAlpha)
+                val shallowLift = let(
+                    "shallowLift",
+                    clamp(
+                        shallowColor.rgb * 1.18f.lit + vec3(0.02f.lit, 0.06f.lit, 0.05f.lit),
+                        vec3(0f.lit),
+                        vec3(1.15f.lit),
+                    ) * dayTint,
+                )
+                val absorbedBody = let("absorbedBody", mix(shallowLift, bodyColor, depthFactor))
+                val reflWeight = let(
+                    "reflWeight",
+                    clamp(fresnel * mix(0.22f.lit, 0.44f.lit, depthFactor), 0f.lit, 0.48f.lit),
+                )
+                val baseWithCrest = let("baseWithCrest", mix(absorbedBody, crestTint, crestMask))
+                val baseBlended = let("baseBlended", mix(baseWithCrest, skyRefl, reflWeight) + sunGlint)
+                val shallowAlpha = let("shallowAlpha", mix(baseAlpha * 0.36f.lit, baseAlpha, depthFactor))
+                val edgeSoft = let("edgeSoft", mix(1f.lit, smoothstep(0f.lit, 0.10f.lit, contactDepth), validDepth))
+                assign(surfaceRgb, baseBlended)
+                assign(surfaceAlpha, clamp(shallowAlpha * edgeSoft, 0f.lit, 1f.lit))
 
-                iff(inShoreZone) {
-                    // Multi-octave rotated cellular noise (zero trig, FMA-safe) for lacy shore/rock foam and caustics.
+                // Guard 3-octave shore-foam and caustic math to near-shore/shallow pixels within distance fade.
+                val foamDistFade = let("foamDistFade", 1f.lit - smoothstep(32f.lit, 88f.lit, dist))
+                val shoreCutoff = let("shoreCutoff", max(min(absorbDepth, 3.0f.lit), foamWidth * 1.35f.lit))
+                val inDetailZone =
+                    (validDepth gt 0.5f.lit) and (contactDepth lt shoreCutoff) and (dist lt 88f.lit)
+
+                iff(inDetailZone) {
+                    // Multi-octave rotated cellular noise (zero trig, FMA-safe) for soft shore froth and caustics.
                     val foamUv1 = let(
                         "foamUv1",
-                        vec2(flowX, flowZ) * (scale * 2.8f.lit) +
+                        vec2(flowX, flowZ) * (scale * 2.4f.lit) +
                             vec2((g1.x - 0.5f.lit) * 0.65f.lit, (g2.x - 0.5f.lit) * 0.65f.lit) +
                             vec2(time * 0.18f.lit, -time * 0.14f.lit),
                     )
                     val nCoarse = let("nCoarse", valueNoise(foamUv1))
                     val domainWarp = let(
                         "domainWarp",
-                        vec2((nCoarse - 0.5f.lit) * 0.95f.lit, (g2.x - g3.x) * 0.45f.lit),
+                        vec2((nCoarse - 0.5f.lit) * 0.90f.lit, (g2.x - g3.x) * 0.42f.lit),
                     )
                     val foamUv2 = let(
                         "foamUv2",
@@ -360,106 +390,82 @@ fun stylizedWaterShader(clipSpace: ClipSpace, samplesDepth: Boolean = false): As
                     val nMid = let("nMid", valueNoise(foamUv2))
                     val foamUv3 = let(
                         "foamUv3",
-                        rotateOctave(foamUv2 + vec2((nMid - 0.5f.lit) * 0.75f.lit, (nCoarse - 0.5f.lit) * 0.75f.lit)) +
+                        rotateOctave(foamUv2 + vec2((nMid - 0.5f.lit) * 0.70f.lit, (nCoarse - 0.5f.lit) * 0.70f.lit)) +
                             vec2(-5.4f.lit + time * 0.31f.lit, 13.7f.lit - time * 0.22f.lit),
                     )
                     val nFine = let("nFine", valueNoise(foamUv3))
                     val ridgeMid = let("ridgeMid", 1f.lit - abs(nMid * 2f.lit - 1f.lit))
                     val ridgeFine = let("ridgeFine", 1f.lit - abs(nFine * 2f.lit - 1f.lit))
-                    val foamLace = let("foamLace", clamp(ridgeMid * 0.56f.lit + ridgeFine * 0.44f.lit, 0f.lit, 1f.lit))
+                    val foamLace = let("foamLace", clamp(ridgeMid * 0.58f.lit + ridgeFine * 0.42f.lit, 0f.lit, 1f.lit))
                     val foamPattern = let(
                         "foamPattern",
-                        clamp(foamLace * 0.62f.lit + nCoarse * 0.16f.lit + nFine * 0.30f.lit, 0f.lit, 1f.lit),
+                        clamp(foamLace * 0.64f.lit + nCoarse * 0.22f.lit + nFine * 0.14f.lit, 0f.lit, 1f.lit),
                     )
-                    val foamLit = let("foamLit", clamp(dayTint * 1.34f.lit, vec3(0.22f.lit), vec3(1.35f.lit)))
+                    val foamLit = let("foamLit", clamp(dayTint * 1.10f.lit, vec3(0.20f.lit), vec3(1.14f.lit)))
 
-                    // Shallow-to-deep optical color absorption + animated underwater caustics.
-                    val depthFactor = let(
-                        "depthFactor",
-                        mix(1f.lit, smoothstep(0f.lit, absorbDepth, contactDepth), validDepth),
-                    )
-                    val shallowLift = let(
-                        "shallowLift",
-                        clamp(
-                            shallowColor.rgb * 1.28f.lit + vec3(0.03f.lit, 0.13f.lit, 0.09f.lit),
-                            vec3(0f.lit),
-                            vec3(1.25f.lit),
-                        ) * dayTint,
-                    )
-                    val absorbedBody = let("absorbedBody", mix(shallowLift, bodyColor, depthFactor))
                     val causticNet = let(
                         "causticNet",
-                        clamp(pow(ridgeMid, 4.2f.lit) * 0.90f.lit + pow(ridgeFine, 4.5f.lit) * 0.38f.lit, 0f.lit, 1f.lit),
+                        clamp(pow(ridgeMid, 4.2f.lit) * 0.78f.lit + pow(ridgeFine, 4.5f.lit) * 0.30f.lit, 0f.lit, 1f.lit),
                     )
                     val causticZone = let(
                         "causticZone",
-                        (1f.lit - depthFactor) * smoothstep(0.03f.lit, 0.20f.lit, contactDepth) * validDepth * sunVis,
+                        (1f.lit - depthFactor) * smoothstep(0.04f.lit, 0.24f.lit, contactDepth) * validDepth * sunVis * foamDistFade,
                     )
-                    val causticsRgb = let("causticsRgb", lightColor.rgb * (causticNet * causticZone * 0.62f.lit))
+                    val causticsRgb = let("causticsRgb", lightColor.rgb * (causticNet * causticZone * 0.44f.lit))
                     val withCrest = let("withCrest", mix(absorbedBody + causticsRgb, crestTint, crestMask))
-                    val reflWeight = let(
-                        "reflWeight",
-                        clamp(fresnel * mix(0.28f.lit, 0.62f.lit, depthFactor), 0f.lit, 0.68f.lit),
-                    )
                     val blended = let("blended", mix(withCrest, skyRefl, reflWeight) + sunGlint)
 
-                    // Frothy, lacy eroding contact foam around rocks and shorelines (no smooth stripes).
-                    val lapWave = let("lapWave", sin(contactDepth * 9.0f.lit - time * 2.8f.lit + nCoarse * 5.4f.lit))
+                    // Soft feathery shore/obstacle froth with quadratic falloff (no hard soapy cutouts or dot speckles).
+                    val lapWave = let("lapWave", sin(contactDepth * 8.0f.lit - time * 2.4f.lit + nCoarse * 5.0f.lit))
                     val warpedDepth = let(
                         "warpedDepth",
                         max(
-                            contactDepth + (nCoarse - 0.5f.lit) * (foamWidth * 0.42f.lit) -
-                                lapWave * (foamWidth * 0.07f.lit),
+                            contactDepth + (nCoarse - 0.5f.lit) * (foamWidth * 0.38f.lit) -
+                                lapWave * (foamWidth * 0.06f.lit),
                             0f.lit,
                         ),
                     )
                     val contactRatio = let("contactRatio", saturate(warpedDepth / foamWidth))
+                    val invRatio = let("invRatio", 1f.lit - contactRatio)
                     val rimEdge = let(
                         "rimEdge",
-                        (1f.lit - smoothstep(0f.lit, foamWidth * 0.16f.lit, contactDepth)) *
-                            smoothstep(0.24f.lit, 0.58f.lit, foamPattern),
+                        (1f.lit - smoothstep(0f.lit, foamWidth * 0.22f.lit, contactDepth)) *
+                            smoothstep(0.26f.lit, 0.76f.lit, foamPattern) * 0.86f.lit,
                     )
                     val swashBoost = let(
                         "swashBoost",
-                        smoothstep(0.25f.lit, 0.95f.lit, lapWave) * 0.16f.lit * (1f.lit - contactRatio),
+                        smoothstep(0.25f.lit, 0.95f.lit, lapWave) * 0.14f.lit * invRatio,
                     )
                     val erodeThreshold = let(
                         "erodeThreshold",
-                        clamp(0.38f.lit + contactRatio * 0.60f.lit - swashBoost, 0.22f.lit, 0.96f.lit),
+                        clamp(0.38f.lit + contactRatio * 0.48f.lit - swashBoost, 0.24f.lit, 0.92f.lit),
                     )
                     val lacyFoam = let(
                         "lacyFoam",
-                        smoothstep(erodeThreshold - 0.08f.lit, erodeThreshold + 0.06f.lit, foamPattern) *
-                            (1f.lit - smoothstep(0.58f.lit, 1f.lit, contactRatio)),
-                    )
-                    val bubbleSpecks = let(
-                        "bubbleSpecks",
-                        smoothstep(0.72f.lit, 0.90f.lit, nFine) *
-                            (1f.lit - smoothstep(0.10f.lit, 0.88f.lit, contactRatio)) * 0.62f.lit,
+                        smoothstep(erodeThreshold - 0.18f.lit, erodeThreshold + 0.16f.lit, foamPattern) *
+                            (invRatio * invRatio),
                     )
                     val contactFoam = let(
                         "contactFoam",
-                        clamp((max(rimEdge, lacyFoam) + bubbleSpecks) * validDepth * flowAndFoam.w, 0f.lit, 1f.lit),
+                        clamp(max(rimEdge, lacyFoam) * validDepth * flowAndFoam.w * foamDistFade, 0f.lit, 0.85f.lit),
                     )
-                    val thinFoamTint = let("thinFoamTint", mix(shallowColor.rgb, foamColor.rgb, 0.78f.lit))
+                    val thinFoamTint = let("thinFoamTint", mix(shallowColor.rgb, foamColor.rgb, 0.72f.lit))
                     val foamShade = let(
                         "foamShade",
                         mix(
                             thinFoamTint,
-                            foamColor.rgb * 1.12f.lit,
-                            smoothstep(0.14f.lit, 0.72f.lit, contactFoam),
+                            foamColor.rgb,
+                            smoothstep(0.18f.lit, 0.78f.lit, contactFoam),
                         ) * foamLit,
                     )
-                    val shallowAlpha = let("shallowAlpha", mix(0.28f.lit, baseAlpha, depthFactor))
-                    val edgeSoft = let("edgeSoft", mix(1f.lit, smoothstep(0f.lit, 0.08f.lit, contactDepth), validDepth))
-                    assign(surfaceRgb, mix(blended, foamShade, contactFoam))
-                    assign(surfaceAlpha, clamp(max(shallowAlpha * edgeSoft, contactFoam * 0.96f.lit), 0f.lit, 1f.lit))
+                    assign(surfaceRgb, mix(blended, foamShade, contactFoam * 0.88f.lit))
+                    assign(surfaceAlpha, clamp(max(shallowAlpha * edgeSoft, contactFoam * 0.68f.lit), 0f.lit, 1f.lit))
                 }
             } else {
                 val withCrest = let("withCrest", mix(bodyColor, crestTint, crestMask))
                 val blended = let(
                     "blended",
-                    mix(withCrest, skyRefl, clamp(fresnel * 0.58f.lit, 0f.lit, 0.68f.lit)) + sunGlint,
+                    mix(withCrest, skyRefl, clamp(fresnel * 0.42f.lit, 0f.lit, 0.48f.lit)) + sunGlint,
                 )
                 assign(surfaceRgb, blended)
                 assign(surfaceAlpha, baseAlpha)
@@ -542,8 +548,8 @@ val StylizedWaterFastShader: AslShaderDefinition = shader("stylized_water_fast")
         val baseWater = let("baseWater", mix(deepColor.rgb, shallowColor.rgb, wave) * dayTint)
         val nDotV = let("nDotV", clamp(abs(dot(baseNormal, viewDir)), 0.01f.lit, 1f.lit))
         val fresnel = let("fresnel", 0.04f.lit + 0.96f.lit * pow(1f.lit - nDotV, 5f.lit))
-        val surfaceRgb = let("surfaceRgb", mix(baseWater, horizonColor.rgb, fresnel * 0.65f.lit))
-        val surfaceAlpha = let("surfaceAlpha", clamp(zenithColor.w + fresnel * 0.18f.lit, 0f.lit, 1f.lit))
+        val surfaceRgb = let("surfaceRgb", mix(baseWater, horizonColor.rgb, fresnel * 0.48f.lit))
+        val surfaceAlpha = let("surfaceAlpha", clamp(zenithColor.w * 0.94f.lit + fresnel * 0.16f.lit, 0f.lit, 1f.lit))
 
         val exposed = let("exposed", displayTransform.display(surfaceRgb, horizonColor.w))
         val fog = let("fog", fogAmount(dist, fogColor, fogRange))

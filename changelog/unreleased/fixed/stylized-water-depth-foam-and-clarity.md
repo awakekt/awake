@@ -1,0 +1,1 @@
+- Fixed `StylizedWater` depth-foam sampling clamping negative vertical/ray depth to zero (which caused foam to flood water surfaces in front of taller geometry, around foreground MSAA silhouettes, and when viewed from underwater), added contact-foam distance fade, extended shallow-to-deep water clarity absorption, and softened foam feathering and Fresnel reflection opacity.

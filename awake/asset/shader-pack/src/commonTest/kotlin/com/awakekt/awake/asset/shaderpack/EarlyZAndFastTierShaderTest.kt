@@ -163,4 +163,16 @@ class EarlyZAndFastTierShaderTest {
             "Fast water alternateSpec must omit SceneDepth group",
         )
     }
+
+    @Test
+    fun stylizedWaterDepthShaderGuardsSignedDepthAndDistanceFade() {
+        for (clip in listOf(ClipSpace.Vulkan, ClipSpace.WebGpu)) {
+            val wgsl = stylizedWaterShader(clip, samplesDepth = true).emitWgsl()
+            assertTrue("rawVertDepth" in wgsl, "$clip water shader must compute signed vertical depth before clamping")
+            assertTrue("rawRayDepth" in wgsl, "$clip water shader must compute signed ray depth to reject foreground occluders")
+            assertTrue("waterD" in wgsl, "$clip water shader must compare sampled depth against water surface depth")
+            assertTrue("foamDistFade" in wgsl, "$clip water shader must fade contact foam cleanly over camera distance")
+            assertFalse("bubbleSpecks" in wgsl, "$clip water shader must omit hard soap-bubble dot speckles")
+        }
+    }
 }
