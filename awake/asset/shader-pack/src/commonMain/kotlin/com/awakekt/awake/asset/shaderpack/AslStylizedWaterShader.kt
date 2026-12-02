@@ -366,9 +366,9 @@ fun stylizedWaterShader(clipSpace: ClipSpace, samplesDepth: Boolean = false): As
 
                 // Guard 3-octave shore-foam and caustic math to near-shore/shallow pixels within distance fade.
                 val foamDistFade = let("foamDistFade", 1f.lit - smoothstep(32f.lit, 88f.lit, dist))
-                val detailCutoff = let("detailCutoff", max(min(absorbDepth, 3.0f.lit), foamWidth * 1.35f.lit))
+                val shoreCutoff = let("shoreCutoff", max(min(absorbDepth, 3.0f.lit), foamWidth * 1.35f.lit))
                 val inDetailZone =
-                    (validDepth gt 0.5f.lit) and (contactDepth lt detailCutoff) and (dist lt 88f.lit)
+                    (validDepth gt 0.5f.lit) and (contactDepth lt shoreCutoff) and (dist lt 88f.lit)
 
                 iff(inDetailZone) {
                     // Multi-octave rotated cellular noise (zero trig, FMA-safe) for soft shore froth and caustics.
