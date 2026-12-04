@@ -90,6 +90,9 @@ class DynamicMesh(
     val drawIndexCount: Int
         get() = frameResources[activeFrameIndex].drawIndexCount
 
+    /** Mapped host pointer for [frameIndex]'s vertex buffer, for tests that verify GPU contents. */
+    internal fun vertexMappedPtr(frameIndex: Int): Long = frameResources[frameIndex].vertexAllocation.mappedPtr
+
     init {
         require(framesInFlight > 0) { "framesInFlight must be positive." }
         frameResources = Array(framesInFlight) { allocateFrameResources() }

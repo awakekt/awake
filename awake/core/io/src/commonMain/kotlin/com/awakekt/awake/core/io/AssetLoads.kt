@@ -186,7 +186,7 @@ class AssetLoads<T : Any>(
         entries.clear()
         val evictHook = onEvict
         if (evictHook != null && values.isNotEmpty()) {
-            val snapshot = values.entries.toList()
+            val snapshot = values.entries.map { it.key to it.value }
             values.clear()
             for ((path, value) in snapshot) evictHook(path, value)
         } else {

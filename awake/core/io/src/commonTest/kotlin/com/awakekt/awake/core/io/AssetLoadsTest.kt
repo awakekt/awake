@@ -105,6 +105,10 @@ class AssetLoadsTest {
         assertEquals(AssetLoad.Loading, loads.request("a"))
         scheduler.runCurrent()
         assertEquals(AssetLoad.Loaded("A"), loads.request("a"))
+
+        // close() invokes onEvict for every remaining loaded entry without modifying entries mid-iteration.
+        loads.close()
+        assertEquals(setOf("b", "a", "c", "kept", "held"), evicted.toSet())
     }
 
     private fun finish() {
