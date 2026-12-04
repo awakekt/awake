@@ -116,8 +116,18 @@ class GltfAssetResolver(
     /** Active holder count recorded for model [path] via [acquireModel]/[releaseModel]. */
     fun modelHolderCount(path: String): Int = sceneRetention.holderCount(path)
 
-    /** Evicts unreferenced, unpinned skinned scenes under host memory pressure. */
-    override fun trimMemory() = sceneRetention.trimUnused()
+    /**
+     * Evicts unreferenced, unpinned skinned scenes and static glTF models under host memory
+     * pressure without disturbing live GPU meshes or materials.
+     */
+    override fun trimMemory() {
+        sceneRetention.trimUnused()
+        for (path in collectStaticModelPaths(loadedStaticMeshes.keys, loadedMaterialSlots.keys, loadedMaterials.keys, untexturedMaterials.keys)) {
+            if (path !in loadedScenes && sceneRetention.holderCount(path) == 0 && !releases.isKept(path)) {
+                forget(path)
+            }
+        }
+    }
 
     /**
      * Retrieves a previously loaded skinned scene by its path.
@@ -243,13 +253,11 @@ class GltfAssetResolver(
         loadedStaticMeshes.keys.removeAll { it == path || it.startsWith("$PRIMITIVE_MESH_PREFIX$path#") }
         lodLevels.forget(path)
         levelBases.keys.removeAll { it == path || it.startsWith("$PRIMITIVE_MESH_PREFIX$path#") }
-        loadedMaterials.keys.removeAll { it == path || it.startsWith("$path#") }
+        removeAndReleaseModelMaterials(loadedMaterials, skinnedPartTextures, skinnedPartPbr, path)
         untexturedMaterials.keys.removeAll { it == path || it.startsWith("$path#") }
         loadedCullModes.keys.removeAll { isModelCullKey(it, path) }
         materialDefaults.keys.removeAll { it == path || it.startsWith("$path#") }
         skinnedPartDefaults.keys.removeAll { it.startsWith("$PRIMITIVE_MESH_PREFIX$path#") }
-        skinnedPartTextures.keys.removeAll { it.startsWith("$path#") }
-        skinnedPartPbr.keys.removeAll { it.startsWith("$path#") }
         materialContentKeys.keys.removeAll { it == path || it.startsWith("$path#") }
         releases.forget(path)
         sceneRetention.onForget(path)
@@ -969,7 +977,7 @@ private fun LoadedScene.defaultCullMode(): CullMode? {
 // The images stay for as long as the resolver keeps the model. In a browser each is the decoded
 // ImageBitmap a WebGPU material copies. Anywhere else it is the image file's bytes, with the decoded
 // pixels beside them only until the first material is made (asReleasingGpuImageSource).
-private data class LoadedGltfMaterial(
+internal data class LoadedGltfMaterial(
     val texture: GpuImageSource,
     val pbrImages: PbrImageSet?,
     val parameters: GltfMaterialParameters,

@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.scene.physics
 
+import com.awakekt.awake.core.host.MemoryPressure
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.ecs.Entity
 import com.awakekt.awake.ecs.Family2
@@ -70,6 +71,12 @@ fun interface CollisionMeshSource {
      * @param primitive Which primitive; `null` for all of them merged.
      */
     fun meshShape(mesh: String, primitive: Int?): MeshShape?
+
+    /**
+     * Releases retained CPU collision mesh arrays under host memory pressure once pending colliders
+     * have built their physics bodies. Default is a no-op for immutable or caller-managed sources.
+     */
+    fun trimMemory() {}
 }
 
 /**
@@ -92,11 +99,15 @@ class MeshColliderSystem(private val meshes: CollisionMeshSource) : System {
 
     // Reused: adding a body takes the entity out of the family being read, so the batch is copied first.
     private var batch = LongArray(INITIAL_BATCH)
+    private val memoryPressure = MemoryPressure.watch()
 
     override fun update(world: World, delta: Float) {
         resolveFamilies(world)
         if (pendingMeshes.size > 0) drain(pendingMeshes) { entity -> buildMesh(world, entity) }
         if (pendingHulls.size > 0) drain(pendingHulls) { entity -> buildHull(world, entity) }
+        if (pendingMeshes.size == 0 && pendingHulls.size == 0 && memoryPressure.check()) {
+            meshes.trimMemory()
+        }
     }
 
     private fun resolveFamilies(world: World) {

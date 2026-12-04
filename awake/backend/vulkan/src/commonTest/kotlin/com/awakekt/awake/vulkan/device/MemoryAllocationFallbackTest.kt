@@ -162,4 +162,64 @@ class MemoryAllocationFallbackTest {
         assertTrue("size=16777216" in failure.message, failure.message)
         assertTrue("triedMask=0x3" in failure.message, failure.message)
     }
+
+    @Test
+    fun tooManyObjectsTriggersReclaimRetryAndFallsBackAcrossRemainingMemoryTypes() {
+        // Mirrors AMD Radeon iGPU Windows crash (size=2796228, typeFilter=0xf, preferred/required=0x6):
+        // type 1 fails with VK_ERROR_TOO_MANY_OBJECTS even after reclaim, while type 2 succeeds.
+        val types = intArrayOf(
+            DEVICE_LOCAL,
+            HOST_VISIBLE_COHERENT,
+            HOST_VISIBLE_COHERENT or HOST_CACHED,
+            DEVICE_LOCAL or HOST_VISIBLE_COHERENT,
+        )
+        val attempts = mutableListOf<Int>()
+        var reclaimCalls = 0
+        val allocated = allocateMemoryWithFallback(
+            request = MemoryAllocationRequest(
+                size = 2_796_228L,
+                typeFilter = 0xf,
+                preferredProperties = HOST_VISIBLE_COHERENT,
+                requiredProperties = HOST_VISIBLE_COHERENT,
+                preferredFirstType = 1,
+            ),
+            findType = finderFor(types),
+            onExhausted = { reclaimCalls += 1 },
+            allocate = { _, typeIndex ->
+                attempts += typeIndex
+                if (typeIndex == 1) {
+                    throw VkResultException("vkAllocateMemory failed", VkResult.VK_ERROR_TOO_MANY_OBJECTS)
+                }
+                0xABCD_0000L + typeIndex
+            },
+        )
+        assertEquals(1, reclaimCalls, "Reclaim hook must run once on first VK_ERROR_TOO_MANY_OBJECTS")
+        assertEquals(listOf(1, 1, 2), attempts, "Must retry candidate once after reclaim, then fall back to type 2")
+        assertEquals(2, allocated.memoryTypeIndex)
+        assertEquals(0xABCD_0002L, allocated.memory)
+    }
+
+    @Test
+    fun tooManyObjectsRecoversOnSameMemoryTypeWhenReclaimFreesObjects() {
+        val types = intArrayOf(HOST_VISIBLE_COHERENT)
+        var reclaimed = false
+        val allocated = allocateMemoryWithFallback(
+            request = MemoryAllocationRequest(
+                size = 2_796_228L,
+                typeFilter = 0b1,
+                preferredProperties = HOST_VISIBLE_COHERENT,
+                requiredProperties = HOST_VISIBLE_COHERENT,
+            ),
+            findType = finderFor(types),
+            onExhausted = { reclaimed = true },
+            allocate = { _, _ ->
+                if (!reclaimed) {
+                    throw VkResultException("vkAllocateMemory failed", VkResult.VK_ERROR_TOO_MANY_OBJECTS)
+                }
+                0x1234_5678L
+            },
+        )
+        assertTrue(reclaimed)
+        assertEquals(0x1234_5678L, allocated.memory)
+    }
 }

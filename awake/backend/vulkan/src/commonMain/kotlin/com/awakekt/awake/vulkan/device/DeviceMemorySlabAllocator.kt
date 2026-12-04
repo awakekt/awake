@@ -104,7 +104,7 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
         } else {
             SlabSizeClass.Large
         }
-        return lock.withLock {
+        val pooled = lock.withLock {
             val key = BucketKey(memoryTypeIndex, kind, sizeClass)
             val slabs = buckets.getOrPut(key) { mutableListOf() }
             for (index in slabs.indices) {
@@ -117,11 +117,15 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
                 }
             }
             val slabSize = nextSlabSize(slabs.size, sizeClass)
-            val newSlab = tryCreateSlab(device, slabSize, memoryTypeIndex, key)
-            if (newSlab == null) {
-                return@withLock allocateStandalone(device, size, requirements.memoryTypeBits, memoryTypeIndex, kind, image)
+            var newSlab = tryCreateSlab(device, slabSize, memoryTypeIndex, key)
+            if (newSlab == null && freeEmptySlabsLocked(device) > 0) {
+                newSlab = tryCreateSlab(device, slabSize, memoryTypeIndex, key)
             }
-            slabs.add(newSlab)
+            if (newSlab == null) {
+                return@withLock null
+            }
+            val currentSlabs = buckets.getOrPut(key) { mutableListOf() }
+            currentSlabs.add(newSlab)
             slabCountCreated += 1L
             val offset = newSlab.tryAllocate(size, alignment)
             check(offset >= 0L) {
@@ -131,6 +135,7 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
             activeSubAllocations += 1
             DeviceMemoryAllocation(newSlab.memory, offset, size, newSlab)
         }
+        return pooled ?: allocateStandalone(device, size, requirements.memoryTypeBits, memoryTypeIndex, kind, image)
     }
 
     /** Returns [allocation] to its slab (coalescing adjacent free space) or frees a standalone block. */
@@ -222,7 +227,13 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
                 requiredProperties = 0,
                 preferredFirstType = preferredType,
             ),
-            findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(graphicsDevice.physicalDevice, mask, props, props) },
+            findType = { mask, props ->
+                VulkanBuffers.findPreferredMemoryType(graphicsDevice.physicalDevice, mask, props, props)
+            },
+            onExhausted = {
+                trimEmptySlabs()
+                graphicsDevice.uniformMemoryPool.trimEmptySlabs()
+            },
             allocate = { allocSize, typeIndex ->
                 if (kind == SlabKind.Image && image != 0L) {
                     VulkanBuffers.vkAllocateDedicatedImageMemory(
@@ -239,6 +250,25 @@ internal class DeviceMemorySlabAllocator(private val graphicsDevice: GraphicsDev
         )
         standaloneAllocationCount += 1L
         return DeviceMemoryAllocation(allocated.memory, 0L, size, slab = null)
+    }
+
+    private fun freeEmptySlabsLocked(device: Long): Int {
+        var freed = 0
+        val bucketIterator = buckets.values.iterator()
+        while (bucketIterator.hasNext()) {
+            val slabs = bucketIterator.next()
+            val slabIterator = slabs.iterator()
+            while (slabIterator.hasNext()) {
+                val slab = slabIterator.next()
+                if (slab.activeCount == 0) {
+                    VulkanBuffers.vkFreeMemory(device, slab.memory)
+                    slabIterator.remove()
+                    freed++
+                }
+            }
+            if (slabs.isEmpty()) bucketIterator.remove()
+        }
+        return freed
     }
 
     private fun tryCreateSlab(device: Long, slabSize: Long, memoryTypeIndex: Int, key: BucketKey): Slab? =

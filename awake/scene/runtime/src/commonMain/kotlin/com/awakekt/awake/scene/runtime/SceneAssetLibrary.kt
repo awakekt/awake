@@ -544,6 +544,8 @@ class SceneAssetLibrary(
         trimRetainedMeshes(0L)
         trimRetainedMaterials(0)
         dynamicResolvers.forEach { it.trimMemory() }
+        audioClips?.trimMemory()
+        particleImages?.trimMemory()
     }
 
     /** Whether [name] is released but still kept for reuse. */

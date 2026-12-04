@@ -48,9 +48,7 @@ class DynamicMeshSlotGrowthTest {
                     data.vertices[0] = frame.toFloat()
                     val slot = frame % 2
                     mesh.update(slot, data.vertices, data.indices, forceUpload = true)
-                    val resources = mesh.javaClass.getDeclaredField("frameResources").also { it.isAccessible = true }.get(mesh) as Array<*>
-                    val resource = resources[slot]!!
-                    val mappedPtr = resource.javaClass.getDeclaredField("vertexMappedPtr").also { it.isAccessible = true }.getLong(resource)
+                    val mappedPtr = mesh.vertexMappedPtr(slot)
                     val bytes = VulkanBuffers.readMappedMemoryBytes(mappedPtr, 0, Float.SIZE_BYTES)
                     assertEquals(frame.toFloat(), ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).float, "stale GPU contents in frame slot $slot")
                 }

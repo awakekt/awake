@@ -44,7 +44,7 @@ class BoundedCollisionMeshCache(
     fun remove(mesh: String, primitive: Int?): MeshShape? = cache.remove(mesh to primitive)
 
     /** Releases all retained CPU collision shapes under memory pressure. */
-    fun trimMemory() {
+    override fun trimMemory() {
         cache.clear()
     }
 

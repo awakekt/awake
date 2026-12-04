@@ -45,6 +45,17 @@ class AssetImages(
     // The same entries in the order they were asked for, so counting the loaded ones walks a list by
     // index and allocates nothing: a scene canvas asks for the count on every frame it polls (#1742).
     private val asked = ArrayList<AssetImage>()
+    private var accessSeq: Long = 0L
+
+    /**
+     * Maximum number of non-seeded images retained before least-recently-used settled entries are
+     * evicted. Lowering evicts excess entries immediately.
+     */
+    var maxCachedImages: Int = DEFAULT_MAX_CACHED_IMAGES
+        set(value) {
+            field = value.coerceAtLeast(1)
+            evictOverLimit()
+        }
 
     /** How many paths have been asked for or seeded since the last [reset], loaded or not. */
     val size: Int get() = entries.size
@@ -65,10 +76,18 @@ class AssetImages(
      * @param path The asset path, root-relative.
      * @return The path's state: its image, or why it has none.
      */
-    fun state(path: String): AssetImage = entries[path] ?: AssetImage(path).also { entry ->
+    fun state(path: String): AssetImage {
+        val existing = entries[path]
+        if (existing != null) {
+            existing.lastUsedSeq = ++accessSeq
+            return existing
+        }
+        val entry = AssetImage(path).apply { lastUsedSeq = ++accessSeq }
         entries[path] = entry
         asked += entry
+        evictOverLimit(protectedPath = path)
         entry.job = scope.launch { load(entry) }
+        return entry
     }
 
     /** How many images have decoded since the last [reset]: [asMap]'s size. Call it on the frame thread. */
@@ -109,13 +128,68 @@ class AssetImages(
      * @param seed Decoded images an ask for their path returns at once.
      */
     fun reset(seed: Map<String, ImageBitmap> = emptyMap()) {
-        for (entry in entries.values) entry.job?.cancel()
+        for (entry in entries.values) {
+            entry.job?.cancel()
+            entry.image = null
+            entry.failure = null
+        }
         entries.clear()
         asked.clear()
         for ((path, image) in seed) {
-            val entry = AssetImage(path).also { it.image = image }
+            val entry = AssetImage(path).also {
+                it.image = image
+                it.seeded = true
+                it.lastUsedSeq = ++accessSeq
+            }
             entries[path] = entry
             asked += entry
+        }
+    }
+
+    /**
+     * Releases all settled, non-seeded images under memory pressure without cancelling in-flight
+     * loads or forgetting scene-seeded canvas images. Subsequent asks reload on demand. Call it on
+     * the frame thread.
+     */
+    fun trimMemory() {
+        var write = 0
+        for (i in 0 until asked.size) {
+            val entry = asked[i]
+            if (entry.seeded || entry.isLoading) {
+                asked[write++] = entry
+            } else {
+                entries.remove(entry.path)
+                entry.job?.cancel()
+                entry.image = null
+                entry.failure = null
+            }
+        }
+        while (asked.size > write) asked.removeAt(asked.lastIndex)
+    }
+
+    private fun evictOverLimit(protectedPath: String? = null) {
+        var nonSeededCount = 0
+        for (i in 0 until asked.size) {
+            if (!asked[i].seeded) nonSeededCount++
+        }
+        while (nonSeededCount > maxCachedImages) {
+            var victimIndex = -1
+            var oldestSeq = Long.MAX_VALUE
+            for (i in 0 until asked.size) {
+                val candidate = asked[i]
+                val evictable = !candidate.seeded && !candidate.isLoading && candidate.path != protectedPath
+                if (evictable && candidate.lastUsedSeq < oldestSeq) {
+                    oldestSeq = candidate.lastUsedSeq
+                    victimIndex = i
+                }
+            }
+            if (victimIndex < 0) break
+            val victim = asked.removeAt(victimIndex)
+            entries.remove(victim.path)
+            victim.job?.cancel()
+            victim.image = null
+            victim.failure = null
+            nonSeededCount--
         }
     }
 
@@ -123,19 +197,29 @@ class AssetImages(
     @Suppress("TooGenericExceptionCaught")
     private suspend fun load(entry: AssetImage) {
         try {
-            entry.image = decode(source.read(AssetPath(entry.path)).getOrThrow())
+            val decoded = decode(source.read(AssetPath(entry.path)).getOrThrow())
+            if (entries[entry.path] === entry) entry.image = decoded
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            entry.failure = failure
-            log.warn { "Image '${entry.path}' could not load: ${failure.message}" }
+            if (entries[entry.path] === entry) {
+                entry.failure = failure
+                log.warn { "Image '${entry.path}' could not load: ${failure.message}" }
+            }
         }
     }
 
-    private companion object {
-        val log = Logger("compose-assets")
+    /** Cache size defaults for [AssetImages]. */
+    companion object {
+        /** Default LRU ceiling for low-RAM / 4 GB devices. */
+        const val LOW_RAM_MAX_CACHED_IMAGES: Int = 64
+
+        /** Default LRU ceiling for devices with more than 4 GB RAM. */
+        const val DEFAULT_MAX_CACHED_IMAGES: Int = 256
     }
 }
+
+private val log = Logger("compose-assets")
 
 /**
  * One path's image in [AssetImages]: null until it has loaded, and null for good, with a [failure],
@@ -154,6 +238,8 @@ class AssetImage internal constructor(
         internal set
 
     internal var job: Job? = null
+    internal var seeded: Boolean = false
+    internal var lastUsedSeq: Long = 0L
 
     /** Whether the image is still loading: neither loaded nor failed. */
     val isLoading: Boolean get() = image == null && failure == null

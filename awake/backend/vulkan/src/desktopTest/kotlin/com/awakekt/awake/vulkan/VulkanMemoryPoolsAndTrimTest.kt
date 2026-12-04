@@ -41,6 +41,8 @@ import java.nio.ByteOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.awakekt.awake.render.renderer.Renderer as ContractRenderer
 
@@ -334,6 +336,16 @@ class VulkanMemoryPoolsAndTrimTest {
                 renderer.bufferPools.frameInstanceBufferForRun(0).update(0, List(8) { 0f })
                 renderer.bufferPools.whiteInstanceColorBinding
 
+                assertTrue(
+                    renderer.graphicsDevice.uniformMemoryPool.subAllocationCount > 0L,
+                    "DynamicMesh and instance buffers must sub-allocate from shared host-visible slabs",
+                )
+                assertEquals(
+                    0L,
+                    renderer.graphicsDevice.uniformMemoryPool.standaloneAllocationCount,
+                    "Small dynamic UI and instance buffers must not burn standalone vkAllocateMemory allocations",
+                )
+
                 assertTrue(renderer.transferContext.uploadBatcher.freeChunkCount > 0)
                 assertTrue(renderer.graphicsDevice.stagingBufferPool.cachedBytes > 0L)
                 assertTrue(renderer.textureUploads.pooledBufferCount > 0)
@@ -349,17 +361,34 @@ class VulkanMemoryPoolsAndTrimTest {
                 assertEquals(0L, renderer.textureUploads.pooledBytes)
                 assertEquals(0, renderer.bufferPools.liveBufferCount)
                 assertEquals(0, renderer.deferredResourceReaper.pending)
-
-                // Subsequent frames must continue rendering cleanly with existing caller-owned resources.
-                renderer.drawUi(listOf(UiDrawPrimitive.Quad(0f, 0f, 16f, 16f, Color.White)), null)
-                renderer.presentWithoutScene()
-                assertFalse(renderer.graphicsDevice.device == 0L)
             } finally {
                 writableTexture.destroy()
                 mesh.destroy()
                 material.destroy()
                 repeat(FRAMES_IN_FLIGHT + 1) { renderer.presentWithoutScene() }
             }
+        }
+
+    @Test
+    fun trimMemoryClearsUiRunCacheEvenWhileUiRunsAreStaged() =
+        withPresentableUiRenderer(SIZE, FRAMES_IN_FLIGHT) { renderer ->
+            val uiPrimitives = listOf(UiDrawPrimitive.Quad(0f, 0f, 16f, 16f, Color.White))
+            repeat(2) { renderer.drawUi(uiPrimitives, null) }
+            assertTrue(renderer.uiRuns.isNotEmpty())
+            assertNotNull(
+                renderer.uiRunCache.find(uiPrimitives, Renderer.MAX_UI_QUADS),
+                "drawUi() must populate uiRunCache before trimMemory()",
+            )
+
+            val contractRenderer: ContractRenderer = renderer
+            contractRenderer.trimMemory()
+
+            assertNull(
+                renderer.uiRunCache.find(uiPrimitives, Renderer.MAX_UI_QUADS),
+                "trimMemory() must clear uiRunCache even with staged uiRuns",
+            )
+            renderer.presentWithoutScene()
+            assertFalse(renderer.graphicsDevice.device == 0L)
         }
 
     @Test

@@ -15,9 +15,12 @@ import com.awakekt.awake.core.input.PointerButton
 import com.awakekt.awake.core.input.PointerCursor
 import com.awakekt.awake.core.logging.Log
 import com.awakekt.awake.core.logging.LogLevel
+import com.awakekt.awake.core.logging.Logger
 import com.awakekt.awake.core.logging.PrintLogSink
 import com.awakekt.awake.engine.platform.WindowLifecycle
+import com.awakekt.awake.engine.platform.error.AppErrorSource
 import com.awakekt.awake.engine.platform.error.appChildScope
+import com.awakekt.awake.engine.platform.error.reportError
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
@@ -258,6 +261,36 @@ fun runBrowserCanvas(
     maxPixelRatio: () -> Float?,
     initBackend: suspend (canvas: HTMLCanvasElement, width: Int, height: Int) -> Unit = { _, _, _ -> },
 ) {
+    runBrowserCanvas(
+        canvas = canvas,
+        lifecycle = lifecycle,
+        onResize = onResize,
+        isStopped = isStopped,
+        cursor = cursor,
+        cursorImage = cursorImage,
+        maxPixelRatio = maxPixelRatio,
+        onError = null,
+        initBackend = initBackend,
+    )
+}
+
+/**
+ * Runs a browser canvas window host for [lifecycle], invoking [onError] in addition to logging and
+ * notifying any registered `AppErrorHandler` if asynchronous backend startup or frame execution
+ * throws.
+ */
+@Suppress("TooGenericExceptionCaught", "LongParameterList")
+fun runBrowserCanvas(
+    canvas: HTMLCanvasElement,
+    lifecycle: WindowLifecycle,
+    onResize: (width: Int, height: Int) -> Unit = { _, _ -> },
+    isStopped: () -> Boolean = { false },
+    cursor: (() -> PointerCursor)? = null,
+    cursorImage: (() -> CursorImage?)? = null,
+    maxPixelRatio: () -> Float?,
+    onError: ((Throwable) -> Unit)?,
+    initBackend: suspend (canvas: HTMLCanvasElement, width: Int, height: Int) -> Unit = { _, _, _ -> },
+) {
     if (!Log.hasSinks) Log.install(PrintLogSink(minimumLevel = LogLevel.Warn))
     val input = lifecycle.input
 
@@ -321,9 +354,11 @@ fun runBrowserCanvas(
                     canvasCursor.showFrame(cursor, cursorImage)
                     true
                 } catch (error: Throwable) {
-                    reportBrowserFrameFailure(
-                        "Browser frame failed: ${error.message ?: error::class.simpleName}",
-                    )
+                    val message = "Browser frame failed: ${error.message ?: error::class.simpleName}"
+                    reportBrowserFrameFailure(message)
+                    browserCanvasLog.error(error) { message }
+                    lifecycle.services.reportError(AppErrorSource.System, error, subject = "browser-frame")
+                    onError?.let { handler -> runCatching { handler(error) } }
                     false
                 }
             }
@@ -333,9 +368,12 @@ fun runBrowserCanvas(
             // The app was disposed while the backend started: not a start-up failure.
             throw cancelled
         } catch (error: Throwable) {
-            reportBrowserStartupFailure(
-                "Browser window startup failed before the first frame: ${error.message ?: error::class.simpleName}",
-            )
+            val detail = error.message ?: error::class.simpleName
+            val message = "Browser window startup failed before the first frame: $detail"
+            reportBrowserStartupFailure(message)
+            browserCanvasLog.error(error) { message }
+            lifecycle.services.reportError(AppErrorSource.Bootstrap, error, subject = "browser-startup")
+            onError?.let { handler -> runCatching { handler(error) } }
         }
     }
 }
@@ -354,6 +392,8 @@ fun runBrowserCanvas(
 ) {
     runBrowserCanvas(canvas, lifecycle, onResize, isStopped, cursor, cursorImage = null, maxPixelRatio, initBackend)
 }
+
+private val browserCanvasLog = Logger("browser-canvas")
 
 /** Keeps startup failures visible in browser console instead of leaving a black canvas. */
 @JsFun("(message) => console.error(message)")

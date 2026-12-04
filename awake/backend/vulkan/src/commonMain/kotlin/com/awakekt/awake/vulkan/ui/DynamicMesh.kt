@@ -6,11 +6,11 @@
 package com.awakekt.awake.vulkan.ui
 
 import com.awakekt.awake.render.renderer.RenderStatsCounter
+import com.awakekt.awake.vulkan.device.DEFAULT_REBAR_MIN_HEAP_BYTES
 import com.awakekt.awake.vulkan.device.GraphicsDevice
-import com.awakekt.awake.vulkan.device.allocateHostVisibleBufferMemory
+import com.awakekt.awake.vulkan.device.HostUniformAllocation
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.handles.BufferHandle
-import com.awakekt.awake.vulkan.handles.DeviceMemoryHandle
 import com.awakekt.awake.vulkan.models.info.VkBufferCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkBufferUsageFlagBits
 import com.awakekt.awake.vulkan.models.info.VkIndexType
@@ -70,11 +70,9 @@ class DynamicMesh(
 
     private data class FrameResources(
         var vertexBuffer: BufferHandle,
-        var vertexBufferMemory: DeviceMemoryHandle,
-        var vertexMappedPtr: Long,
+        var vertexAllocation: HostUniformAllocation,
         var indexBuffer: BufferHandle,
-        var indexBufferMemory: DeviceMemoryHandle,
-        var indexMappedPtr: Long,
+        var indexAllocation: HostUniformAllocation,
         /** Capacity belongs to one frame slot. A slot only grows after its own fence is waited. */
         var maxVertices: Int,
         var maxIndices: Int,
@@ -92,30 +90,40 @@ class DynamicMesh(
     val drawIndexCount: Int
         get() = frameResources[activeFrameIndex].drawIndexCount
 
+    /** Mapped host pointer for [frameIndex]'s vertex buffer, for tests that verify GPU contents. */
+    internal fun vertexMappedPtr(frameIndex: Int): Long = frameResources[frameIndex].vertexAllocation.mappedPtr
+
     init {
         require(framesInFlight > 0) { "framesInFlight must be positive." }
-        frameResources = Array(framesInFlight) {
-            val initialVertices = maxQuads * VERTICES_PER_QUAD
-            val initialIndices = maxQuads * INDICES_PER_QUAD
-            val (vBuffer, vMemory, vMapped) = allocateHostVisibleBuffer(
-                byteSize = (initialVertices * floatsPerVertex * Float.SIZE_BYTES).toLong(),
-                usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-            )
-            val (iBuffer, iMemory, iMapped) = allocateHostVisibleBuffer(
+        frameResources = Array(framesInFlight) { allocateFrameResources() }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun allocateFrameResources(): FrameResources {
+        val initialVertices = maxQuads * VERTICES_PER_QUAD
+        val initialIndices = maxQuads * INDICES_PER_QUAD
+        val (vBuffer, vAllocation) = allocateHostVisibleBuffer(
+            byteSize = (initialVertices * floatsPerVertex * Float.SIZE_BYTES).toLong(),
+            usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        )
+        val (iBuffer, iAllocation) = try {
+            allocateHostVisibleBuffer(
                 byteSize = (initialIndices * Int.SIZE_BYTES).toLong(),
                 usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
             )
-            FrameResources(
-                vertexBuffer = BufferHandle(vBuffer),
-                vertexBufferMemory = DeviceMemoryHandle(vMemory),
-                vertexMappedPtr = vMapped,
-                indexBuffer = BufferHandle(iBuffer),
-                indexBufferMemory = DeviceMemoryHandle(iMemory),
-                indexMappedPtr = iMapped,
-                maxVertices = initialVertices,
-                maxIndices = initialIndices,
-            )
+        } catch (failure: Throwable) {
+            VulkanBuffers.vkDestroyBuffer(device, vBuffer)
+            graphicsDevice.uniformMemoryPool.free(vAllocation)
+            throw failure
         }
+        return FrameResources(
+            vertexBuffer = BufferHandle(vBuffer),
+            vertexAllocation = vAllocation,
+            indexBuffer = BufferHandle(iBuffer),
+            indexAllocation = iAllocation,
+            maxVertices = initialVertices,
+            maxIndices = initialIndices,
+        )
     }
 
     /** Overwrites this frame's vertex/index contents. [vertices] must be at most
@@ -162,8 +170,8 @@ class DynamicMesh(
         if (indices.isEmpty()) return
         // A UI that did not change hands back the same staged arrays, already in this slot.
         if (!forceUpload && vertices === frame.writtenVertices && indices === frame.writtenIndices) return
-        VulkanBuffers.writeMappedMemoryFloats(frame.vertexMappedPtr, 0L, vertices)
-        VulkanBuffers.writeMappedMemoryInts(frame.indexMappedPtr, 0L, indices, 0, indices.size)
+        VulkanBuffers.writeMappedMemoryFloats(frame.vertexAllocation.mappedPtr, 0L, vertices)
+        VulkanBuffers.writeMappedMemoryInts(frame.indexAllocation.mappedPtr, 0L, indices, 0, indices.size)
         frame.writtenVertices = vertices
         frame.writtenIndices = indices
         uploadCount += 1
@@ -182,6 +190,7 @@ class DynamicMesh(
      * content creeps up by one vertex a frame reallocates a handful of times rather than every
      * frame.
      */
+    @Suppress("TooGenericExceptionCaught")
     private fun growTo(frame: FrameResources, vertexFloats: Int, indexCount: Int) {
         val neededVertices = (vertexFloats + floatsPerVertex - 1) / floatsPerVertex
         if (neededVertices <= frame.maxVertices && indexCount <= frame.maxIndices) return
@@ -190,26 +199,28 @@ class DynamicMesh(
         val grownIndices = maxOf(frame.maxIndices * 2, indexCount)
         growthCount += 1
 
-        VulkanBuffers.vkDestroyBuffer(device, frame.vertexBuffer.handle)
-        if (frame.vertexMappedPtr != 0L) VulkanBuffers.vkUnmapMemory(device, frame.vertexBufferMemory.handle)
-        VulkanBuffers.vkFreeMemory(device, frame.vertexBufferMemory.handle)
-        VulkanBuffers.vkDestroyBuffer(device, frame.indexBuffer.handle)
-        if (frame.indexMappedPtr != 0L) VulkanBuffers.vkUnmapMemory(device, frame.indexBufferMemory.handle)
-        VulkanBuffers.vkFreeMemory(device, frame.indexBufferMemory.handle)
-        val (vBuffer, vMemory, vMapped) = allocateHostVisibleBuffer(
+        val (vBuffer, vAllocation) = allocateHostVisibleBuffer(
             byteSize = (grownVertices * floatsPerVertex * Float.SIZE_BYTES).toLong(),
             usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
         )
-        val (iBuffer, iMemory, iMapped) = allocateHostVisibleBuffer(
-            byteSize = (grownIndices * Int.SIZE_BYTES).toLong(),
-            usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-        )
+        val (iBuffer, iAllocation) = try {
+            allocateHostVisibleBuffer(
+                byteSize = (grownIndices * Int.SIZE_BYTES).toLong(),
+                usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+            )
+        } catch (failure: Throwable) {
+            VulkanBuffers.vkDestroyBuffer(device, vBuffer)
+            graphicsDevice.uniformMemoryPool.free(vAllocation)
+            throw failure
+        }
+        VulkanBuffers.vkDestroyBuffer(device, frame.vertexBuffer.handle)
+        graphicsDevice.uniformMemoryPool.free(frame.vertexAllocation)
+        VulkanBuffers.vkDestroyBuffer(device, frame.indexBuffer.handle)
+        graphicsDevice.uniformMemoryPool.free(frame.indexAllocation)
         frame.vertexBuffer = BufferHandle(vBuffer)
-        frame.vertexBufferMemory = DeviceMemoryHandle(vMemory)
-        frame.vertexMappedPtr = vMapped
+        frame.vertexAllocation = vAllocation
         frame.indexBuffer = BufferHandle(iBuffer)
-        frame.indexBufferMemory = DeviceMemoryHandle(iMemory)
-        frame.indexMappedPtr = iMapped
+        frame.indexAllocation = iAllocation
         frame.maxVertices = grownVertices
         frame.maxIndices = grownIndices
         frame.drawIndexCount = 0
@@ -272,11 +283,9 @@ class DynamicMesh(
     fun destroy() {
         frameResources.forEach { frame ->
             VulkanBuffers.vkDestroyBuffer(device, frame.vertexBuffer.handle)
-            if (frame.vertexMappedPtr != 0L) VulkanBuffers.vkUnmapMemory(device, frame.vertexBufferMemory.handle)
-            VulkanBuffers.vkFreeMemory(device, frame.vertexBufferMemory.handle)
+            graphicsDevice.uniformMemoryPool.free(frame.vertexAllocation)
             VulkanBuffers.vkDestroyBuffer(device, frame.indexBuffer.handle)
-            if (frame.indexMappedPtr != 0L) VulkanBuffers.vkUnmapMemory(device, frame.indexBufferMemory.handle)
-            VulkanBuffers.vkFreeMemory(device, frame.indexBufferMemory.handle)
+            graphicsDevice.uniformMemoryPool.free(frame.indexAllocation)
         }
     }
 
@@ -287,13 +296,24 @@ class DynamicMesh(
         return frameResources[frameIndex]
     }
 
-    private fun allocateHostVisibleBuffer(byteSize: Long, usage: Int): Triple<Long, Long, Long> {
+    @Suppress("TooGenericExceptionCaught")
+    private fun allocateHostVisibleBuffer(byteSize: Long, usage: Int): Pair<Long, HostUniformAllocation> {
         val buffer = VulkanBuffers.vkCreateBuffer(device, VkBufferCreateInfo(size = byteSize, usage = usage))
-        val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
-        val memory = graphicsDevice.allocateHostVisibleBufferMemory(requirements)
-        VulkanBuffers.vkBindBufferMemory(device, buffer, memory, 0)
-        val mappedPtr = VulkanBuffers.vkMapMemory(device, memory, 0L, requirements.size)
-        return Triple(buffer, memory, mappedPtr)
+        var allocation: HostUniformAllocation? = null
+        try {
+            val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
+            val allocated = graphicsDevice.uniformMemoryPool.allocate(
+                requirements,
+                minRebarHeapBytes = DEFAULT_REBAR_MIN_HEAP_BYTES,
+            )
+            allocation = allocated
+            VulkanBuffers.vkBindBufferMemory(device, buffer, allocated.memory, allocated.offset)
+            return buffer to allocated
+        } catch (failure: Throwable) {
+            VulkanBuffers.vkDestroyBuffer(device, buffer)
+            allocation?.let(graphicsDevice.uniformMemoryPool::free)
+            throw failure
+        }
     }
 
     /** Vertex layout sizes and quad geometry constants shared with the UI render pipelines. */

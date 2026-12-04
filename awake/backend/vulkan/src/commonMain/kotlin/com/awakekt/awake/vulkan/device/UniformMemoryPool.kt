@@ -102,15 +102,16 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
         if (size > MAX_SUBALLOC_BYTES || alignment > MAX_SUBALLOC_BYTES) {
             return allocateStandalone(device, size, requirements.memoryTypeBits, fastType)
         }
-        return lock.withLock {
+        val pooled = lock.withLock {
             if (fastType >= 0) {
                 tryAllocateFromBucket(device, fastType, size, alignment)?.let { return@withLock it }
             }
             if (fallbackType >= 0 && fallbackType != fastType) {
                 tryAllocateFromBucket(device, fallbackType, size, alignment)?.let { return@withLock it }
             }
-            allocateStandalone(device, size, requirements.memoryTypeBits, fastType)
+            null
         }
+        return pooled ?: allocateStandalone(device, size, requirements.memoryTypeBits, fastType)
     }
 
     /** Returns [allocation] to its slab (coalescing adjacent free spans) or frees a standalone block. */
@@ -209,8 +210,13 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
         alignment: Long,
     ): HostUniformAllocation? {
         val slabSize = if (slabs.isEmpty()) FIRST_SLAB_BYTES else GROWTH_SLAB_BYTES
-        val newSlab = tryCreateSlab(device, slabSize, memoryTypeIndex) ?: return null
-        slabs.add(newSlab)
+        var newSlab = tryCreateSlab(device, slabSize, memoryTypeIndex)
+        if (newSlab == null && freeEmptySlabsLocked(device) > 0) {
+            newSlab = tryCreateSlab(device, slabSize, memoryTypeIndex)
+        }
+        if (newSlab == null) return null
+        val targetSlabs = buckets.getOrPut(memoryTypeIndex) { mutableListOf() }
+        targetSlabs.add(newSlab)
         slabCountCreated += 1L
         val offset = newSlab.tryAllocate(size, alignment)
         check(offset >= 0L) {
@@ -219,6 +225,26 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
         subAllocationCount += 1L
         activeSubAllocations += 1
         return HostUniformAllocation(newSlab.memory, offset, newSlab.mappedPtr + offset, size, newSlab)
+    }
+
+    private fun freeEmptySlabsLocked(device: Long): Int {
+        var freed = 0
+        val bucketIterator = buckets.values.iterator()
+        while (bucketIterator.hasNext()) {
+            val slabs = bucketIterator.next()
+            val slabIterator = slabs.iterator()
+            while (slabIterator.hasNext()) {
+                val slab = slabIterator.next()
+                if (slab.activeCount == 0) {
+                    VulkanBuffers.vkUnmapMemory(device, slab.memory)
+                    VulkanBuffers.vkFreeMemory(device, slab.memory)
+                    slabIterator.remove()
+                    freed++
+                }
+            }
+            if (slabs.isEmpty()) bucketIterator.remove()
+        }
+        return freed
     }
 
     private fun allocateFromExistingSlabs(
@@ -269,7 +295,13 @@ internal class HostUniformMemoryPool(private val graphicsDevice: GraphicsDevice)
                 requiredProperties = HOST_VISIBLE_COHERENT,
                 preferredFirstType = fastType,
             ),
-            findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(graphicsDevice.physicalDevice, mask, props, props) },
+            findType = { mask, props ->
+                VulkanBuffers.findPreferredMemoryType(graphicsDevice.physicalDevice, mask, props, props)
+            },
+            onExhausted = {
+                trimEmptySlabs()
+                graphicsDevice.deviceMemoryAllocator.trimEmptySlabs()
+            },
             allocate = { allocSize, typeIndex ->
                 VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(allocSize, typeIndex))
             },

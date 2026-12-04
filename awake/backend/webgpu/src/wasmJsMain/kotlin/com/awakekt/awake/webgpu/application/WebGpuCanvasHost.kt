@@ -12,7 +12,10 @@ import com.awakekt.awake.core.input.CursorImage
 import com.awakekt.awake.core.input.PointerCursor
 import com.awakekt.awake.core.logging.Log
 import com.awakekt.awake.core.logging.LogLevel
+import com.awakekt.awake.core.logging.Logger
 import com.awakekt.awake.core.logging.PrintLogSink
+import com.awakekt.awake.engine.platform.error.AppErrorSource
+import com.awakekt.awake.engine.platform.error.reportError
 import com.awakekt.awake.engine.platform.lifecycle.AwakeAppLifecycle
 import com.awakekt.awake.engine.window.findCanvas
 import com.awakekt.awake.engine.window.runBrowserCanvas
@@ -161,6 +164,23 @@ internal fun startWebGpuGame(
     cursorImage: (() -> CursorImage?)?,
     applicationFactory: () -> WebGpuEngine,
 ) {
+    startWebGpuGame(canvas, cursor, maxPixelRatio, renderScale, cursorImage, onError = null, applicationFactory)
+}
+
+/**
+ * [startWebGpuGame] with an optional [onError] callback notified whenever asynchronous WebGPU
+ * startup, frame execution, or uncaptured GPU device validation fails.
+ */
+@Suppress("LongParameterList")
+internal fun startWebGpuGame(
+    canvas: HTMLCanvasElement,
+    cursor: (() -> PointerCursor)?,
+    maxPixelRatio: () -> Float?,
+    renderScale: (() -> Float)?,
+    cursorImage: (() -> CursorImage?)?,
+    onError: ((Throwable) -> Unit)?,
+    applicationFactory: () -> WebGpuEngine,
+) {
     check(browserExposesWebGpu()) {
         "WebGPU is unavailable in this browser or device. " +
             "Use a current Chrome/Edge build with WebGPU enabled and a compatible adapter."
@@ -189,6 +209,7 @@ internal fun startWebGpuGame(
         cursor = cursor,
         cursorImage = cursorImage,
         maxPixelRatio = maxPixelRatio,
+        onError = onError,
         initBackend = { _, width, height ->
             val resolvedContext = createCanvasGpuContext(
                 canvas,
@@ -199,12 +220,22 @@ internal fun startWebGpuGame(
                         val message = "WebGPU uncaptured error: ${error.message}"
                         runtimeFailure = message
                         reportWebGpuRuntimeFailure(message)
+                        val failure = IllegalStateException(message)
+                        webGpuHostLog.error(failure) { message }
+                        application.services.reportError(
+                            AppErrorSource.GraphicsDevice,
+                            failure,
+                            subject = "webgpu-uncaptured-error",
+                        )
+                        onError?.let { handler -> runCatching { handler(failure) } }
                     }
                 },
                 onDeviceLost = { reason, message ->
                     val loss = WebGpuDeviceLost(WebGpuDeviceLostReason.of(reason), message)
                     if (application.deviceLost(loss)) {
                         reportWebGpuRuntimeFailure("WebGPU device lost ($reason): $message")
+                        val failure = WebGpuDeviceLostException(loss)
+                        onError?.let { handler -> runCatching { handler(failure) } }
                     }
                 },
             )
@@ -216,6 +247,8 @@ internal fun startWebGpuGame(
         },
     )
 }
+
+private val webGpuHostLog = Logger("webgpu-host")
 
 /** Capability check kept at the browser boundary so unsupported hosts fail before engine setup. */
 @JsFun("() => typeof navigator !== 'undefined' && navigator.gpu != null")

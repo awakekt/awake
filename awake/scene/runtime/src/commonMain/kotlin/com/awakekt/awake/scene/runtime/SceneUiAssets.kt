@@ -11,6 +11,7 @@ import com.awakekt.awake.compose.assets.LocalAssetSource
 import com.awakekt.awake.compose.runtime.ProvidedValue
 import com.awakekt.awake.compose.runtime.provides
 import com.awakekt.awake.compose.ui.graphics.ImageBitmap
+import com.awakekt.awake.core.host.readDeviceProfile
 import com.awakekt.awake.core.io.AssetSource
 import kotlinx.coroutines.CoroutineScope
 
@@ -57,13 +58,29 @@ internal class SceneUiAssets {
     /** Makes the cache over [source] in [scope], started from [seed]. */
     fun prepare(scope: CoroutineScope) {
         val files = source ?: return
-        val cache = AssetImages(files, scope).also { it.reset(seed) }
+        val cache = AssetImages(files, scope).also {
+            it.maxCachedImages = defaultMaxCachedImages()
+            it.reset(seed)
+        }
         images = cache
         imagesLocal = LocalAssetImages provides cache
     }
 
+    /** Evicts unseeded settled UI images under host memory pressure. */
+    fun trimMemory() {
+        images?.trimMemory()
+    }
+
     private companion object {
+        const val LOW_RAM_BYTES: Long = 4L * 1024L * 1024L * 1024L
         val NO_SOURCE: ProvidedValue<AssetSource?> = LocalAssetSource provides null
         val NO_IMAGES: ProvidedValue<AssetImages?> = LocalAssetImages provides null
+
+        fun defaultMaxCachedImages(): Int {
+            val profile = readDeviceProfile()
+            val total = profile.totalMemoryBytes
+            val isLowRam = profile.isLowRamDevice || (total != null && total in 1L..LOW_RAM_BYTES)
+            return if (isLowRam) AssetImages.LOW_RAM_MAX_CACHED_IMAGES else AssetImages.DEFAULT_MAX_CACHED_IMAGES
+        }
     }
 }

@@ -5,7 +5,9 @@
  */
 package com.awakekt.awake.project.runtime
 
+import com.awakekt.awake.core.host.readDeviceProfile
 import com.awakekt.awake.core.io.AssetSource
+import com.awakekt.awake.render.texture.releaseImageData
 import com.awakekt.awake.scene.audio.audioClipLoads
 import com.awakekt.awake.scene.particles.particleImageLoads
 import com.awakekt.awake.scene.runtime.SceneAssetLibrary
@@ -28,8 +30,14 @@ import kotlinx.coroutines.CoroutineScope
  *   disposing the session stops it.
  */
 internal class PlayedSceneLoads(files: AssetSource, scene: SceneContent, scope: CoroutineScope) : AutoCloseable {
-    private val audio = audioClipLoads(files, scope, scene[CoreSceneContent.AudioClips].orEmpty())
-    private val particles = particleImageLoads(files, scope, scene[CoreSceneContent.ParticleImages].orEmpty())
+    private val cacheLimit = defaultCacheLimit()
+    private val audio = audioClipLoads(files, scope, scene[CoreSceneContent.AudioClips].orEmpty()).apply {
+        maxCachedEntries = cacheLimit
+    }
+    private val particles = particleImageLoads(files, scope, scene[CoreSceneContent.ParticleImages].orEmpty()).apply {
+        maxCachedEntries = cacheLimit
+        onEvict = { _, image -> image.releaseImageData() }
+    }
     private var library: SceneAssetLibrary? = null
 
     /** The loads, as the systems read them from [SceneHostServices.content]. */
@@ -53,5 +61,18 @@ internal class PlayedSceneLoads(files: AssetSource, scene: SceneContent, scope: 
         library = null
         audio.close()
         particles.close()
+    }
+
+    private companion object {
+        const val LOW_RAM_BYTES: Long = 4L * 1024L * 1024L * 1024L
+        const val LOW_RAM_CACHE_LIMIT: Int = 64
+        const val DEFAULT_CACHE_LIMIT: Int = 256
+
+        fun defaultCacheLimit(): Int {
+            val profile = readDeviceProfile()
+            val total = profile.totalMemoryBytes
+            val isLowRam = profile.isLowRamDevice || (total != null && total in 1L..LOW_RAM_BYTES)
+            return if (isLowRam) LOW_RAM_CACHE_LIMIT else DEFAULT_CACHE_LIMIT
+        }
     }
 }
