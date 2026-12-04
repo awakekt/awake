@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-04
+
+### Fixed
+
+- **Bound UI/audio/particle/glTF caches under memory pressure and fix mobile SimpleLit emissive washout, WebGPU error surfacing, and Vulkan `VK_ERROR_TOO_MANY_OBJECTS` exhaustion.**
+  - Added LRU bounds (`maxCachedImages`, `maxCachedEntries`) and `trimMemory()` hooks to `AssetImages`, `AssetLoads`, `SceneUiAssets`, `SceneAssetLibrary`, `GltfAssetResolver`, `CollisionMeshSource` / `MeshColliderSystem`, and Vulkan's `uiRunCache`, with `SceneAppLifecycleRuntime` draining `uiAssets.trimMemory()` on `MemoryPressure` and `ProjectScene` holding preloaded models across instantiation so low-RAM devices do not evict models mid-preload.
+  - Modulated `SimpleLit` `emissiveFactor` by decoded `baseColorTexture` (keeping zero extra texture fetches or bindings) so transparent/black borders on emissive effects do not render as solid white squares on mobile GPUs.
+  - Added binary-compatible `launchWebGpuGame` / `runBrowserCanvas` `onError` overloads and wired browser startup, frame, uncaptured WebGPU error, and unexpected device-loss failures to `Logger`, `AppErrorHandler`, and `onError`.
+  - Added `Scene.attachRenderableComponents(onFailure, factory)` for per-entity error isolation while preserving the existing fail-fast overload.
+  - Treated `VK_ERROR_TOO_MANY_OBJECTS` as allocation exhaustion in Vulkan `allocateMemoryWithFallback` (reclaiming empty slabs once and falling back across remaining allowed memory types) and pooled `DynamicMesh`, `InstanceBuffer`, `AlphaInstanceBuffer`, `FrameInstanceBuffer`, `SkinnedInstanceBuffer`, and `HostBuffer` through `HostUniformMemoryPool`.
+
 ## [0.87.6] - 2026-12-02
 
 ### Fixed
