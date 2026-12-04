@@ -11,8 +11,9 @@ import com.awakekt.awake.render.passes.InstancePacker
 import com.awakekt.awake.render.passes.InstanceTintPacker
 import com.awakekt.awake.render.passes.InstanceWriter
 import com.awakekt.awake.render.renderer.SkinnedInstanceLayout
+import com.awakekt.awake.vulkan.device.DEFAULT_REBAR_MIN_HEAP_BYTES
 import com.awakekt.awake.vulkan.device.GraphicsDevice
-import com.awakekt.awake.vulkan.device.allocateHostVisibleBufferMemory
+import com.awakekt.awake.vulkan.device.HostUniformAllocation
 import com.awakekt.awake.vulkan.device.destroyOrRetire
 import com.awakekt.awake.vulkan.enums.VkShaderStageFlagBits
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
@@ -21,7 +22,6 @@ import com.awakekt.awake.vulkan.handles.BufferHandle
 import com.awakekt.awake.vulkan.handles.DescriptorPoolHandle
 import com.awakekt.awake.vulkan.handles.DescriptorSetHandle
 import com.awakekt.awake.vulkan.handles.DescriptorSetLayoutHandle
-import com.awakekt.awake.vulkan.handles.DeviceMemoryHandle
 import com.awakekt.awake.vulkan.models.info.VkBufferCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkBufferUsageFlagBits
 import com.awakekt.awake.vulkan.models.info.VkDescriptorBufferInfo
@@ -92,24 +92,24 @@ class SkinnedInstanceBuffer(
 
     private data class FrameResources(
         val buffer: BufferHandle,
-        val memory: DeviceMemoryHandle,
-        val mappedPtr: Long,
+        val allocation: HostUniformAllocation,
         val descriptorPool: DescriptorPoolHandle,
         val descriptorSet: DescriptorSetHandle,
         val capacity: Int,
         val paletteByteSize: Long,
         val tintByteSize: Long,
     ) : VulkanMaterialBinding {
+        val mappedPtr: Long get() = allocation.mappedPtr
         override val descriptorSetHandle: Long get() = descriptorSet.handle
         val residentPalettes = ResidentFloatSlice()
         val residentTints = ResidentFloatSlice()
         val totalByteSize: Long get() = paletteByteSize + tintByteSize
 
-        fun free(vkDevice: Long) {
+        fun free(graphicsDevice: GraphicsDevice) {
+            val vkDevice = graphicsDevice.device
             if (vkDevice == 0L) return
             VulkanBuffers.vkDestroyBuffer(vkDevice, buffer.handle)
-            if (mappedPtr != 0L) VulkanBuffers.vkUnmapMemory(vkDevice, memory.handle)
-            VulkanBuffers.vkFreeMemory(vkDevice, memory.handle)
+            graphicsDevice.uniformMemoryPool.free(allocation)
             VulkanDescriptors.vkDestroyDescriptorPool(vkDevice, descriptorPool.handle)
         }
     }
@@ -220,7 +220,7 @@ class SkinnedInstanceBuffer(
         for (i in frameResources.indices) {
             val frame = frameResources[i] ?: continue
             frameResources[i] = null
-            frame.free(vkDevice)
+            frame.free(graphicsDevice)
         }
         VulkanDescriptors.vkDestroyDescriptorSetLayout(vkDevice, descriptorSetLayout.handle)
     }
@@ -238,7 +238,7 @@ class SkinnedInstanceBuffer(
         // paletteByteSize = capacity * 4096 bytes, always aligned to max Vulkan minStorageBufferOffsetAlignment (256B).
         val paletteByteSize = capacity.toLong() * FLOATS_PER_INSTANCE * Float.SIZE_BYTES
         val tintByteSize = capacity.toLong() * SkinnedInstanceLayout.TINT_FLOATS * Float.SIZE_BYTES
-        val (buffer, memory, mappedPtr) = allocateHostVisibleBuffer(paletteByteSize + tintByteSize)
+        val (buffer, allocation) = allocateHostVisibleBuffer(paletteByteSize + tintByteSize)
         val pool = createDescriptorPool()
         val set = VulkanDescriptors.vkAllocateDescriptorSet(device, pool, descriptorSetLayout.handle)
         VulkanDescriptors.vkUpdateDescriptorSetBuffer(
@@ -257,8 +257,7 @@ class SkinnedInstanceBuffer(
         )
         return FrameResources(
             BufferHandle(buffer),
-            DeviceMemoryHandle(memory),
-            mappedPtr,
+            allocation,
             DescriptorPoolHandle(pool),
             DescriptorSetHandle(set),
             capacity,
@@ -268,10 +267,9 @@ class SkinnedInstanceBuffer(
     }
 
     private fun retireFrameResources(old: FrameResources) {
-        val vkDevice = device
         retiredCount += 1L
         graphicsDevice.destroyOrRetire {
-            old.free(vkDevice)
+            old.free(graphicsDevice)
         }
     }
 
@@ -288,7 +286,8 @@ class SkinnedInstanceBuffer(
         ),
     )
 
-    private fun allocateHostVisibleBuffer(byteSize: Long): Triple<Long, Long, Long> {
+    @Suppress("TooGenericExceptionCaught")
+    private fun allocateHostVisibleBuffer(byteSize: Long): Pair<Long, HostUniformAllocation> {
         val buffer = VulkanBuffers.vkCreateBuffer(
             device,
             VkBufferCreateInfo(
@@ -296,11 +295,21 @@ class SkinnedInstanceBuffer(
                 usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             ),
         )
-        val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
-        val memory = graphicsDevice.allocateHostVisibleBufferMemory(requirements)
-        VulkanBuffers.vkBindBufferMemory(device, buffer, memory, 0)
-        val mappedPtr = VulkanBuffers.vkMapMemory(device, memory, 0L, requirements.size)
-        return Triple(buffer, memory, mappedPtr)
+        var allocation: HostUniformAllocation? = null
+        try {
+            val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
+            val allocated = graphicsDevice.uniformMemoryPool.allocate(
+                requirements,
+                minRebarHeapBytes = DEFAULT_REBAR_MIN_HEAP_BYTES,
+            )
+            allocation = allocated
+            VulkanBuffers.vkBindBufferMemory(device, buffer, allocated.memory, allocated.offset)
+            return buffer to allocated
+        } catch (failure: Throwable) {
+            VulkanBuffers.vkDestroyBuffer(device, buffer)
+            allocation?.let(graphicsDevice.uniformMemoryPool::free)
+            throw failure
+        }
     }
 
     /** Capacity, layout and descriptor-set constants for the joint-palette storage buffer. */

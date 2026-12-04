@@ -17,7 +17,7 @@ public final class com/awakekt/awake/project/runtime/BoundedCollisionMeshCache :
 	public final fun put (Ljava/lang/String;Ljava/lang/Integer;Lcom/awakekt/awake/physics/MeshShape;)V
 	public final fun remove (Ljava/lang/String;Ljava/lang/Integer;)Lcom/awakekt/awake/physics/MeshShape;
 	public final fun setMaxEntries (I)V
-	public final fun trimMemory ()V
+	public fun trimMemory ()V
 }
 
 public final class com/awakekt/awake/project/runtime/BoundedCollisionMeshCache$Companion {

@@ -6,6 +6,7 @@
 package com.awakekt.awake.project.runtime
 
 import com.awakekt.awake.compose.ui.platform.InputOwnership
+import com.awakekt.awake.core.host.MemoryPressure
 import com.awakekt.awake.core.input.Input
 import com.awakekt.awake.core.io.AssetSource
 import com.awakekt.awake.core.math.Quat
@@ -73,8 +74,17 @@ class MeshColliderTest {
                 physics = physics,
                 content = SceneContent.build { this[CoreSceneContent.CollisionMeshes] = meshes },
             )
-            sceneSystemsFor(scene, services).fixed.forEach { it.update(world, STEP) }
+            val fixed = sceneSystemsFor(scene, services).fixed
+            fixed.forEach { it.update(world, STEP) }
 
+            assertRampUnder(physics)
+            assertTrue(meshes is BoundedCollisionMeshCache && meshes.size > 0)
+
+            // MemoryPressure releases retained CPU collision triangles once all bodies are built,
+            // while Jolt keeps colliding with the built ramp body.
+            MemoryPressure.trim()
+            fixed.forEach { it.update(world, STEP) }
+            assertEquals(0, (meshes as BoundedCollisionMeshCache).size)
             assertRampUnder(physics)
         } finally {
             physics.destroy()

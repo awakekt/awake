@@ -65,12 +65,26 @@ class AssetLoads<T : Any>(
         context + ownJob
     }
     private val finished = Channel<Finished<T>>(Channel.UNLIMITED)
-    private val states = HashMap<String, AssetLoad<T>>()
+    private val entries = HashMap<String, Entry<T>>()
     private val values = HashMap<String, T>()
     private val jobs = HashMap<String, Job>()
     private val holds = HashMap<String, Int>()
     private val kept = HashSet<String>()
+    private var accessSeq = 0L
     private var closed = false
+
+    /**
+     * Maximum number of unheld, unkept settled assets retained before least-recently-used entries
+     * are evicted. Defaults to [Int.MAX_VALUE] (unbounded); lowering evicts excess entries at once.
+     */
+    var maxCachedEntries: Int = Int.MAX_VALUE
+        set(value) {
+            field = value.coerceAtLeast(1)
+            evictOverLimitEntries(field, entries, values, holds, kept, jobs, onEvict)
+        }
+
+    /** Optional hook invoked whenever a loaded value is dropped by eviction, [trimMemory], [forget], or [close]. */
+    var onEvict: ((path: String, value: T) -> Unit)? = null
 
     /** The assets loaded so far, by path: a live view, for a system that looks them up each frame. */
     val loaded: Map<String, T>
@@ -82,7 +96,7 @@ class AssetLoads<T : Any>(
     /** Adds an asset already decoded, such as one read when the scene loaded; it is kept until [forget]. */
     fun put(path: String, value: T) {
         jobs.remove(path)?.cancel()
-        states[path] = AssetLoad.Loaded(value)
+        entries[path] = Entry(AssetLoad.Loaded(value), ++accessSeq)
         values[path] = value
         kept += path
     }
@@ -94,12 +108,17 @@ class AssetLoads<T : Any>(
      */
     fun request(path: String, scope: CoroutineScope? = null): AssetLoad<T> {
         receiveFinished()
-        if (path !in states && !closed) start(path, scope)
-        return states[path] ?: AssetLoad.Loading
+        val existing = entries[path]
+        if (existing != null) {
+            existing.lastUsedSeq = ++accessSeq
+            return existing.state
+        }
+        if (!closed) start(path, scope)
+        return entries[path]?.state ?: AssetLoad.Loading
     }
 
     private fun start(path: String, scope: CoroutineScope?) {
-        states[path] = AssetLoad.Loading
+        entries[path] = Entry(AssetLoad.Loading, ++accessSeq)
         // With no scope named, the load runs in the owner's scope under this one's job.
         val job = (scope ?: this.scope).launch(if (scope == null) ownContext else EmptyCoroutineContext) {
             finished.trySend(Finished(path, coroutineContext[Job], attempt(path)))
@@ -136,9 +155,26 @@ class AssetLoads<T : Any>(
     /** Drops [path]'s asset, or cancels its load, so the next [request] reads it again. */
     fun forget(path: String) {
         jobs.remove(path)?.cancel()
-        states -= path
-        values -= path
+        entries -= path
+        val removed = values.remove(path)
         kept -= path
+        if (removed != null) onEvict?.invoke(path, removed)
+    }
+
+    /**
+     * Drops all settled entries that are neither [hold]ed, [put] (kept), nor actively loading, so
+     * memory pressure reclaims unreferenced assets without disturbing held prewarms or active loads.
+     */
+    fun trimMemory() {
+        receiveFinished()
+        val iterator = entries.entries.iterator()
+        while (iterator.hasNext()) {
+            val (path, _) = iterator.next()
+            if (path in holds || path in kept || path in jobs) continue
+            iterator.remove()
+            val removed = values.remove(path)
+            if (removed != null) onEvict?.invoke(path, removed)
+        }
     }
 
     /** Cancels every load and drops every asset. Closing twice is harmless. */
@@ -147,8 +183,15 @@ class AssetLoads<T : Any>(
         ownJob.cancel()
         jobs.values.forEach { it.cancel() }
         jobs.clear()
-        states.clear()
-        values.clear()
+        entries.clear()
+        val evictHook = onEvict
+        if (evictHook != null && values.isNotEmpty()) {
+            val snapshot = values.entries.toList()
+            values.clear()
+            for ((path, value) in snapshot) evictHook(path, value)
+        } else {
+            values.clear()
+        }
         holds.clear()
         kept.clear()
     }
@@ -170,15 +213,100 @@ class AssetLoads<T : Any>(
             if (jobs[done.path] !== done.job) continue
             jobs -= done.path
             when (val result = done.result) {
-                null -> states -= done.path
+                null -> entries -= done.path
                 is AssetLoad.Loaded -> {
-                    states[done.path] = result
+                    val slot = entries[done.path]
+                    if (slot != null) {
+                        slot.state = result
+                        slot.lastUsedSeq = ++accessSeq
+                    } else {
+                        entries[done.path] = Entry(result, ++accessSeq)
+                    }
                     values[done.path] = result.value
+                    evictOverLimitEntries(
+                        maxCachedEntries,
+                        entries,
+                        values,
+                        holds,
+                        kept,
+                        jobs,
+                        onEvict,
+                        protectedPath = done.path,
+                    )
                 }
-                else -> states[done.path] = result
+                else -> {
+                    val slot = entries[done.path]
+                    if (slot != null) {
+                        slot.state = result
+                        slot.lastUsedSeq = ++accessSeq
+                    } else {
+                        entries[done.path] = Entry(result, ++accessSeq)
+                    }
+                    evictOverLimitEntries(
+                        maxCachedEntries,
+                        entries,
+                        values,
+                        holds,
+                        kept,
+                        jobs,
+                        onEvict,
+                        protectedPath = done.path,
+                    )
+                }
             }
         }
     }
 
+    internal class Entry<T>(var state: AssetLoad<T>, var lastUsedSeq: Long)
+
     private class Finished<T>(val path: String, val job: Job?, val result: AssetLoad<T>?)
+}
+
+private fun isEntryProtected(
+    path: String,
+    protectedPath: String?,
+    holds: Map<String, Int>,
+    kept: Set<String>,
+    jobs: Map<String, Job>,
+): Boolean = path == protectedPath || path in holds || path in kept || path in jobs
+
+@Suppress("LongParameterList")
+private fun <T : Any> findOldestEvictablePath(
+    entries: Map<String, AssetLoads.Entry<T>>,
+    holds: Map<String, Int>,
+    kept: Set<String>,
+    jobs: Map<String, Job>,
+    protectedPath: String?,
+): String? {
+    var victimPath: String? = null
+    var oldestSeq = Long.MAX_VALUE
+    for ((path, entry) in entries) {
+        if (!isEntryProtected(path, protectedPath, holds, kept, jobs) && entry.lastUsedSeq < oldestSeq) {
+            oldestSeq = entry.lastUsedSeq
+            victimPath = path
+        }
+    }
+    return victimPath
+}
+
+@Suppress("LongParameterList")
+private fun <T : Any> evictOverLimitEntries(
+    maxCachedEntries: Int,
+    entries: MutableMap<String, AssetLoads.Entry<T>>,
+    values: MutableMap<String, T>,
+    holds: Map<String, Int>,
+    kept: Set<String>,
+    jobs: Map<String, Job>,
+    onEvict: ((path: String, value: T) -> Unit)?,
+    protectedPath: String? = null,
+) {
+    if (maxCachedEntries == Int.MAX_VALUE) return
+    var evictableCount = entries.keys.count { !isEntryProtected(it, null, holds, kept, jobs) }
+    while (evictableCount > maxCachedEntries) {
+        val victim = findOldestEvictablePath(entries, holds, kept, jobs, protectedPath) ?: break
+        entries.remove(victim)
+        val removed = values.remove(victim)
+        if (removed != null) onEvict?.invoke(victim, removed)
+        evictableCount--
+    }
 }

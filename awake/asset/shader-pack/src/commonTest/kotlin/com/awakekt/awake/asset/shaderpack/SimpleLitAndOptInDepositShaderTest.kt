@@ -60,6 +60,7 @@ class SimpleLitAndOptInDepositShaderTest {
         assertTrue("fn fastSrgbToLinear" in wgsl, "$name should use polynomial fastSrgbToLinear")
         assertTrue("fn fastLinearToSrgb" in wgsl, "$name should use sqrt-based fastLinearToSrgb")
         assertTrue("baseColorTexture" in wgsl, "$name must still sample baseColorTexture")
+        assertSimpleLitEmissiveModulated(name, wgsl, solidWgsl)
 
         // Solid companion omits discard / fwidth / ditherRank for Early-Z.
         assertFalse("discard;" in solidWgsl, "$name solid must omit discard")
@@ -83,6 +84,21 @@ class SimpleLitAndOptInDepositShaderTest {
             solid.bindingsForGroup(materialGroup),
             "$name solid must keep exact material group bindings of its SimpleLit sibling",
         )
+    }
+
+    private fun assertSimpleLitEmissiveModulated(name: String, wgsl: String, solidWgsl: String) {
+        // SimpleLit omits the separate emissiveTexture fetch, so emissiveFactor must be modulated
+        // by decoded baseColorTexture rather than added unmasked (which washes effect quads white).
+        assertFalse(
+            "+ uniforms.emissiveFactor." in wgsl,
+            "$name must modulate emissiveFactor by baseColor instead of adding raw emissiveFactor",
+        )
+        assertFalse(
+            "+ uniforms.emissiveFactor." in solidWgsl,
+            "$name solid must modulate emissiveFactor by baseColor",
+        )
+        assertTrue("* uniforms.emissiveFactor." in wgsl, "$name must multiply baseColor by emissiveFactor")
+        assertTrue("* uniforms.emissiveFactor." in solidWgsl, "$name solid must multiply baseColor by emissiveFactor")
     }
 
     @Test

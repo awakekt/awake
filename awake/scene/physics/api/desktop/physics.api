@@ -1,5 +1,10 @@
 public abstract interface class com/awakekt/awake/scene/physics/CollisionMeshSource {
 	public abstract fun meshShape (Ljava/lang/String;Ljava/lang/Integer;)Lcom/awakekt/awake/physics/MeshShape;
+	public fun trimMemory ()V
+}
+
+public final class com/awakekt/awake/scene/physics/CollisionMeshSource$DefaultImpls {
+	public static fun trimMemory (Lcom/awakekt/awake/scene/physics/CollisionMeshSource;)V
 }
 
 public final class com/awakekt/awake/scene/physics/ConvexHullCollider {

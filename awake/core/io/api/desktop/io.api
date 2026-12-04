@@ -36,12 +36,17 @@ public final class com/awakekt/awake/core/io/AssetLoads : java/lang/AutoCloseabl
 	public fun close ()V
 	public final fun forget (Ljava/lang/String;)V
 	public final fun getLoaded ()Ljava/util/Map;
+	public final fun getMaxCachedEntries ()I
+	public final fun getOnEvict ()Lkotlin/jvm/functions/Function2;
 	public final fun hold (Ljava/lang/String;)V
 	public final fun holdCount (Ljava/lang/String;)I
 	public final fun put (Ljava/lang/String;Ljava/lang/Object;)V
 	public final fun release (Ljava/lang/String;)V
 	public final fun request (Ljava/lang/String;Lkotlinx/coroutines/CoroutineScope;)Lcom/awakekt/awake/core/io/AssetLoad;
 	public static synthetic fun request$default (Lcom/awakekt/awake/core/io/AssetLoads;Ljava/lang/String;Lkotlinx/coroutines/CoroutineScope;ILjava/lang/Object;)Lcom/awakekt/awake/core/io/AssetLoad;
+	public final fun setMaxCachedEntries (I)V
+	public final fun setOnEvict (Lkotlin/jvm/functions/Function2;)V
+	public final fun trimMemory ()V
 }
 
 public final class com/awakekt/awake/core/io/AssetPath {

@@ -8,12 +8,12 @@ package com.awakekt.awake.vulkan.mesh
 import com.awakekt.awake.core.geometry.GpuDataShape
 import com.awakekt.awake.render.passes.InstancePacker
 import com.awakekt.awake.render.passes.InstanceWriter
+import com.awakekt.awake.vulkan.device.DEFAULT_REBAR_MIN_HEAP_BYTES
 import com.awakekt.awake.vulkan.device.GraphicsDevice
-import com.awakekt.awake.vulkan.device.allocateHostVisibleBufferMemory
+import com.awakekt.awake.vulkan.device.HostUniformAllocation
 import com.awakekt.awake.vulkan.device.destroyOrRetire
 import com.awakekt.awake.vulkan.gen.VulkanBuffers
 import com.awakekt.awake.vulkan.handles.BufferHandle
-import com.awakekt.awake.vulkan.handles.DeviceMemoryHandle
 import com.awakekt.awake.vulkan.models.info.VkBufferCreateInfo
 import com.awakekt.awake.vulkan.models.info.VkBufferUsageFlagBits
 import com.awakekt.awake.vulkan.pipeline.VulkanBufferBinding
@@ -39,11 +39,12 @@ class FrameInstanceBuffer(
 
     private data class FrameResources(
         val buffer: BufferHandle,
-        val memory: DeviceMemoryHandle,
-        val mappedPtr: Long,
+        val allocation: HostUniformAllocation,
         val capacity: Int,
         val byteSize: Long,
     ) {
+        val mappedPtr: Long get() = allocation.mappedPtr
+
         /** This slot's buffer as the port's opaque handle -- built once, not per draw. */
         val binding = VulkanBufferBinding(buffer.handle)
         var holdsZero: Boolean = false
@@ -148,11 +149,10 @@ class FrameInstanceBuffer(
         while (capacity < instances) capacity *= 2
         capacity = capacity.coerceAtMost(maxInstances)
         val byteSize = (capacity * FLOATS_PER_INSTANCE * Float.SIZE_BYTES).toLong()
-        val (buffer, memory, mappedPtr) = allocateHostVisibleBuffer(byteSize)
+        val (buffer, allocation) = allocateHostVisibleBuffer(byteSize)
         return FrameResources(
             BufferHandle(buffer),
-            DeviceMemoryHandle(memory),
-            mappedPtr,
+            allocation,
             capacity,
             byteSize,
         ).also { frameResources[frameIndex] = it }
@@ -169,11 +169,11 @@ class FrameInstanceBuffer(
     private fun freeFrameResources(vkDevice: Long, frame: FrameResources) {
         if (vkDevice == 0L) return
         VulkanBuffers.vkDestroyBuffer(vkDevice, frame.buffer.handle)
-        if (frame.mappedPtr != 0L) VulkanBuffers.vkUnmapMemory(vkDevice, frame.memory.handle)
-        VulkanBuffers.vkFreeMemory(vkDevice, frame.memory.handle)
+        graphicsDevice.uniformMemoryPool.free(frame.allocation)
     }
 
-    private fun allocateHostVisibleBuffer(byteSize: Long): Triple<Long, Long, Long> {
+    @Suppress("TooGenericExceptionCaught")
+    private fun allocateHostVisibleBuffer(byteSize: Long): Pair<Long, HostUniformAllocation> {
         val buffer = VulkanBuffers.vkCreateBuffer(
             device,
             VkBufferCreateInfo(
@@ -181,11 +181,21 @@ class FrameInstanceBuffer(
                 usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
             ),
         )
-        val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
-        val memory = graphicsDevice.allocateHostVisibleBufferMemory(requirements)
-        VulkanBuffers.vkBindBufferMemory(device, buffer, memory, 0)
-        val mappedPtr = VulkanBuffers.vkMapMemory(device, memory, 0L, requirements.size)
-        return Triple(buffer, memory, mappedPtr)
+        var allocation: HostUniformAllocation? = null
+        try {
+            val requirements = VulkanBuffers.vkGetBufferMemoryRequirements(device, buffer)
+            val allocated = graphicsDevice.uniformMemoryPool.allocate(
+                requirements,
+                minRebarHeapBytes = DEFAULT_REBAR_MIN_HEAP_BYTES,
+            )
+            allocation = allocated
+            VulkanBuffers.vkBindBufferMemory(device, buffer, allocated.memory, allocated.offset)
+            return buffer to allocated
+        } catch (failure: Throwable) {
+            VulkanBuffers.vkDestroyBuffer(device, buffer)
+            allocation?.let(graphicsDevice.uniformMemoryPool::free)
+            throw failure
+        }
     }
 
     /** Binding index and stride constants for the per-instance frame-index stream. */

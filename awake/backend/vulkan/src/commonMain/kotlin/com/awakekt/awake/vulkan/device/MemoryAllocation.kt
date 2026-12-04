@@ -104,6 +104,7 @@ internal fun GraphicsDevice.allocateDeviceImageMemory(
         requiredProperties = 0,
     ),
     findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(physicalDevice, mask, props, props) },
+    onExhausted = ::reclaimEmptyMemorySlabs,
     allocate = { size, typeIndex ->
         VulkanBuffers.vkAllocateDedicatedImageMemory(
             device = device,
@@ -129,6 +130,7 @@ internal fun GraphicsDevice.allocateDeviceBufferMemory(
         requiredProperties = 0,
     ),
     findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(physicalDevice, mask, props, props) },
+    onExhausted = ::reclaimEmptyMemorySlabs,
     allocate = { size, typeIndex ->
         VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(size, typeIndex))
     },
@@ -158,6 +160,7 @@ internal fun GraphicsDevice.allocateHostVisibleBufferMemory(
             preferredFirstType = fastType,
         ),
         findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(physicalDevice, mask, props, props) },
+        onExhausted = ::reclaimEmptyMemorySlabs,
         allocate = { size, typeIndex ->
             VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(size, typeIndex))
         },
@@ -187,6 +190,7 @@ internal fun GraphicsDevice.allocateStagingBufferMemory(
             preferredFirstType = systemRamType,
         ),
         findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(physicalDevice, mask, props, props) },
+        onExhausted = ::reclaimEmptyMemorySlabs,
         allocate = { size, typeIndex ->
             VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(size, typeIndex))
         },
@@ -206,10 +210,16 @@ internal fun GraphicsDevice.allocateReadbackStagingMemory(requirements: VkMemory
             requiredProperties = HOST_VISIBLE_COHERENT,
         ),
         findType = { mask, props -> VulkanBuffers.findPreferredMemoryType(physicalDevice, mask, props, props) },
+        onExhausted = ::reclaimEmptyMemorySlabs,
         allocate = { size, typeIndex ->
             VulkanBuffers.vkAllocateMemory(device, VkMemoryAllocateInfo(size, typeIndex))
         },
     ).memory
+
+private fun GraphicsDevice.reclaimEmptyMemorySlabs() {
+    deviceMemoryAllocator.trimEmptySlabs()
+    uniformMemoryPool.trimEmptySlabs()
+}
 
 /**
  * Finds the first memory type allowed by [typeFilter] that satisfies [requiredProperties] without
@@ -245,22 +255,27 @@ internal fun findNonDeviceLocalMemoryType(
  * 2. Every remaining type matching [MemoryAllocationRequest.preferredProperties].
  * 3. Every remaining type matching [MemoryAllocationRequest.requiredProperties].
  *
- * Only out-of-memory results (`VK_ERROR_OUT_OF_DEVICE_MEMORY`, `VK_ERROR_OUT_OF_HOST_MEMORY`)
- * trigger fallback to the next candidate; other driver errors propagate immediately with full
- * allocation context (`result`, `size`, masks) attached to [VkResultException.message].
+ * Out-of-memory and allocation-object limit results (`VK_ERROR_OUT_OF_DEVICE_MEMORY`,
+ * `VK_ERROR_OUT_OF_HOST_MEMORY`, `VK_ERROR_TOO_MANY_OBJECTS`) optionally invoke [onExhausted] once
+ * (e.g. to release empty pooled slabs) and retry the candidate before falling back to remaining
+ * allowed memory types; other driver errors propagate immediately with full allocation context
+ * (`result`, `size`, masks) attached to [VkResultException.message].
  */
 internal fun allocateMemoryWithFallback(
     request: MemoryAllocationRequest,
     findType: (mask: Int, properties: Int) -> Int,
+    onExhausted: (() -> Unit)? = null,
     allocate: (size: Long, memoryTypeIndex: Int) -> Long,
-): AllocatedMemory = FallbackAllocator(request, findType, allocate).allocate()
+): AllocatedMemory = FallbackAllocator(request, findType, onExhausted, allocate).allocate()
 
 private class FallbackAllocator(
     private val request: MemoryAllocationRequest,
     private val findType: (mask: Int, properties: Int) -> Int,
+    private val onExhausted: (() -> Unit)?,
     private val allocateFn: (size: Long, memoryTypeIndex: Int) -> Long,
 ) {
     private var triedMask = 0
+    private var reclaimed = false
     private var lastError: VkResultException? = null
 
     fun allocate(): AllocatedMemory {
@@ -324,25 +339,42 @@ private class FallbackAllocator(
         return try {
             AllocatedMemory(allocateFn(request.size, candidate), candidate)
         } catch (error: VkResultException) {
-            if (!isMemoryExhausted(error.result)) {
-                throw enrichAllocationError(
-                    error = error,
-                    size = request.size,
-                    typeFilter = request.typeFilter,
-                    preferredProperties = request.preferredProperties,
-                    requiredProperties = request.requiredProperties,
-                    triedMask = triedMask,
-                )
+            if (!isMemoryExhausted(error.result)) throw enrichError(error)
+            if (!reclaimed && onExhausted != null) {
+                retryAfterReclaim(candidate)
+            } else {
+                lastError = error
+                null
             }
-            lastError = error
+        }
+    }
+
+    private fun retryAfterReclaim(candidate: Int): AllocatedMemory? {
+        reclaimed = true
+        onExhausted?.invoke()
+        return try {
+            AllocatedMemory(allocateFn(request.size, candidate), candidate)
+        } catch (retryError: VkResultException) {
+            if (!isMemoryExhausted(retryError.result)) throw enrichError(retryError)
+            lastError = retryError
             null
         }
     }
+
+    private fun enrichError(error: VkResultException): VkResultException = enrichAllocationError(
+        error = error,
+        size = request.size,
+        typeFilter = request.typeFilter,
+        preferredProperties = request.preferredProperties,
+        requiredProperties = request.requiredProperties,
+        triedMask = triedMask,
+    )
 }
 
 internal fun isMemoryExhausted(result: VkResult): Boolean =
     result == VkResult.VK_ERROR_OUT_OF_DEVICE_MEMORY ||
-        result == VkResult.VK_ERROR_OUT_OF_HOST_MEMORY
+        result == VkResult.VK_ERROR_OUT_OF_HOST_MEMORY ||
+        result == VkResult.VK_ERROR_TOO_MANY_OBJECTS
 
 @Suppress("LongParameterList")
 private fun enrichAllocationError(

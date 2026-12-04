@@ -64,6 +64,62 @@ class GltfSceneRetentionTest {
         )
     }
 
+    @Test
+    fun trimMemoryEvictsUnheldStaticModelsWhilePreservingHeldAndKeptModels() = runTest {
+        val bytes = staticTexturedTriangle().encodeToByteArray()
+        val resolver = GltfAssetResolver()
+
+        resolver.preload("prop_unheld.gltf", bytes)
+        resolver.preload("prop_held.gltf", bytes)
+        resolver.preload("prop_kept.gltf", bytes)
+        resolver.acquireModel("prop_held.gltf")
+        resolver.keepAfterUpload("prop_kept.gltf")
+
+        resolver.trimMemory()
+
+        assertEquals(false, resolver.isPreloaded("prop_unheld.gltf"), "Unheld static model must evict on trimMemory()")
+        assertEquals(true, resolver.isPreloaded("prop_held.gltf"), "Held static model must survive trimMemory()")
+        assertEquals(true, resolver.isPreloaded("prop_kept.gltf"), "keepAfterUpload static model must survive trimMemory()")
+
+        // Releasing the hold lets a subsequent trimMemory() evict it, and preloading restores it cleanly.
+        resolver.releaseModel("prop_held.gltf")
+        resolver.trimMemory()
+        assertEquals(false, resolver.isPreloaded("prop_held.gltf"))
+        resolver.preload("prop_unheld.gltf", bytes)
+        assertEquals(true, resolver.isPreloaded("prop_unheld.gltf"))
+    }
+
+    private fun staticTexturedTriangle(): String {
+        fun floats(vararg values: Float): ByteArray = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            .apply { values.forEach(::putFloat) }.array()
+        val positions = floats(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        val indices = byteArrayOf(0, 0, 1, 0, 2, 0, 0, 0)
+        val uvs = floats(0f, 0f, 1f, 0f, 0f, 1f)
+        val buffer = positions + indices + uvs
+        var offset = 0
+        val views = listOf(positions, indices, uvs).joinToString(",") { part ->
+            """{"buffer":0,"byteOffset":$offset,"byteLength":${if (part === indices) 6 else part.size}}""".also { offset += part.size }
+        }
+        return """
+            {
+              "buffers": [{"uri":"data:application/octet-stream;base64,${Base64.encode(buffer)}","byteLength":${buffer.size}}],
+              "bufferViews": [$views],
+              "accessors": [
+                {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},
+                {"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"}
+              ],
+              "materials": [{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+              "textures": [{"source":0}],
+              "images": [{"uri":"data:image/png;base64,$PIXEL_PNG"}],
+              "meshes": [{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":2},"indices":1,"material":0}]}],
+              "nodes": [{"mesh":0}],
+              "scenes": [{"nodes":[0]}],
+              "scene": 0
+            }
+        """.trimIndent()
+    }
+
     private fun skinnedTexturedTriangle(): String {
         fun floats(vararg values: Float): ByteArray = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
             .apply { values.forEach(::putFloat) }.array()

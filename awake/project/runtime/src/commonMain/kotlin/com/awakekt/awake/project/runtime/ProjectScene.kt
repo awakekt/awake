@@ -37,6 +37,7 @@ internal class ProjectScene(
     models: GltfAssetResolver,
     physics: PhysicsWorld?,
     content: SceneContent,
+    preloadedModels: List<String> = emptyList(),
 ) : AutoCloseable {
     var document: SceneDocument = document
         private set
@@ -48,6 +49,7 @@ internal class ProjectScene(
         private set
     var content: SceneContent = content
         private set
+    private var heldPreloadPaths: List<String> = preloadedModels
 
     /** The models spawned nodes draw that the scene didn't load, loaded as they are spawned. */
     var spawnedModels = SpawnedModels(models)
@@ -88,6 +90,18 @@ internal class ProjectScene(
     }
 
     /**
+     * Releases the temporary model holds acquired during scene preloading once the scene's entities
+     * have been instantiated and uploaded, allowing [GltfAssetResolver] LRU eviction and memory
+     * trims to reclaim unreferenced models on low-RAM devices. Idempotent.
+     */
+    fun releasePreloadHolds() {
+        val held = heldPreloadPaths
+        if (held.isEmpty()) return
+        heldPreloadPaths = emptyList()
+        held.forEach(models::releaseModel)
+    }
+
+    /**
      * Destroys the physics world, if the scene had one, stops loading models, and releases retained
      * scene document, model resolver, and feature content references. Closing twice is harmless.
      */
@@ -95,6 +109,7 @@ internal class ProjectScene(
         if (closed) return
         closed = true
         documentReleased = true
+        releasePreloadHolds()
         physics?.destroy()
         physics = null
         spawnedModels.close()
@@ -249,20 +264,25 @@ internal suspend fun projectSceneOf(
     warnUnlistedTags(manifest, scene, path)
     warnUnlistedSortingLayers(manifest, scene, path)
     val models = GltfAssetResolver().apply { readProjectFiles(files, compressedFormats) }
-    if (hasRenderer) {
+    val preloadedModels = if (hasRenderer) {
         scene.nodes.flatMap { it.meshNames() }
             .filter(models::canResolveMesh)
             .map(models::modelPath)
             .distinct()
-            .forEach {
-                models.preload(it)
-                // A played scene makes its meshes and materials through the async load path, so the
-                // CPU copies can go once they are uploaded; one made again reads its model again (#1753).
-                models.releaseAfterUpload(it)
-                // Yield between heavy model preloads on single-threaded hosts (e.g. WasmJs) so the
-                // browser can paint loading frames instead of stalling across an entire model list.
-                yieldIfSingleThreadedHost()
-            }
+    } else {
+        emptyList()
+    }
+    preloadedModels.forEach {
+        // Hold every model referenced by this scene until instantiation finishes so a scene with
+        // more skinned models than LOW_RAM_MAX_RETAINED_SCENES cannot evict earlier models mid-load.
+        models.acquireModel(it)
+        models.preload(it)
+        // A played scene makes its meshes and materials through the async load path, so the
+        // CPU copies can go once they are uploaded; one made again reads its model again (#1753).
+        models.releaseAfterUpload(it)
+        // Yield between heavy model preloads on single-threaded hosts (e.g. WasmJs) so the
+        // browser can paint loading frames instead of stalling across an entire model list.
+        yieldIfSingleThreadedHost()
     }
     // Every file is read before the physics world exists, so a missing model, or a load cancelled
     // part way, leaves no world behind that nothing would destroy.
@@ -272,7 +292,7 @@ internal suspend fun projectSceneOf(
     } else {
         null
     }
-    return ProjectScene(path, scene, models, physics, content)
+    return ProjectScene(path, scene, models, physics, content, preloadedModels)
 }
 
 private fun SceneNode.meshNames(): List<String> =

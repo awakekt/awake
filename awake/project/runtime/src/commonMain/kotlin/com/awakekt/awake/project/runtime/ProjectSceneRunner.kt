@@ -191,6 +191,7 @@ internal class ProjectSceneRunner(
         systems = runCatching { systemsFor(scene, sceneLoads) }.onFailure { sceneLoads.close() }.getOrThrow()
         playLoads = sceneLoads
         instance = runtime.instantiate(scene, project.componentRegistry)
+        scene.releasePreloadHolds()
         if (!retainSceneDocument) scene.releaseDocumentAfterInstantiation()
         begin()
         // A gated entry scene: the placeholder plays, and the real entry loads once the gate opens.
@@ -315,6 +316,7 @@ internal class ProjectSceneRunner(
         // once it does.
         val teardownFailure = leave(world, leaving, before)
         project.playing = next
+        next.releasePreloadHolds()
         if (!retainSceneDocument) next.releaseDocumentAfterInstantiation()
         systems = nextSystems
         playLoads = nextLoads

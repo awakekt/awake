@@ -68,6 +68,45 @@ class AssetLoadsTest {
         assertEquals("ready", loads.loaded["a"])
     }
 
+    @Test
+    fun evictsLeastRecentlyUsedUnheldEntriesAndTrimsMemoryWithReload() {
+        val evicted = mutableListOf<String>()
+        loads.maxCachedEntries = 2
+        loads.onEvict = { path, _ -> evicted += path }
+        loads.put("kept", "KEPT")
+        loads.hold("held")
+        loads.request("held")
+        loads.request("a")
+        loads.request("b")
+        finish()
+
+        // Touch 'a' so 'b' is LRU, then load 'c': 'b' evicts while 'kept', 'held', and 'a' survive.
+        assertEquals(AssetLoad.Loaded("A"), loads.request("a"))
+        loads.request("c")
+        scheduler.runCurrent()
+
+        assertEquals(AssetLoad.Loaded("C"), loads.request("c"))
+        assertEquals(listOf("b"), evicted)
+        assertNull(loads.loaded["b"])
+        assertEquals("KEPT", loads.loaded["kept"])
+        assertEquals("HELD", loads.loaded["held"])
+        assertEquals("A", loads.loaded["a"])
+        assertEquals("C", loads.loaded["c"])
+
+        // trimMemory() drops unheld, unkept entries ('a', 'c') and invokes onEvict, preserving kept & held.
+        loads.trimMemory()
+        assertNull(loads.loaded["a"])
+        assertNull(loads.loaded["c"])
+        assertEquals("KEPT", loads.loaded["kept"])
+        assertEquals("HELD", loads.loaded["held"])
+        assertEquals(setOf("b", "a", "c"), evicted.toSet())
+
+        // Requesting a trimmed asset reloads cleanly.
+        assertEquals(AssetLoad.Loading, loads.request("a"))
+        scheduler.runCurrent()
+        assertEquals(AssetLoad.Loaded("A"), loads.request("a"))
+    }
+
     private fun finish() {
         scheduler.runCurrent()
         readable.complete(Unit)

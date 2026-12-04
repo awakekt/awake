@@ -130,4 +130,51 @@ class AssetImagesTest {
         assertEquals(emptyList(), reads)
         assertEquals(0, decodes)
     }
+
+    @Test
+    fun evictsLeastRecentlyUsedAndTrimsUnseededImagesWhileReloadingOnDemand() = runTest {
+        val extraFiles = mapOf(
+            "ui/a.png" to byteArrayOf(1, 0, 0, 1),
+            "ui/b.png" to byteArrayOf(2, 0, 0, 1),
+            "ui/c.png" to byteArrayOf(3, 0, 0, 1),
+            "ui/seed.png" to byteArrayOf(9, 0, 0, 1),
+        )
+        var extraDecodes = 0
+        val extraSource = AssetSource { path ->
+            extraFiles[path.value]?.let { Result.success(it) } ?: Result.failure(NoSuchElementException(path.value))
+        }
+        val images = AssetImages(extraSource, backgroundScope) { bytes ->
+            extraDecodes++
+            ImageBitmap(1, 1, bytes.copyOf(ImageBitmap.BYTES_PER_PIXEL))
+        }
+        val seedBitmap = ImageBitmap(1, 1, byteArrayOf(9, 9, 9, 9))
+        images.maxCachedImages = 2
+        images.reset(mapOf("ui/seed.png" to seedBitmap))
+
+        images["ui/a.png"]
+        images["ui/b.png"]
+        runCurrent()
+        assertNotNull(images["ui/a.png"])
+        assertNotNull(images["ui/b.png"])
+
+        // Touch 'a' so 'b' becomes LRU, then load 'c': 'b' must evict while 'a' and 'seed' survive.
+        images["ui/a.png"]
+        images["ui/c.png"]
+        runCurrent()
+        assertEquals(3, images.size, "seed + 2 non-seeded images")
+        assertSame(seedBitmap, images["ui/seed.png"])
+        assertNotNull(images["ui/a.png"])
+        assertNotNull(images["ui/c.png"])
+
+        // trimMemory() drops all settled non-seeded entries while preserving scene-seeded images.
+        images.trimMemory()
+        assertEquals(1, images.size)
+        assertSame(seedBitmap, images["ui/seed.png"])
+
+        // Asking again transparently reloads off the frame thread.
+        assertNull(images["ui/a.png"])
+        runCurrent()
+        assertNotNull(images["ui/a.png"])
+        assertEquals(4, extraDecodes)
+    }
 }

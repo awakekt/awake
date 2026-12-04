@@ -567,6 +567,7 @@ public final class com/awakekt/awake/scene/runtime/ScenePrewarmLoadsKt {
 
 public final class com/awakekt/awake/scene/runtime/SceneRenderableAttachmentKt {
 	public static final fun attachRenderableComponents (Lcom/awakekt/awake/scene/binding/Scene;Lkotlin/jvm/functions/Function1;)V
+	public static final fun attachRenderableComponents (Lcom/awakekt/awake/scene/binding/Scene;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class com/awakekt/awake/scene/runtime/SceneRenderableKey {

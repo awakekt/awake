@@ -236,6 +236,7 @@ class SceneAppLifecycleRuntime internal constructor(
         }
 
     private val uiAssets = SceneUiAssets()
+    private val memoryPressureWatcher = MemoryPressure.watch()
 
     /**
      * The project's files, which the runtime provides to the scene's UI as `LocalAssetSource` and
@@ -552,6 +553,7 @@ class SceneAppLifecycleRuntime internal constructor(
                 runUpdateBlock(step, snapshot)
             }
         }
+        memoryPressureWatcher.drain { uiAssets.trimMemory() }
         MemoryPressure.markFrameDrained(pressureVersionBeforeAdvance)
 
         // A scene's own canvas elements need the UI frame even when the app declares no `ui { }`.
@@ -880,6 +882,7 @@ class SceneAppLifecycleRuntime internal constructor(
             trailFeature.close()
         }
         graphicsLayers.dispose()
+        memoryPressureWatcher.close()
         session.dispose(this)
     }
 

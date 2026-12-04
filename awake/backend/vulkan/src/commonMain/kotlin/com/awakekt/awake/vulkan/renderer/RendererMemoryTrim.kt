@@ -43,9 +43,9 @@ internal fun Renderer.performTrimMemory() {
     val trimUi = uiRuns.isEmpty()
     val trimInstances = !redrawsStillFrames
     bufferPools.trimPools(trimUiMeshes = trimUi, trimInstanceBuffers = trimInstances)
-    if (trimUi) {
-        uiRunCache.clear()
-    }
+    // uiRunCache is a CPU staging cache read only during drawUi(), never during command recording
+    // of uiRuns, so clearing it under memory pressure is always GPU-safe even with live HUD runs.
+    uiRunCache.clear()
     if (trimInstances) {
         resetDrawPreparersAfterTrim()
     }

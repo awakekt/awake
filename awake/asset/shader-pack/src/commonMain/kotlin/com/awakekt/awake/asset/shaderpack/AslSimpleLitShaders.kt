@@ -190,16 +190,21 @@ private fun simpleLitTextured(
                 assign(fastRgb, displayTransform.unlit(unlitRgb))
             }
             iff(addsUnlit) {
-                val unlitAlbedo = let("unlitAlbedo", fastSrgbToLinear(baseColorSample.rgb) * color * baseColorFactor.rgb)
+                val baseLinear = let("addBaseLinear", fastSrgbToLinear(baseColorSample.rgb))
+                val unlitAlbedo = let("unlitAlbedo", baseLinear * color * baseColorFactor.rgb)
+                // SimpleLit omits the separate emissiveTexture fetch; modulate emissiveFactor by
+                // baseColorSample so transparent/black effect borders never wash out to solid white.
+                val unlitEmissive = let("unlitEmissive", baseLinear * emissiveFactor.rgb)
                 val dist = let("addFogDist", length(cameraPosition.xyz - worldPos))
                 val fogT = saturate(fogAmount(dist, fogColor, fogRange))
-                assign(fastRgb, mix(displayTransform.display(unlitAlbedo + emissiveFactor.rgb, exposure.x), vec3(0f.lit), fogT))
+                assign(fastRgb, mix(displayTransform.display(unlitAlbedo + unlitEmissive, exposure.x), vec3(0f.lit), fogT))
             }
             assign(finalColor, vec4(fastRgb, sourceAlpha))
         }
 
         iff(needsLit) {
-            val albedo = variable("albedo", fastSrgbToLinear(baseColorSample.rgb) * color * baseColorFactor.rgb)
+            val baseLinear = let("baseLinear", fastSrgbToLinear(baseColorSample.rgb))
+            val albedo = variable("albedo", baseLinear * color * baseColorFactor.rgb)
             val metallic = variable("metallic", clamp(pbrFactors.x, 0f.lit, 1f.lit))
             val roughness = variable("roughness", clamp(pbrFactors.y, 0.08f.lit, 1f.lit))
             val n = variable("n", normalize(normal))
@@ -222,7 +227,8 @@ private fun simpleLitTextured(
             val specColor = mix(vec3(0.04f.lit), albedo, metallic)
             val diffuseColor = albedo * (1f.lit - metallic * 0.65f.lit)
             val sunLit = (diffuseColor + specColor * specLobe) * lightColor.xyz * nDotL * shadowFactor
-            val litColor = variable("lit", albedo * ambientShare + sunLit + emissiveFactor.rgb)
+            val emissive = let("emissive", baseLinear * emissiveFactor.rgb)
+            val litColor = variable("lit", albedo * ambientShare + sunLit + emissive)
 
             loopU32("i", 0u.lit, MAX_POINT_LIGHTS.toUInt().lit) { i ->
                 val slot = let("slot", pointLightPositions[i])
@@ -240,7 +246,7 @@ private fun simpleLitTextured(
             }
 
             val additive = addsUnlit or (blendCode eq TexturedBlend.AddsLit.code.toUInt().lit)
-            val emitted = select(litColor, albedo + emissiveFactor.rgb, addsUnlit)
+            val emitted = select(litColor, albedo + emissive, addsUnlit)
             val fogTarget = select(fogColor.rgb, vec3(0f.lit), additive)
             val dist = let("fogDist", length(cameraPosition.xyz - worldPos))
             val litShaded = mix(displayTransform.display(emitted, exposure.x), fogTarget, saturate(fogAmount(dist, fogColor, fogRange)))
@@ -361,7 +367,8 @@ private fun skinnedSimpleLitTextured(
         }
 
         iff(needsLit) {
-            val albedo = variable("albedo", fastSrgbToLinear(texColor.rgb) * color * tint.xyz)
+            val baseLinear = let("baseLinear", fastSrgbToLinear(texColor.rgb))
+            val albedo = variable("albedo", baseLinear * color * tint.xyz)
             val metallic = variable("metallic", clamp(pbrFactors.x, 0f.lit, 1f.lit))
             val roughness = variable("roughness", clamp(pbrFactors.y, 0.08f.lit, 1f.lit))
             val n = variable("n", normalize(normal))
@@ -382,7 +389,8 @@ private fun skinnedSimpleLitTextured(
             val diffuseColor = albedo * (1f.lit - metallic * 0.65f.lit)
             val lightColor = frame.value("lightColor")
             val ambientShare = let("ambientShare", select(ambient, lightColor.w, lightColor.w gt 0f.lit))
-            val litColor = variable("lit", albedo * ambientShare + (diffuseColor + specColor * specLobe) * lightColor.xyz * nDotL + glow.xyz)
+            val emissive = let("emissive", baseLinear * glow.xyz)
+            val litColor = variable("lit", albedo * ambientShare + (diffuseColor + specColor * specLobe) * lightColor.xyz * nDotL + emissive)
 
             val pointLights = SkinnedPointLights(frame::array)
             loopU32("i", 0u.lit, MAX_POINT_LIGHTS.toUInt().lit) { i ->
