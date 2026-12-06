@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-06
+
+### Added
+
+- Added declarative UI and reactive scene-state primitives across `:awake:core:state`, `:awake:compose:runtime`, `:awake:compose:di`, `:awake:compose:game`, `:awake:scene:runtime`, and `:awake:scene:authoring`:
+  - `FrameEventQueue`, `FrameEventRouter`, `StateFingerprint`, `RevisionGate`, `ProjectedStore`, and `ContextualEffectDrainer` helpers (`bindWhenChanged`, `bindProjected`, `onRevision`, `drainEvents`).
+  - Synchronous, frame-driven `DisposableEffect` (1–3 fixed keys) and `SideEffect` in `:awake:compose:runtime`.
+  - Auto-closing `ProvideChildContainer`, `rememberContainer`, and `rememberScoped` in `:awake:compose:di`.
+  - Reactive, unstyled `OverlayWindowStack` and `OverlayWindowHost` (Z-order, click-to-front, docking, Escape dismissal) in `:awake:compose:game`.
+  - Scene-scoped `SceneSession.container` (`di { ... }` DSL, automatic `ProvideContainer`, deterministic disposal) and `WorldEventBus` (`world.emitEvent(...)` + `drainWorldEvents`).
+- Added `derivedStateOf` in `:awake:compose:runtime` for lazily cached, read-tracked derived state that skips outer recomposition when derived outputs are unchanged.
+- Added `DrainEffects` in `:awake:compose:state` and `EffectSource.hasPendingEffects` in `:awake:core:state` for synchronous pure-UI effect draining that stays compatible with `skipUnchangedComposition`.
+- Added `ContextualEffectDrainer.collect(scope, flow)` for thread-safe bounded Flow-to-frame-thread delivery and optional `fingerprint` revision gating on `ContextualEffectDrainer.bindProjected`.
+- Added modal dialog layers (`modal`, `dismissOnOutsideClick`, `dismissOnEscape`, `modalScrim`) and automatic `Escape` front-window dismissal (`closeOnEscape`) to `OverlayWindowHost` in `:awake:compose:game`.
+- Fixed `ComposeHost` keeping `InputOwnership.isModalOpen` sticky after a modal closes via keyboard (`Escape`) without subsequent pointer motion.
+
 ## [0.88.0] - 2026-12-04
 
 ### Fixed
