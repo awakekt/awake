@@ -16,6 +16,10 @@ public final class com/awakekt/awake/compose/state/ComposeStateKt {
 	public static synthetic fun rememberStore$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/Store;
 }
 
+public final class com/awakekt/awake/compose/state/DrainEffectsKt {
+	public static final fun DrainEffects (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/core/state/EffectSource;Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class com/awakekt/awake/compose/state/RememberStoreParentKt {
 	public static final fun rememberReducerStore (Lcom/awakekt/awake/compose/runtime/Composer;Lkotlinx/coroutines/CoroutineScope;Ljava/lang/Object;Lkotlin/jvm/functions/Function0;Lcom/awakekt/awake/core/state/Reducer;)Lcom/awakekt/awake/core/state/ReducerStore;
 	public static final fun rememberReducerStore (Lcom/awakekt/awake/compose/runtime/Composer;Lkotlinx/coroutines/CoroutineScope;Ljava/lang/Object;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;)Lcom/awakekt/awake/core/state/ReducerStore;

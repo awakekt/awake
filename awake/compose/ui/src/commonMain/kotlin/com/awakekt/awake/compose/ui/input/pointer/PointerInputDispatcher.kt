@@ -128,6 +128,11 @@ class PointerInputDispatcher(
     var isModalOpen: Boolean = false
         private set
 
+    /** Clears per-frame modal occlusion before this frame's pointer input runs. */
+    internal fun clearFrameModal() {
+        isModalOpen = false
+    }
+
     /** True if any node consumed the event. */
     fun dispatch(root: LayoutNode, event: PointerEvent, x: Int, y: Int, dx: Int = 0, dy: Int = 0): Boolean {
         event.reset()

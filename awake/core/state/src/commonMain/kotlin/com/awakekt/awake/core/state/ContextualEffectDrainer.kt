@@ -100,27 +100,48 @@ class ContextualEffectDrainer<C> : AutoCloseable {
 
     /**
      * Registers a [ProjectedStore] so [project] runs only when [isVisible] holds (or always when
-     * [projectWhenHidden] is `true`), updating the store via [syncIfChanged] and forwarding user
-     * actions to [onAction].
+     * [projectWhenHidden] is `true`), optionally gated by [fingerprint] via a reusable
+     * [StateFingerprint] and [RevisionGate], updating the store via [syncIfChanged] and forwarding
+     * user actions to [onAction].
+     *
+     * When [fingerprint] is provided and the surface is hidden (`!isVisible && !projectWhenHidden`),
+     * neither [fingerprint] nor [project] runs and the internal gate resets so reopening immediately
+     * projects a fresh snapshot.
      */
     @Suppress("LongParameterList")
     fun <S, A> bindProjected(
         store: ProjectedStore<S, A>,
         closeWithDrainer: Boolean = false,
         isVisible: (C) -> Boolean = { true },
+        fingerprint: (StateFingerprint.(C) -> Unit)? = null,
         project: (C) -> S?,
         projectWhenHidden: Boolean = false,
         onAction: (C, A) -> Unit = { _, _ -> },
-    ): AutoCloseable = bind(
-        source = store,
-        closeWithDrainer = closeWithDrainer,
-        sync = { context ->
-            val visible = isVisible(context)
-            val snapshot = if (visible || projectWhenHidden) project(context) else null
-            store.syncIfChanged(visible, snapshot)
-        },
-        onEffect = onAction,
-    )
+    ): AutoCloseable {
+        val gate = if (fingerprint != null) RevisionGate() else null
+        val accumulator = if (fingerprint != null) StateFingerprint() else null
+        return bind(
+            source = store,
+            closeWithDrainer = closeWithDrainer,
+            sync = { context ->
+                val visible = isVisible(context)
+                if (!visible && !projectWhenHidden) {
+                    gate?.reset()
+                    store.syncIfChanged(false, null)
+                } else if (fingerprint == null || gate == null || accumulator == null) {
+                    store.syncIfChanged(visible, project(context))
+                } else {
+                    accumulator.begin()
+                    if (projectWhenHidden) accumulator.add(visible)
+                    accumulator.fingerprint(context)
+                    if (gate.changed(accumulator.finish())) {
+                        store.syncIfChanged(visible, project(context))
+                    }
+                }
+            },
+            onEffect = onAction,
+        )
+    }
 
     /**
      * Registers a sync-only hook gated by [RevisionGate] so [onChanged] runs only when [revision]

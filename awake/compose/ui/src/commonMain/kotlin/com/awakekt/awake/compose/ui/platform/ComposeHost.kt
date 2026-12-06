@@ -685,6 +685,7 @@ class ComposeHost(
      * has to settle before a click decides what it landed on.
      */
     private fun dispatchInput(input: FrameInput) {
+        dispatcher.clearFrameModal()
         dispatchTouchInput(input)
         val x = input.pointerX
         val y = input.pointerY

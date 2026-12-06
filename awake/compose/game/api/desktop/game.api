@@ -21,14 +21,14 @@ public abstract interface class com/awakekt/awake/compose/game/AnchorProvider {
 }
 
 public final class com/awakekt/awake/compose/game/OverlayWindowHostKt {
-	public static final fun OverlayWindowHost (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;)V
-	public static synthetic fun OverlayWindowHost$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static final fun OverlayWindowHost (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun OverlayWindowHost$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static final fun bringToFrontOnPress (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Ljava/lang/String;)Lcom/awakekt/awake/compose/ui/Modifier;
 }
 
 public final class com/awakekt/awake/compose/game/OverlayWindowScope {
-	public final fun window (Ljava/lang/String;ZLcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
-	public static synthetic fun window$default (Lcom/awakekt/awake/compose/game/OverlayWindowScope;Ljava/lang/String;ZLcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun window (Ljava/lang/String;ZLcom/awakekt/awake/compose/ui/Modifier;ZZZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun window$default (Lcom/awakekt/awake/compose/game/OverlayWindowScope;Ljava/lang/String;ZLcom/awakekt/awake/compose/ui/Modifier;ZZZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 }
 
 public final class com/awakekt/awake/compose/game/OverlayWindowStack {

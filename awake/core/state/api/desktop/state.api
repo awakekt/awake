@@ -8,8 +8,8 @@ public final class com/awakekt/awake/core/state/ContextualEffectDrainer : java/l
 	public final fun bind (Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
 	public static synthetic fun bind$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/EffectSource;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
 	public static synthetic fun bind$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
-	public final fun bindProjected (Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
-	public static synthetic fun bindProjected$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
+	public final fun bindProjected (Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
+	public static synthetic fun bindProjected$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
 	public final fun bindWhenChanged (Lcom/awakekt/awake/core/state/ReducerStore;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
 	public static synthetic fun bindWhenChanged$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/ReducerStore;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
 	public fun close ()V
@@ -24,6 +24,11 @@ public final class com/awakekt/awake/core/state/ContextualEffectDrainer : java/l
 	public final fun sync (Ljava/lang/Object;)V
 }
 
+public final class com/awakekt/awake/core/state/ContextualEffectDrainerFlowKt {
+	public static final fun collect (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lkotlinx/coroutines/CoroutineScope;Lkotlinx/coroutines/flow/Flow;Lcom/awakekt/awake/core/state/EventQueueConfig;Lkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
+	public static synthetic fun collect$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lkotlinx/coroutines/CoroutineScope;Lkotlinx/coroutines/flow/Flow;Lcom/awakekt/awake/core/state/EventQueueConfig;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
+}
+
 public class com/awakekt/awake/core/state/DefaultReducerStore : com/awakekt/awake/core/state/MutableStore, com/awakekt/awake/core/state/ReducerStore {
 	public fun <init> (Ljava/lang/Object;Lcom/awakekt/awake/core/state/Reducer;Lkotlinx/coroutines/CoroutineScope;)V
 	public synthetic fun <init> (Ljava/lang/Object;Lcom/awakekt/awake/core/state/Reducer;Lkotlinx/coroutines/CoroutineScope;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -32,6 +37,7 @@ public class com/awakekt/awake/core/state/DefaultReducerStore : com/awakekt/awak
 	public fun drainEffects ()Ljava/util/List;
 	public fun drainEffects (Lkotlin/jvm/functions/Function1;)V
 	public fun getEffects ()Lkotlinx/coroutines/flow/Flow;
+	public fun getHasPendingEffects ()Z
 }
 
 public final class com/awakekt/awake/core/state/DefaultStoreScope : com/awakekt/awake/core/state/StoreScope {
@@ -63,10 +69,12 @@ public abstract interface class com/awakekt/awake/core/state/EffectSource {
 	public abstract fun drainEffects ()Ljava/util/List;
 	public fun drainEffects (Lkotlin/jvm/functions/Function1;)V
 	public abstract fun getEffects ()Lkotlinx/coroutines/flow/Flow;
+	public fun getHasPendingEffects ()Z
 }
 
 public final class com/awakekt/awake/core/state/EffectSource$DefaultImpls {
 	public static fun drainEffects (Lcom/awakekt/awake/core/state/EffectSource;Lkotlin/jvm/functions/Function1;)V
+	public static fun getHasPendingEffects (Lcom/awakekt/awake/core/state/EffectSource;)Z
 }
 
 public final class com/awakekt/awake/core/state/EventOverflowPolicy : java/lang/Enum {
@@ -132,6 +140,7 @@ public class com/awakekt/awake/core/state/MutableEffectStore : com/awakekt/awake
 	public fun drainEffects (Lkotlin/jvm/functions/Function1;)V
 	protected final fun emitEffect (Ljava/lang/Object;)V
 	public fun getEffects ()Lkotlinx/coroutines/flow/Flow;
+	public fun getHasPendingEffects ()Z
 	protected final fun updateState (Lkotlin/jvm/functions/Function1;)V
 }
 
@@ -209,6 +218,7 @@ public abstract interface class com/awakekt/awake/core/state/ReducerStore : com/
 public final class com/awakekt/awake/core/state/ReducerStore$DefaultImpls {
 	public static fun close (Lcom/awakekt/awake/core/state/ReducerStore;)V
 	public static fun drainEffects (Lcom/awakekt/awake/core/state/ReducerStore;Lkotlin/jvm/functions/Function1;)V
+	public static fun getHasPendingEffects (Lcom/awakekt/awake/core/state/ReducerStore;)Z
 	public static fun getValue (Lcom/awakekt/awake/core/state/ReducerStore;)Ljava/lang/Object;
 }
 
