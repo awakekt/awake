@@ -37,7 +37,7 @@ Status vocabulary:
 | `CompositionLocal` | `compositionLocalOf`, `staticCompositionLocalOf` | `compositionLocalOf` only | **Subset** | The static variant is a recomposition optimisation, and there is no recomposition |
 | Phase separation | Composition, layout and draw read state independently; `BasicTextField` reads its text in layout/draw so typing never recomposes | Same discipline, enforced by hand | **Parity** | `TextMeasurePolicy` takes a `() -> String` rather than a captured string, so a keystroke reaches the glyphs through measure. Capturing at composition is what the deleted `TextFieldState.collectAsState` existed to work around |
 | Provider scoping | Fails closed on throw | Same, `try`/`finally` | **Parity** | Beats `ui-core`'s push/pop pair, which leaks its value on a throw |
-| Effects (`LaunchedEffect`, `DisposableEffect`) | Present | Explicit non-goal | **Divergence** | Frame-driven, no coroutines. Node `onAttach`/`onDetach` covers disposal |
+| Effects (`DisposableEffect`, `SideEffect`) | `DisposableEffect`, `SideEffect`, `LaunchedEffect` | `DisposableEffect` (1–3 fixed keys via `RememberObserver`) and `SideEffect`; no `LaunchedEffect` | **Subset** | Synchronous, frame-driven, zero coroutines, zero vararg allocation. `LaunchedEffect` remains an explicit non-goal; async work lives in stores/bridges outside composition |
 
 ## Layout — `01`
 

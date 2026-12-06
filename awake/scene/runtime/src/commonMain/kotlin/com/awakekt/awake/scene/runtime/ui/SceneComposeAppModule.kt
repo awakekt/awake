@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.scene.runtime.ui
 
+import com.awakekt.awake.compose.di.ProvideContainer
 import com.awakekt.awake.compose.runtime.CompositionLocalProvider
 import com.awakekt.awake.compose.runtime.provides
 import com.awakekt.awake.core.text.font.UiFont
@@ -64,7 +65,9 @@ private class SceneComposeAppModule(
                         LocalRenderQuality provides renderQuality,
                         LocalFrameStats provides (runtime?.frameStats() ?: SceneFrameStats(0f, 0f, 0, 0, 0)),
                     ) {
-                        content()
+                        ProvideContainer(session.container) {
+                            content()
+                        }
                     }
                 },
                 font = font,

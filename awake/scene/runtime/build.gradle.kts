@@ -19,6 +19,8 @@ kotlin {
             implementation(project(":awake:core:graphics2d"))
             implementation(project(":awake:core:math2d"))
             api(project(":awake:core:host"))
+            api(project(":awake:core:di"))
+            api(project(":awake:core:state"))
             api(project(":awake:core:diagnostics"))
             implementation(project(":awake:core:pool"))
             implementation(project(":awake:core:input"))
@@ -53,6 +55,7 @@ kotlin {
             // The compose engine's locals, so the runtime can provide `World`/`Renderer`/stats to
             // an overlay instead of the overlay taking them as parameters.
             api(project(":awake:compose:runtime"))
+            api(project(":awake:compose:di"))
             // LocalAssetSource and the per-scene AssetImages the runtime provides to the scene's UI.
             api(project(":awake:compose:assets"))
             implementation(libs.kotlinx.serialization.json)

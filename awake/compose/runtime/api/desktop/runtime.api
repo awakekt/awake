@@ -71,6 +71,32 @@ public final class com/awakekt/awake/compose/runtime/CompositionLocalKt {
 	public static final fun provides (Lcom/awakekt/awake/compose/runtime/CompositionLocal;Ljava/lang/Object;)Lcom/awakekt/awake/compose/runtime/ProvidedValue;
 }
 
+public abstract interface class com/awakekt/awake/compose/runtime/DisposableEffectResult {
+	public abstract fun dispose ()V
+}
+
+public final class com/awakekt/awake/compose/runtime/DisposableEffectScope {
+	public static final field INSTANCE Lcom/awakekt/awake/compose/runtime/DisposableEffectScope;
+	public final fun onDispose (Lkotlin/jvm/functions/Function0;)Lcom/awakekt/awake/compose/runtime/DisposableEffectResult;
+}
+
+public final class com/awakekt/awake/compose/runtime/DisposableEffectSlot : com/awakekt/awake/compose/runtime/RememberObserver {
+	public fun <init> ()V
+	public final fun disposeActive ()V
+	public final fun matches (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z
+	public fun onForgotten ()V
+	public final fun recordKeys (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V
+	public final fun setActive (Lcom/awakekt/awake/compose/runtime/DisposableEffectResult;)V
+	public final fun update (Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
+}
+
+public final class com/awakekt/awake/compose/runtime/EffectsKt {
+	public static final fun DisposableEffect (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
+	public static final fun DisposableEffect (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
+	public static final fun DisposableEffect (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
+	public static final fun SideEffect (Lcom/awakekt/awake/compose/runtime/Composer;Lkotlin/jvm/functions/Function0;)V
+}
+
 public abstract interface class com/awakekt/awake/compose/runtime/MutableState : com/awakekt/awake/compose/runtime/State {
 	public fun component1 ()Ljava/lang/Object;
 	public fun component2 ()Lkotlin/jvm/functions/Function1;

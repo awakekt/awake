@@ -1,6 +1,18 @@
 public final class com/awakekt/awake/compose/di/ComposeDiKt {
+	public static final fun ProvideChildContainer (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/core/di/Module;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)V
+	public static final fun ProvideChildContainer (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun ProvideChildContainer$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/core/di/Module;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static synthetic fun ProvideChildContainer$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static final fun ProvideContainer (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/core/di/Container;Lkotlin/jvm/functions/Function1;)V
 	public static final fun currentContainer (Lcom/awakekt/awake/compose/runtime/Composer;)Lcom/awakekt/awake/core/di/Container;
 	public static final fun getLocalContainer ()Lcom/awakekt/awake/compose/runtime/CompositionLocal;
+	public static final fun rememberContainer (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/core/di/Container;
+	public static synthetic fun rememberContainer$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/core/di/Container;
+}
+
+public final class com/awakekt/awake/compose/di/OwnedResource : com/awakekt/awake/compose/runtime/RememberObserver {
+	public fun <init> (Ljava/lang/AutoCloseable;)V
+	public final fun getValue ()Ljava/lang/AutoCloseable;
+	public fun onForgotten ()V
 }
 

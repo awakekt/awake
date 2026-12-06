@@ -76,6 +76,79 @@ class ContextualEffectDrainer<C> : AutoCloseable {
         return AutoCloseable { bindings.remove(binding) }
     }
 
+    /**
+     * Registers [store] with a [RevisionGate] so [sync] only executes on the first frame or when
+     * [revision] produces a different 64-bit value (e.g. a counter or [StateFingerprint]).
+     */
+    fun <S, I, E> bindWhenChanged(
+        store: ReducerStore<S, I, E>,
+        revision: (C) -> Long,
+        closeWithDrainer: Boolean = false,
+        sync: (C, S) -> Unit,
+        onEffect: (C, E) -> Unit,
+    ): AutoCloseable {
+        val gate = RevisionGate()
+        return bind(
+            store = store,
+            closeWithDrainer = closeWithDrainer,
+            sync = { context, state ->
+                if (gate.changed(revision(context))) sync(context, state)
+            },
+            onEffect = onEffect,
+        )
+    }
+
+    /**
+     * Registers a [ProjectedStore] so [project] runs only when [isVisible] holds (or always when
+     * [projectWhenHidden] is `true`), updating the store via [syncIfChanged] and forwarding user
+     * actions to [onAction].
+     */
+    @Suppress("LongParameterList")
+    fun <S, A> bindProjected(
+        store: ProjectedStore<S, A>,
+        closeWithDrainer: Boolean = false,
+        isVisible: (C) -> Boolean = { true },
+        project: (C) -> S?,
+        projectWhenHidden: Boolean = false,
+        onAction: (C, A) -> Unit = { _, _ -> },
+    ): AutoCloseable = bind(
+        source = store,
+        closeWithDrainer = closeWithDrainer,
+        sync = { context ->
+            val visible = isVisible(context)
+            val snapshot = if (visible || projectWhenHidden) project(context) else null
+            store.syncIfChanged(visible, snapshot)
+        },
+        onEffect = onAction,
+    )
+
+    /**
+     * Registers a sync-only hook gated by [RevisionGate] so [onChanged] runs only when [revision]
+     * produces a different 64-bit value.
+     */
+    fun onRevision(
+        revision: (C) -> Long,
+        closeable: AutoCloseable? = null,
+        onChanged: (C) -> Unit,
+    ): AutoCloseable {
+        val gate = RevisionGate()
+        return onSync(closeable = closeable) { context ->
+            if (gate.changed(revision(context))) onChanged(context)
+        }
+    }
+
+    /**
+     * Drains events produced by [queue] through [router] during each [sync] pass with zero
+     * allocations on idle frames.
+     */
+    fun <E : Any> drainEvents(
+        queue: (C) -> FrameEventQueue<E>?,
+        router: FrameEventRouter<C, E>,
+    ): AutoCloseable = onSync { context ->
+        val active = queue(context)
+        if (active != null && !active.isEmpty) router.drain(context, active)
+    }
+
     /** Runs every registered sync hook in registration order with [context]. */
     fun sync(context: C) {
         var index = 0

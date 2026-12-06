@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.scene.runtime.session
 
+import com.awakekt.awake.core.di.Container
 import com.awakekt.awake.core.host.MemoryPressure
 import com.awakekt.awake.ecs.System
 import com.awakekt.awake.ecs.World
@@ -24,6 +25,7 @@ import com.awakekt.awake.scene.runtime.runPrewarms
 import com.awakekt.awake.scene.runtime.schedule.SceneSchedule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import com.awakekt.awake.core.di.container as createContainer
 
 /**
  * The ECS state and schedule for one active scene.
@@ -56,6 +58,17 @@ class SceneSession internal constructor(
     private var activeRenderer: Renderer? = null
 
     private var scope: CoroutineScope? = null
+    private var sceneContainer: Container? = null
+
+    /**
+     * Scene-scoped DI [Container] inheriting from an optional app-level [Container] service and
+     * carrying every module or binding declared via `di { ... }` on [SceneAppSpec].
+     *
+     * Automatically provided to scene Compose UI via `ProvideContainer(session.container)` and
+     * deterministically closed when this session disposes.
+     */
+    val container: Container
+        get() = checkNotNull(sceneContainer) { "The scene session's DI container exists once the session is initialized." }
 
     /**
      * Where work that lives as long as this session runs: a prewarm and what it decodes off the frame,
@@ -82,6 +95,18 @@ class SceneSession internal constructor(
         world = World().apply { frameThread.bind() }
         val sessionScope = services.appChildScope(spec.sessionDispatcher)
         scope = sessionScope
+        val parentContainer = services.service(Container::class)
+        sceneContainer = if (parentContainer != null) {
+            parentContainer.createChild {
+                for (module in spec.diModules) include(module)
+                for (configure in spec.diConfigurators) configure(this@SceneSession)
+            }
+        } else {
+            createContainer {
+                for (module in spec.diModules) include(module)
+                for (configure in spec.diConfigurators) configure(this@SceneSession)
+            }
+        }
         assetLibrary = spec.assetLibraryFactory?.invoke()?.also { library ->
             library.frameThread.bind()
             library.attach(sessionScope)
@@ -124,8 +149,15 @@ class SceneSession internal constructor(
     }
 
     internal fun dispose(runtime: SceneAppLifecycleRuntime) {
-        val bridgeFailure = bridges.closeAll()
+        var failure = bridges.closeAll()
         if (becameReady) spec.onDisposeBlock(runtime)
+        @Suppress("TooGenericExceptionCaught") // Scene teardown must still complete if a DI singleton throws.
+        try {
+            sceneContainer?.close()
+        } catch (error: Throwable) {
+            if (failure == null) failure = error else failure.addSuppressed(error)
+        }
+        sceneContainer = null
         memoryPressureWatcher.close()
         activeRenderer = null
         sceneManager.close()
@@ -133,7 +165,7 @@ class SceneSession internal constructor(
         assetLibrary = null
         scope?.cancel()
         schedule.dispose()
-        bridgeFailure?.let { throw it }
+        failure?.let { throw it }
     }
 
     /**
