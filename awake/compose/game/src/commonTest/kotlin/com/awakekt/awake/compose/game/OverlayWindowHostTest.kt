@@ -13,6 +13,8 @@ import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.runtime.mutableStateOf
 import com.awakekt.awake.compose.runtime.remember
 import com.awakekt.awake.compose.ui.Modifier
+import com.awakekt.awake.compose.ui.input.key.KeyEvent
+import com.awakekt.awake.compose.ui.input.key.KeyEventType
 import com.awakekt.awake.compose.ui.input.pointer.PointerEvent
 import com.awakekt.awake.compose.ui.input.pointer.PointerEventType
 import com.awakekt.awake.compose.ui.input.pointer.PointerInputDispatcher
@@ -20,8 +22,11 @@ import com.awakekt.awake.compose.ui.layout.MeasurePolicy
 import com.awakekt.awake.compose.ui.layout.composeInto
 import com.awakekt.awake.compose.ui.layout.layoutTree
 import com.awakekt.awake.compose.ui.node.LayoutNode
+import com.awakekt.awake.compose.ui.platform.ComposeHost
+import com.awakekt.awake.compose.ui.platform.FrameInput
 import com.awakekt.awake.compose.ui.unit.Constraints
 import com.awakekt.awake.compose.ui.unit.dp
+import com.awakekt.awake.core.input.Key
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -126,5 +131,131 @@ class OverlayWindowHostTest {
         assertEquals(1, firstClosed)
         frame()
         assertEquals(listOf("beta"), stack.visibleOrder)
+    }
+
+    @Test
+    fun escapeClosesFrontDismissableFloatingWindowAndRespectsOptOut() {
+        val stack = OverlayWindowStack()
+        val host = ComposeHost()
+        var alphaOpen = true
+        var pinnedOpen = true
+
+        val content: context(Composer)
+        () -> Unit = {
+            OverlayWindowHost(stack, closeOnEscape = true) {
+                window(id = "alpha", visible = alphaOpen, onClose = { alphaOpen = false }) {
+                    Spacer(Modifier.size(80.dp))
+                }
+                window(
+                    id = "pinned",
+                    visible = pinnedOpen,
+                    dismissOnEscape = false,
+                    onClose = { pinnedOpen = false },
+                ) {
+                    Spacer(Modifier.size(80.dp))
+                }
+            }
+        }
+
+        host.frame(FrameInput(400, 300), content)
+        assertEquals(listOf("alpha", "pinned"), stack.visibleOrder)
+
+        // Escape skips "pinned" (dismissOnEscape = false) and closes "alpha" instead.
+        val firstEsc = KeyEvent(Key.Escape, KeyEventType.Down)
+        host.frame(FrameInput(400, 300, keyEvents = listOf(firstEsc)), content)
+        assertTrue(firstEsc.isConsumed)
+        assertFalse(alphaOpen)
+        assertTrue(pinnedOpen)
+
+        // Once no dismissable windows remain, Escape passes through unconsumed.
+        host.frame(FrameInput(400, 300), content)
+        val secondEsc = KeyEvent(Key.Escape, KeyEventType.Down)
+        host.frame(FrameInput(400, 300, keyEvents = listOf(secondEsc)), content)
+        assertFalse(secondEsc.isConsumed)
+        assertTrue(pinnedOpen)
+    }
+
+    @Test
+    fun modalWindowBlocksBehindClicksReportsModalOwnershipAndTakesEscapePriority() {
+        val stack = OverlayWindowStack()
+        val host = ComposeHost()
+        var floatingOpen = true
+        var modalOpen = true
+        var floatingClicks = 0
+        var modalClicks = 0
+
+        val content: context(Composer)
+        () -> Unit = {
+            OverlayWindowHost(stack, closeOnEscape = true) {
+                window(id = "floating", visible = floatingOpen, onClose = { floatingOpen = false }) {
+                    Spacer(Modifier.size(100.dp).clickable { floatingClicks++ })
+                }
+                window(
+                    id = "confirm",
+                    visible = modalOpen,
+                    modifier = Modifier.offset(150.dp, 0.dp),
+                    modal = true,
+                    dismissOnOutsideClick = false,
+                    onClose = { modalOpen = false },
+                ) {
+                    Spacer(Modifier.size(80.dp).clickable { modalClicks++ })
+                }
+            }
+        }
+
+        val initial = host.frame(FrameInput(400, 300), content)
+        assertTrue(initial.ownership.isModalOpen)
+
+        // Clicking inside floating window's bounds is blocked while modal is active.
+        host.frame(FrameInput(400, 300, pointerX = 20, pointerY = 20, pointerDown = true), content)
+        host.frame(FrameInput(400, 300, pointerX = 20, pointerY = 20, pointerDown = false), content)
+        assertEquals(0, floatingClicks)
+
+        // Clicking inside the modal itself still works.
+        host.frame(FrameInput(400, 300, pointerX = 170, pointerY = 20, pointerDown = true), content)
+        host.frame(FrameInput(400, 300, pointerX = 170, pointerY = 20, pointerDown = false), content)
+        assertEquals(1, modalClicks)
+
+        // Escape closes the modal first, leaving the floating window open.
+        host.frame(FrameInput(400, 300, keyEvents = listOf(KeyEvent(Key.Escape, KeyEventType.Down))), content)
+        assertFalse(modalOpen)
+        assertTrue(floatingOpen)
+
+        val afterModal = host.frame(FrameInput(400, 300), content)
+        assertFalse(afterModal.ownership.isModalOpen)
+    }
+
+    @Test
+    fun modalWithDismissOnOutsideClickClosesOnBackdropPressWithScrim() {
+        val stack = OverlayWindowStack()
+        val host = ComposeHost()
+        var modalOpen = true
+
+        val content: context(Composer)
+        () -> Unit = {
+            OverlayWindowHost(
+                stack = stack,
+                modalScrim = { Spacer(Modifier.size(400.dp, 300.dp)) },
+            ) {
+                window(
+                    id = "dialog",
+                    visible = modalOpen,
+                    modifier = Modifier.offset(100.dp, 100.dp),
+                    modal = true,
+                    dismissOnOutsideClick = true,
+                    onClose = { modalOpen = false },
+                ) {
+                    Spacer(Modifier.size(80.dp))
+                }
+            }
+        }
+
+        host.frame(FrameInput(400, 300), content)
+        assertTrue(modalOpen)
+
+        // Click outside the dialog bounds on the scrim dismisses the modal.
+        host.frame(FrameInput(400, 300, pointerX = 10, pointerY = 10, pointerDown = true), content)
+        host.frame(FrameInput(400, 300, pointerX = 10, pointerY = 10, pointerDown = false), content)
+        assertFalse(modalOpen)
     }
 }

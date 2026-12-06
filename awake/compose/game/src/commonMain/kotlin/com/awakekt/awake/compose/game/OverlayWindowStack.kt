@@ -109,6 +109,9 @@ class OverlayWindowStack {
         return true
     }
 
+    internal fun isCloseFrontCandidate(id: String): Boolean =
+        docks.activeHostOf(id, openIds) == null && closeHandlers[id] != null
+
     internal fun syncDeclarativeWindow(id: String, visible: Boolean, onClose: (() -> Unit)?) {
         setCloseHandler(id, onClose)
         if (visible) {

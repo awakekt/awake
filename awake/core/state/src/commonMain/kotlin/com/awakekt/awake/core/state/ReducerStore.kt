@@ -56,6 +56,14 @@ interface EffectSource<out E> {
     }
 
     /**
+     * Whether at least one effect is currently queued and awaiting [drainEffects].
+     *
+     * Allows skip-unchanged UI hosts (such as Compose `DrainEffects`) to wake on effect-only
+     * dispatches without polling or consuming queued effects destructively.
+     */
+    val hasPendingEffects: Boolean get() = false
+
+    /**
      * Observable stream of one-shot effects for asynchronous or UI collectors.
      *
      * Shares the same single-consumption queue as [drainEffects]; choose either synchronous
@@ -119,6 +127,11 @@ open class MutableEffectStore<S, E>(
     EffectSource<E> {
 
     private val effectChannel = Channel<E>(Channel.UNLIMITED)
+    private val effectLock = PlatformLock()
+    private var pendingEffectCount = 0
+
+    override val hasPendingEffects: Boolean
+        get() = effectLock.withLock { pendingEffectCount > 0 }
 
     /** Observable stream of one-shot effects for asynchronous or UI collectors. */
     override val effects: Flow<E> = effectChannel.receiveAsFlow()
@@ -139,7 +152,9 @@ open class MutableEffectStore<S, E>(
      * @param effect The one-shot side effect to emit.
      */
     protected fun emitEffect(effect: E) {
-        effectChannel.trySend(effect)
+        if (effectChannel.trySend(effect).isSuccess) {
+            effectLock.withLock { pendingEffectCount++ }
+        }
     }
 
     /**
@@ -155,18 +170,28 @@ open class MutableEffectStore<S, E>(
             val next = effectChannel.tryReceive().getOrNull() ?: break
             drained.add(next)
         }
+        effectLock.withLock { pendingEffectCount = (pendingEffectCount - drained.size).coerceAtLeast(0) }
         return drained
     }
 
     override fun drainEffects(action: (E) -> Unit) {
-        while (true) {
-            val next = effectChannel.tryReceive().getOrNull() ?: break
-            action(next)
+        var count = 0
+        try {
+            while (true) {
+                val next = effectChannel.tryReceive().getOrNull() ?: break
+                count++
+                action(next)
+            }
+        } finally {
+            if (count > 0) {
+                effectLock.withLock { pendingEffectCount = (pendingEffectCount - count).coerceAtLeast(0) }
+            }
         }
     }
 
     override fun close() {
         super<MutableStore>.close()
+        effectLock.withLock { pendingEffectCount = 0 }
         effectChannel.close()
     }
 }
@@ -189,6 +214,12 @@ open class DefaultReducerStore<S, in I, out E>(
     ReducerStore<S, I, E> {
 
     private val effectChannel = Channel<E>(Channel.UNLIMITED)
+    private val effectLock = PlatformLock()
+    private var pendingEffectCount = 0
+
+    override val hasPendingEffects: Boolean
+        get() = effectLock.withLock { pendingEffectCount > 0 }
+
     override val effects: Flow<E> = effectChannel.receiveAsFlow()
 
     override fun dispatch(intent: I) {
@@ -200,7 +231,9 @@ open class DefaultReducerStore<S, in I, out E>(
         }
 
         effectToEmit?.let { eff ->
-            effectChannel.trySend(eff)
+            if (effectChannel.trySend(eff).isSuccess) {
+                effectLock.withLock { pendingEffectCount++ }
+            }
         }
     }
 
@@ -212,18 +245,28 @@ open class DefaultReducerStore<S, in I, out E>(
             val next = effectChannel.tryReceive().getOrNull() ?: break
             drained.add(next)
         }
+        effectLock.withLock { pendingEffectCount = (pendingEffectCount - drained.size).coerceAtLeast(0) }
         return drained
     }
 
     override fun drainEffects(action: (E) -> Unit) {
-        while (true) {
-            val next = effectChannel.tryReceive().getOrNull() ?: break
-            action(next)
+        var count = 0
+        try {
+            while (true) {
+                val next = effectChannel.tryReceive().getOrNull() ?: break
+                count++
+                action(next)
+            }
+        } finally {
+            if (count > 0) {
+                effectLock.withLock { pendingEffectCount = (pendingEffectCount - count).coerceAtLeast(0) }
+            }
         }
     }
 
     override fun close() {
         super<MutableStore>.close()
+        effectLock.withLock { pendingEffectCount = 0 }
         effectChannel.close()
     }
 }

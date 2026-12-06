@@ -1,0 +1,5 @@
+- Added `derivedStateOf` in `:awake:compose:runtime` for lazily cached, read-tracked derived state that skips outer recomposition when derived outputs are unchanged.
+- Added `DrainEffects` in `:awake:compose:state` and `EffectSource.hasPendingEffects` in `:awake:core:state` for synchronous pure-UI effect draining that stays compatible with `skipUnchangedComposition`.
+- Added `ContextualEffectDrainer.collect(scope, flow)` for thread-safe bounded Flow-to-frame-thread delivery and optional `fingerprint` revision gating on `ContextualEffectDrainer.bindProjected`.
+- Added modal dialog layers (`modal`, `dismissOnOutsideClick`, `dismissOnEscape`, `modalScrim`) and automatic `Escape` front-window dismissal (`closeOnEscape`) to `OverlayWindowHost` in `:awake:compose:game`.
+- Fixed `ComposeHost` keeping `InputOwnership.isModalOpen` sticky after a modal closes via keyboard (`Escape`) without subsequent pointer motion.

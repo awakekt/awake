@@ -71,6 +71,10 @@ public final class com/awakekt/awake/compose/runtime/CompositionLocalKt {
 	public static final fun provides (Lcom/awakekt/awake/compose/runtime/CompositionLocal;Ljava/lang/Object;)Lcom/awakekt/awake/compose/runtime/ProvidedValue;
 }
 
+public final class com/awakekt/awake/compose/runtime/DerivedStateKt {
+	public static final fun derivedStateOf (Lkotlin/jvm/functions/Function0;)Lcom/awakekt/awake/compose/runtime/State;
+}
+
 public abstract interface class com/awakekt/awake/compose/runtime/DisposableEffectResult {
 	public abstract fun dispose ()V
 }
