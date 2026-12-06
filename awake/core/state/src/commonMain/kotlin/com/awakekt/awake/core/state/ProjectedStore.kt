@@ -6,8 +6,6 @@
 package com.awakekt.awake.core.state
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 
 /**
  * Immutable state for a UI surface whose display snapshot is projected from external simulation or
@@ -67,14 +65,19 @@ typealias ProjectedStore<S, A> = ReducerStore<ProjectedState<S>, ProjectedIntent
  */
 fun <S, A> projectedStore(
     initialVisible: Boolean = false,
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-): ProjectedStore<S, A> = reducerStore(
-    initialState = ProjectedState(visible = initialVisible),
-    scope = scope,
-) { state, intent ->
-    when (intent) {
-        is ProjectedIntent.Sync -> state.copy(visible = intent.visible, snapshot = intent.snapshot) to null
-        is ProjectedIntent.Action -> state to intent.action
+    scope: CoroutineScope? = null,
+): ProjectedStore<S, A> {
+    val initial = ProjectedState<S>(visible = initialVisible)
+    val reduce: (ProjectedState<S>, ProjectedIntent<S, A>) -> Pair<ProjectedState<S>, A?> = { state, intent ->
+        when (intent) {
+            is ProjectedIntent.Sync -> state.copy(visible = intent.visible, snapshot = intent.snapshot) to null
+            is ProjectedIntent.Action -> state to intent.action
+        }
+    }
+    return if (scope != null) {
+        reducerStore(initialState = initial, scope = scope, reducer = reduce)
+    } else {
+        reducerStore(initialState = initial, reducer = reduce)
     }
 }
 
