@@ -40,8 +40,7 @@ re-argued:
 
 - **No automatic skipping.** No `$changed` masks without a compiler plugin. Manual `memo(inputs){}`
   covers hot spots; whether it is worth a plugin is a Stage 2 measurement.
-- **No `LaunchedEffect`/`SideEffect`.** The engine is frame-driven with no coroutines, and node
-  `onAttach`/`onDetach` covers what `DisposableEffect` exists for.
+- **No `LaunchedEffect`.** The engine is frame-driven with no coroutines inside composition; synchronous `DisposableEffect` (via `RememberObserver`) and `SideEffect` handle enter/exit disposal and host publication without coroutines.
 - **Partial `graphicsLayer` semantics.** Offscreen isolation, alpha and texture transforms are
   implemented; effects still need texture-pipeline support. See
   `10-graphics-layer.md`.

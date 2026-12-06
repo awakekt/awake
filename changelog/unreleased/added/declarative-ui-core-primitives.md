@@ -1,0 +1,6 @@
+- Added declarative UI and reactive scene-state primitives across `:awake:core:state`, `:awake:compose:runtime`, `:awake:compose:di`, `:awake:compose:game`, `:awake:scene:runtime`, and `:awake:scene:authoring`:
+  - `FrameEventQueue`, `FrameEventRouter`, `StateFingerprint`, `RevisionGate`, `ProjectedStore`, and `ContextualEffectDrainer` helpers (`bindWhenChanged`, `bindProjected`, `onRevision`, `drainEvents`).
+  - Synchronous, frame-driven `DisposableEffect` (1–3 fixed keys) and `SideEffect` in `:awake:compose:runtime`.
+  - Auto-closing `ProvideChildContainer`, `rememberContainer`, and `rememberScoped` in `:awake:compose:di`.
+  - Reactive, unstyled `OverlayWindowStack` and `OverlayWindowHost` (Z-order, click-to-front, docking, Escape dismissal) in `:awake:compose:game`.
+  - Scene-scoped `SceneSession.container` (`di { ... }` DSL, automatic `ProvideContainer`, deterministic disposal) and `WorldEventBus` (`world.emitEvent(...)` + `drainWorldEvents`).

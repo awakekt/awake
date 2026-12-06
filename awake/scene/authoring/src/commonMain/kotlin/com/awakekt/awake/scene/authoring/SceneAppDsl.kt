@@ -6,6 +6,8 @@
 package com.awakekt.awake.scene.authoring
 
 import com.awakekt.awake.compose.runtime.Composer
+import com.awakekt.awake.core.di.Module
+import com.awakekt.awake.core.di.ModuleBuilder
 import com.awakekt.awake.ecs.System
 import com.awakekt.awake.engine.bootstrap.dsl.AppSpecDsl
 import com.awakekt.awake.scene.authoring.dsl.AwakeSceneDsl
@@ -35,6 +37,7 @@ import com.awakekt.awake.scene.runtime.defaultInfrastructureSystems
 import com.awakekt.awake.scene.runtime.session.SceneBridge
 import com.awakekt.awake.scene.runtime.session.SceneBridgeHandle
 import com.awakekt.awake.scene.runtime.session.SceneBridgeRegistration
+import com.awakekt.awake.scene.runtime.session.SceneSession
 import kotlin.reflect.KClass
 
 /**
@@ -137,6 +140,8 @@ class SceneAppDsl internal constructor() {
     private val onReadyBlocks = mutableListOf<SceneReadyBlock>()
     private val onDisposeBlocks = mutableListOf<SceneDisposeBlock>()
     private val bridgeRegistrations = mutableListOf<SceneBridgeRegistration>()
+    private val diModules = mutableListOf<Module>()
+    private val diConfigurators = mutableListOf<ModuleBuilder.(SceneSession) -> Unit>()
     private val serviceRegistrations = mutableListOf<SceneServiceRegistration<*>>()
     private var infrastructureSystemsFactory: SceneAppLifecycleRuntime.() -> List<System> =
         SceneAppLifecycleRuntime::defaultInfrastructureSystems
@@ -387,6 +392,22 @@ class SceneAppDsl internal constructor() {
     }
 
     /**
+     * Installs a DI [Module] into this scene's scoped [com.awakekt.awake.core.di.Container],
+     * automatically provided to Compose UI via `LocalContainer` and closed on scene dispose.
+     */
+    fun di(module: Module) {
+        diModules += module
+    }
+
+    /**
+     * Declares scene-scoped DI bindings directly in this scene's [com.awakekt.awake.core.di.Container].
+     * The [SceneSession] receiver parameter lets bindings derive child scopes or reference the world.
+     */
+    fun di(configure: ModuleBuilder.(SceneSession) -> Unit) {
+        diConfigurators += configure
+    }
+
+    /**
      * Registers a callback executed once when the scene and its runtime have been fully initialized.
      *
      * @param block The lifecycle hook executed with the [SceneAppLifecycleRuntime] receiver.
@@ -508,6 +529,8 @@ class SceneAppDsl internal constructor() {
         spec.hostRole = hostRole
         spec.minShadowCasterRatio = shadowCasterRatio
         spec.bridgeRegistrations = bridgeRegistrations.toList()
+        spec.diModules = diModules.toList()
+        spec.diConfigurators = diConfigurators.toList()
         spec.sessionUi = sessionUi
     }
 }

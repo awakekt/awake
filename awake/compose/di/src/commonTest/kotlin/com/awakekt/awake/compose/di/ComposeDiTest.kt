@@ -11,6 +11,7 @@ import com.awakekt.awake.compose.runtime.RememberHolder
 import com.awakekt.awake.compose.runtime.Slot
 import com.awakekt.awake.compose.runtime.reconcile
 import com.awakekt.awake.core.di.container
+import com.awakekt.awake.core.di.get
 import com.awakekt.awake.core.di.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -118,6 +119,109 @@ class ComposeDiTest {
 
         kotlin.test.assertNotSame(firstInstance, secondInstance)
         kotlin.test.assertSame(secondContainer.get(com.awakekt.awake.core.di.Key(GreetingService::class)), secondInstance)
+    }
+
+    @Test
+    fun provideChildContainerInheritsOverridesAndAutoClosesOnKeyChangeOrExit() {
+        var closedCount = 0
+        class ScopedRepo(val tag: String) : AutoCloseable {
+            override fun close() {
+                closedCount++
+            }
+        }
+
+        val parent = container {
+            singleton<GreetingService> { EnglishGreetingService() }
+        }
+        val root = TestNode()
+        var show = true
+        var scopeKey = "scene-a"
+        var seenGreeting = ""
+        var seenTag = ""
+
+        val content: context(Composer)
+        () -> Unit = {
+            ProvideContainer(parent) {
+                if (show) {
+                    com.awakekt.awake.compose.runtime.key("scoped") {
+                        ProvideChildContainer(
+                            key = scopeKey,
+                            configure = { singleton { ScopedRepo(scopeKey) } },
+                        ) {
+                            seenGreeting = resolve<GreetingService>().greet()
+                            seenTag = resolve<ScopedRepo>().tag
+                        }
+                    }
+                }
+            }
+        }
+
+        compose(root, content)
+        compose(root, content)
+        assertEquals("Hello", seenGreeting)
+        assertEquals("scene-a", seenTag)
+        assertEquals(0, closedCount)
+
+        scopeKey = "scene-b"
+        compose(root, content)
+        assertEquals("scene-b", seenTag)
+        assertEquals(1, closedCount)
+
+        show = false
+        compose(root, content)
+        assertEquals(2, closedCount)
+    }
+
+    @Test
+    fun rememberScopedCreatesFromAmbientContainerAndClosesOnForget() {
+        var closed = 0
+        class ScopedController(val greeting: String) : AutoCloseable {
+            override fun close() {
+                closed++
+            }
+        }
+
+        val testContainer = container {
+            singleton<GreetingService> { EnglishGreetingService() }
+        }
+        val root = TestNode()
+        var show = true
+        var first: ScopedController? = null
+        var second: ScopedController? = null
+
+        compose(root) {
+            ProvideContainer(testContainer) {
+                if (show) {
+                    com.awakekt.awake.compose.runtime.key("ctrl") {
+                        first = rememberScoped { ScopedController(get<GreetingService>().greet()) }
+                    }
+                }
+            }
+        }
+        compose(root) {
+            ProvideContainer(testContainer) {
+                if (show) {
+                    com.awakekt.awake.compose.runtime.key("ctrl") {
+                        second = rememberScoped { ScopedController(get<GreetingService>().greet()) }
+                    }
+                }
+            }
+        }
+        kotlin.test.assertSame(first, second)
+        assertEquals("Hello", first?.greeting)
+        assertEquals(0, closed)
+
+        show = false
+        compose(root) {
+            ProvideContainer(testContainer) {
+                if (show) {
+                    com.awakekt.awake.compose.runtime.key("ctrl") {
+                        rememberScoped { ScopedController(get<GreetingService>().greet()) }
+                    }
+                }
+            }
+        }
+        assertEquals(1, closed)
     }
 
     @Test

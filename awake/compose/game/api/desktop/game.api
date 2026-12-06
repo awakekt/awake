@@ -20,6 +20,38 @@ public abstract interface class com/awakekt/awake/compose/game/AnchorProvider {
 	public abstract fun anchor (Lcom/awakekt/awake/compose/game/AnchorPoint;)V
 }
 
+public final class com/awakekt/awake/compose/game/OverlayWindowHostKt {
+	public static final fun OverlayWindowHost (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun OverlayWindowHost$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static final fun bringToFrontOnPress (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Ljava/lang/String;)Lcom/awakekt/awake/compose/ui/Modifier;
+}
+
+public final class com/awakekt/awake/compose/game/OverlayWindowScope {
+	public final fun window (Ljava/lang/String;ZLcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun window$default (Lcom/awakekt/awake/compose/game/OverlayWindowScope;Ljava/lang/String;ZLcom/awakekt/awake/compose/ui/Modifier;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/compose/game/OverlayWindowStack {
+	public fun <init> ()V
+	public final fun bringToFront (Ljava/lang/String;)Z
+	public final fun close (Ljava/lang/String;)V
+	public final fun closeFront ()Z
+	public final fun dock (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public static synthetic fun dock$default (Lcom/awakekt/awake/compose/game/OverlayWindowStack;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
+	public final fun getFrontWindowId ()Ljava/lang/String;
+	public final fun getVisibleOrder ()Ljava/util/List;
+	public final fun isOpen (Ljava/lang/String;)Z
+	public final fun open (Ljava/lang/String;)V
+	public final fun setCloseHandler (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public final fun undock (Ljava/lang/String;Ljava/lang/String;)V
+}
+
+public final class com/awakekt/awake/compose/game/OverlayWindowStackKt {
+	public static final fun rememberOverlayWindowStack (Lcom/awakekt/awake/compose/runtime/Composer;)Lcom/awakekt/awake/compose/game/OverlayWindowStack;
+	public static final fun setOpen (Lcom/awakekt/awake/compose/game/OverlayWindowStack;Ljava/lang/String;Z)V
+	public static final fun toggle (Lcom/awakekt/awake/compose/game/OverlayWindowStack;Ljava/lang/String;)V
+}
+
 public final class com/awakekt/awake/compose/game/TouchAimKt {
 	public static final field DEFAULT_AIM_DEAD_ZONE F
 	public static final field DEFAULT_AIM_RADIUS F

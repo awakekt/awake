@@ -8,10 +8,17 @@ public final class com/awakekt/awake/core/state/ContextualEffectDrainer : java/l
 	public final fun bind (Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
 	public static synthetic fun bind$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/EffectSource;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
 	public static synthetic fun bind$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
+	public final fun bindProjected (Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
+	public static synthetic fun bindProjected$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/ReducerStore;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
+	public final fun bindWhenChanged (Lcom/awakekt/awake/core/state/ReducerStore;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
+	public static synthetic fun bindWhenChanged$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lcom/awakekt/awake/core/state/ReducerStore;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
 	public fun close ()V
 	public final fun drain (Ljava/lang/Object;)V
 	public final fun drainEffects (Ljava/lang/Object;)V
+	public final fun drainEvents (Lkotlin/jvm/functions/Function1;Lcom/awakekt/awake/core/state/FrameEventRouter;)Ljava/lang/AutoCloseable;
 	public final fun getSize ()I
+	public final fun onRevision (Lkotlin/jvm/functions/Function1;Ljava/lang/AutoCloseable;Lkotlin/jvm/functions/Function1;)Ljava/lang/AutoCloseable;
+	public static synthetic fun onRevision$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Lkotlin/jvm/functions/Function1;Ljava/lang/AutoCloseable;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
 	public final fun onSync (Ljava/lang/AutoCloseable;Lkotlin/jvm/functions/Function1;)Ljava/lang/AutoCloseable;
 	public static synthetic fun onSync$default (Lcom/awakekt/awake/core/state/ContextualEffectDrainer;Ljava/lang/AutoCloseable;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/AutoCloseable;
 	public final fun sync (Ljava/lang/Object;)V
@@ -62,6 +69,61 @@ public final class com/awakekt/awake/core/state/EffectSource$DefaultImpls {
 	public static fun drainEffects (Lcom/awakekt/awake/core/state/EffectSource;Lkotlin/jvm/functions/Function1;)V
 }
 
+public final class com/awakekt/awake/core/state/EventOverflowPolicy : java/lang/Enum {
+	public static final field DropNewest Lcom/awakekt/awake/core/state/EventOverflowPolicy;
+	public static final field DropOldest Lcom/awakekt/awake/core/state/EventOverflowPolicy;
+	public static final field Reject Lcom/awakekt/awake/core/state/EventOverflowPolicy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/state/EventOverflowPolicy;
+	public static fun values ()[Lcom/awakekt/awake/core/state/EventOverflowPolicy;
+}
+
+public final class com/awakekt/awake/core/state/EventQueueConfig {
+	public static final field Companion Lcom/awakekt/awake/core/state/EventQueueConfig$Companion;
+	public static final field DEFAULT_MAX_PENDING I
+	public fun <init> ()V
+	public fun <init> (ILcom/awakekt/awake/core/state/EventOverflowPolicy;)V
+	public synthetic fun <init> (ILcom/awakekt/awake/core/state/EventOverflowPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Lcom/awakekt/awake/core/state/EventOverflowPolicy;
+	public final fun copy (ILcom/awakekt/awake/core/state/EventOverflowPolicy;)Lcom/awakekt/awake/core/state/EventQueueConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/state/EventQueueConfig;ILcom/awakekt/awake/core/state/EventOverflowPolicy;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/EventQueueConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxPending ()I
+	public final fun getOverflow ()Lcom/awakekt/awake/core/state/EventOverflowPolicy;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/state/EventQueueConfig$Companion {
+}
+
+public final class com/awakekt/awake/core/state/FrameEventQueue {
+	public fun <init> ()V
+	public fun <init> (Lcom/awakekt/awake/core/state/EventQueueConfig;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/state/EventQueueConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun clear ()V
+	public final fun drain (Lkotlin/jvm/functions/Function1;)I
+	public final fun emit (Ljava/lang/Object;)Z
+	public final fun getConfig ()Lcom/awakekt/awake/core/state/EventQueueConfig;
+	public final fun getDroppedCount ()J
+	public final fun getPendingCount ()I
+	public final fun getTotalDrained ()J
+	public final fun getTotalEmitted ()J
+	public final fun isEmpty ()Z
+	public final fun recordDrained (I)V
+	public final fun resetStats ()V
+	public final fun swapForDrain ()Ljava/util/ArrayList;
+}
+
+public final class com/awakekt/awake/core/state/FrameEventRouter {
+	public fun <init> ()V
+	public final fun clear ()V
+	public final fun drain (Ljava/lang/Object;Lcom/awakekt/awake/core/state/FrameEventQueue;)I
+	public final fun getSubscriberCount ()I
+	public final fun onAny (Lkotlin/jvm/functions/Function2;)Ljava/lang/AutoCloseable;
+}
+
 public class com/awakekt/awake/core/state/MutableEffectStore : com/awakekt/awake/core/state/MutableStore, com/awakekt/awake/core/state/EffectSource {
 	public fun <init> (Ljava/lang/Object;Lkotlinx/coroutines/CoroutineScope;)V
 	public synthetic fun <init> (Ljava/lang/Object;Lkotlinx/coroutines/CoroutineScope;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -82,6 +144,56 @@ public class com/awakekt/awake/core/state/MutableStore : com/awakekt/awake/core/
 	public fun getValue ()Ljava/lang/Object;
 	public fun select (Lkotlinx/coroutines/CoroutineScope;Lkotlin/jvm/functions/Function1;)Lkotlinx/coroutines/flow/StateFlow;
 	public fun update (Lkotlin/jvm/functions/Function1;)V
+}
+
+public abstract interface class com/awakekt/awake/core/state/ProjectedIntent {
+}
+
+public final class com/awakekt/awake/core/state/ProjectedIntent$Action : com/awakekt/awake/core/state/ProjectedIntent {
+	public fun <init> (Ljava/lang/Object;)V
+	public final fun component1 ()Ljava/lang/Object;
+	public final fun copy (Ljava/lang/Object;)Lcom/awakekt/awake/core/state/ProjectedIntent$Action;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/state/ProjectedIntent$Action;Ljava/lang/Object;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/ProjectedIntent$Action;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Ljava/lang/Object;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/state/ProjectedIntent$Sync : com/awakekt/awake/core/state/ProjectedIntent {
+	public fun <init> (ZLjava/lang/Object;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/lang/Object;
+	public final fun copy (ZLjava/lang/Object;)Lcom/awakekt/awake/core/state/ProjectedIntent$Sync;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/state/ProjectedIntent$Sync;ZLjava/lang/Object;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/ProjectedIntent$Sync;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSnapshot ()Ljava/lang/Object;
+	public final fun getVisible ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/state/ProjectedState {
+	public fun <init> ()V
+	public fun <init> (ZLjava/lang/Object;)V
+	public synthetic fun <init> (ZLjava/lang/Object;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/lang/Object;
+	public final fun copy (ZLjava/lang/Object;)Lcom/awakekt/awake/core/state/ProjectedState;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/state/ProjectedState;ZLjava/lang/Object;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/ProjectedState;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSnapshot ()Ljava/lang/Object;
+	public final fun getVisible ()Z
+	public fun hashCode ()I
+	public final fun isShown ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/state/ProjectedStoreKt {
+	public static final fun dispatchAction (Lcom/awakekt/awake/core/state/ReducerStore;Ljava/lang/Object;)V
+	public static final fun projectedStore (ZLkotlinx/coroutines/CoroutineScope;)Lcom/awakekt/awake/core/state/ReducerStore;
+	public static synthetic fun projectedStore$default (ZLkotlinx/coroutines/CoroutineScope;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/ReducerStore;
+	public static final fun syncIfChanged (Lcom/awakekt/awake/core/state/ReducerStore;ZLjava/lang/Object;)Z
 }
 
 public abstract interface class com/awakekt/awake/core/state/Reducer {
@@ -105,6 +217,27 @@ public final class com/awakekt/awake/core/state/ReducerStoreKt {
 	public static final fun reducerStore (Ljava/lang/Object;Lkotlinx/coroutines/CoroutineScope;Lkotlin/jvm/functions/Function2;)Lcom/awakekt/awake/core/state/ReducerStore;
 	public static synthetic fun reducerStore$default (Ljava/lang/Object;Lkotlinx/coroutines/CoroutineScope;Lcom/awakekt/awake/core/state/Reducer;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/ReducerStore;
 	public static synthetic fun reducerStore$default (Ljava/lang/Object;Lkotlinx/coroutines/CoroutineScope;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/awakekt/awake/core/state/ReducerStore;
+}
+
+public final class com/awakekt/awake/core/state/RevisionGate {
+	public fun <init> ()V
+	public final fun changed (I)Z
+	public final fun changed (J)Z
+	public final fun getHasObserved ()Z
+	public final fun reset ()V
+}
+
+public final class com/awakekt/awake/core/state/StateFingerprint {
+	public static final field FNV_PRIME J
+	public static final field OFFSET_BASIS J
+	public fun <init> ()V
+	public final fun add (F)Lcom/awakekt/awake/core/state/StateFingerprint;
+	public final fun add (I)Lcom/awakekt/awake/core/state/StateFingerprint;
+	public final fun add (J)Lcom/awakekt/awake/core/state/StateFingerprint;
+	public final fun add (Z)Lcom/awakekt/awake/core/state/StateFingerprint;
+	public final fun addNullable (Ljava/lang/Object;)Lcom/awakekt/awake/core/state/StateFingerprint;
+	public final fun begin ()Lcom/awakekt/awake/core/state/StateFingerprint;
+	public final fun finish ()J
 }
 
 public abstract interface class com/awakekt/awake/core/state/Store : com/awakekt/awake/core/state/StoreScope {

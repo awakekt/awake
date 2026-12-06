@@ -5,7 +5,10 @@
  */
 package com.awakekt.awake.scene.runtime
 
+import com.awakekt.awake.compose.di.ProvideContainer
 import com.awakekt.awake.compose.runtime.Composer
+import com.awakekt.awake.core.di.Module
+import com.awakekt.awake.core.di.ModuleBuilder
 import com.awakekt.awake.core.host.FixedTimestepLoop
 import com.awakekt.awake.ecs.System
 import com.awakekt.awake.engine.compose.ComposeAppRuntime
@@ -105,6 +108,12 @@ class SceneAppSpec(
      */
     var bridgeRegistrations: List<SceneBridgeRegistration> = emptyList()
 
+    /** DI [Module]s installed into this scene's scoped [com.awakekt.awake.core.di.Container]. */
+    var diModules: List<Module> = emptyList()
+
+    /** Inline DI configurators applied when this scene's scoped container is initialized. */
+    var diConfigurators: List<ModuleBuilder.(SceneSession) -> Unit> = emptyList()
+
     /**
      * Scene-level Compose UI content that resolves scene-scoped bridges via the active
      * [SceneAppLifecycleRuntime] (used by `ui(bridgeHandle) { ... }` and
@@ -120,8 +129,10 @@ class SceneAppSpec(
 
     context(_: Composer)
     internal fun composeUi(runtime: SceneAppLifecycleRuntime) {
-        val plain = ui
-        if (plain != null) plain() else sessionUi?.let { it(runtime) }
+        ProvideContainer(runtime.session.container) {
+            val plain = ui
+            if (plain != null) plain() else sessionUi?.let { it(runtime) }
+        }
     }
 
     /**

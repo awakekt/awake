@@ -2,6 +2,8 @@ public final class com/awakekt/awake/scene/authoring/SceneAppDsl {
 	public final fun assets (Lkotlin/jvm/functions/Function1;)V
 	public final fun bridge (Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/scene/runtime/session/SceneBridgeHandle;
 	public final fun content (Lkotlin/jvm/functions/Function1;)V
+	public final fun di (Lcom/awakekt/awake/core/di/Module;)V
+	public final fun di (Lkotlin/jvm/functions/Function2;)V
 	public final fun disableSystems ([Ljava/lang/String;)V
 	public final fun entity (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun entity$default (Lcom/awakekt/awake/scene/authoring/SceneAppDsl;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
