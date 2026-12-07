@@ -5,67 +5,105 @@
  */
 package com.awakekt.awake.core.audio
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
 import android.os.SystemClock
 import android.util.Log
+import java.io.File
+import java.util.IdentityHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
+
+/** Internal seam bundle for deterministic JVM host testing of [AndroidAudioPlayer]. */
+internal data class AndroidAudioHooks(
+    val nowMs: () -> Long = SystemClock::elapsedRealtime,
+    val staticSfxOpener: (AudioClip, Int, SfxTrackRequest) -> VolumeAwareSoundHandle? = ::openAndroidStaticSfxHandle,
+    val streamingSfxOpener: (AudioClip, Int, SfxTrackRequest) -> VolumeAwareSoundHandle? = ::openAndroidStreamingSfxHandle,
+    val pcmMusicOpener: (AudioClip, Float, Boolean) -> AndroidMusicStreamHandle? = ::openAndroidPcmMusic,
+    val streamOpener: (MusicStreamSource, Float, Boolean) -> AndroidMusicStreamHandle? = ::openAndroidMediaPlayerStream,
+    val prepareMusicSource: (MusicStreamSource) -> MusicStreamSource = { it },
+    val runMusicTask: (() -> Unit) -> Unit = { task -> task() },
+    val shutdownMusicExecutor: () -> Unit = {},
+    val synchronousMusic: Boolean = true,
+)
 
 /**
- * Android low-latency audio player built on [AudioTrack] for sound effects and streaming
- * [android.media.MediaPlayer] / `AudioTrack.MODE_STREAM` for background music.
- * Supports stereo and mono PCM clips, compressed music streaming, volume controls, dynamic stereo
- * panning, and loop modes.
+ * Android low-latency audio player built on `AudioTrack` (`MODE_STATIC` with aggregate byte budget
+ * and automatic `MODE_STREAM` fallback) for sound effects and `MediaPlayer` / `AudioTrack` for
+ * background music.
  *
- * Music stream open and teardown run off the caller thread on a dedicated single-thread executor
- * so `MediaPlayer.prepare()` / `release()` Binder IPC never stalls frame rendering.
+ * Music open, disk cache materialization, replacement, stop, and disposal all serialize through a
+ * single dedicated music executor and generation counter so Binder IPC never stalls frame
+ * rendering and rapid track transitions never overlap or leak handles.
  *
  * @param maxConcurrentOneShots Maximum number of concurrent non-looping sound effects before the
  *   oldest active one-shot track is evicted and released.
- * @param streamOpener Internal factory seam for opening streaming music handles in host tests.
- * @param runMusicTask Internal scheduling seam for music stream open/stop tasks.
- * @param shutdownMusicExecutor Internal cleanup hook invoked when this player is disposed.
- * @param synchronousMusic Whether [runMusicTask] executes synchronously on the calling thread.
+ * @param maxStaticSfxBytes Maximum aggregate live `MODE_STATIC` PCM bytes before oldest static
+ *   one-shot tracks are evicted.
+ * @param staticSfxThresholdBytes Maximum single-clip PCM byte length eligible for `MODE_STATIC`
+ *   before routing directly to `MODE_STREAM`.
+ * @param hooks Internal factory and scheduling seams for host unit tests.
  */
 class AndroidAudioPlayer internal constructor(
     maxConcurrentOneShots: Int,
-    private val streamOpener: (MusicStreamSource, Float, Boolean) -> AndroidMusicStreamHandle?,
-    private val runMusicTask: (() -> Unit) -> Unit,
-    private val shutdownMusicExecutor: () -> Unit,
-    private val synchronousMusic: Boolean,
+    maxStaticSfxBytes: Int,
+    staticSfxThresholdBytes: Int,
+    hooks: AndroidAudioHooks,
 ) : AudioPlayer {
-    private constructor(
-        maxConcurrentOneShots: Int,
-        streamOpener: (MusicStreamSource, Float, Boolean) -> AndroidMusicStreamHandle?,
-        musicExecutor: ExecutorService,
-    ) : this(
-        maxConcurrentOneShots = maxConcurrentOneShots,
-        streamOpener = streamOpener,
-        runMusicTask = { task ->
-            runCatching { musicExecutor.execute(task) }
-        },
-        shutdownMusicExecutor = { musicExecutor.shutdown() },
-        synchronousMusic = false,
-    )
-
+    /**
+     * Creates an [AndroidAudioPlayer] backed by Android `AudioTrack` and `MediaPlayer`.
+     *
+     * @param maxConcurrentOneShots Maximum simultaneous non-looping sound effects.
+     * @param maxStaticSfxBytes Maximum aggregate live `MODE_STATIC` AudioFlinger PCM bytes.
+     * @param staticSfxThresholdBytes Per-clip PCM threshold above which SFX route to `MODE_STREAM`.
+     * @param musicCacheDir Optional writable cache directory used to materialize
+     *   [MusicStreamSource.EncodedBytes] into content-addressed files under
+     *   `<musicCacheDir>/audio-streams/` on the music executor so `MediaPlayer` avoids OEM
+     *   `MediaDataSource` Binder bugs.
+     */
     @JvmOverloads
     constructor(
         maxConcurrentOneShots: Int = OneShotTrackReaper.DEFAULT_MAX_CONCURRENT_ONE_SHOTS,
-    ) : this(maxConcurrentOneShots, ::openAndroidMediaPlayerStream, createMusicExecutor())
+        maxStaticSfxBytes: Int = DEFAULT_MAX_STATIC_SFX_BYTES,
+        staticSfxThresholdBytes: Int = DEFAULT_STATIC_SFX_THRESHOLD_BYTES,
+        musicCacheDir: File? = null,
+    ) : this(
+        maxConcurrentOneShots = maxConcurrentOneShots,
+        maxStaticSfxBytes = maxStaticSfxBytes,
+        staticSfxThresholdBytes = staticSfxThresholdBytes,
+        musicExecutor = createMusicExecutor(),
+        musicCacheDir = musicCacheDir,
+    )
+
+    private constructor(
+        maxConcurrentOneShots: Int,
+        maxStaticSfxBytes: Int,
+        staticSfxThresholdBytes: Int,
+        musicExecutor: ExecutorService,
+        musicCacheDir: File?,
+    ) : this(
+        maxConcurrentOneShots = maxConcurrentOneShots,
+        maxStaticSfxBytes = maxStaticSfxBytes,
+        staticSfxThresholdBytes = staticSfxThresholdBytes,
+        hooks = AndroidAudioHooks(
+            prepareMusicSource = musicCacheDir?.let { dir -> AndroidMusicDiskCache(dir)::materialize } ?: { it },
+            runMusicTask = { task -> musicExecutor.execute(task) },
+            shutdownMusicExecutor = musicExecutor::shutdown,
+            synchronousMusic = false,
+        ),
+    )
 
     internal constructor(
         maxConcurrentOneShots: Int,
         streamOpener: (MusicStreamSource, Float, Boolean) -> AndroidMusicStreamHandle?,
     ) : this(
         maxConcurrentOneShots = maxConcurrentOneShots,
-        streamOpener = streamOpener,
-        runMusicTask = { task -> task() },
-        shutdownMusicExecutor = {},
-        synchronousMusic = true,
+        maxStaticSfxBytes = DEFAULT_MAX_STATIC_SFX_BYTES,
+        staticSfxThresholdBytes = DEFAULT_STATIC_SFX_THRESHOLD_BYTES,
+        hooks = AndroidAudioHooks(
+            streamOpener = streamOpener,
+            runMusicTask = { task -> task() },
+            synchronousMusic = true,
+        ),
     )
 
     internal constructor(
@@ -74,17 +112,29 @@ class AndroidAudioPlayer internal constructor(
         runMusicTask: (() -> Unit) -> Unit,
     ) : this(
         maxConcurrentOneShots = maxConcurrentOneShots,
-        streamOpener = streamOpener,
-        runMusicTask = runMusicTask,
-        shutdownMusicExecutor = {},
-        synchronousMusic = false,
+        maxStaticSfxBytes = DEFAULT_MAX_STATIC_SFX_BYTES,
+        staticSfxThresholdBytes = DEFAULT_STATIC_SFX_THRESHOLD_BYTES,
+        hooks = AndroidAudioHooks(
+            streamOpener = streamOpener,
+            runMusicTask = runMusicTask,
+            synchronousMusic = false,
+        ),
     )
+
+    init {
+        require(maxStaticSfxBytes > 0) { "maxStaticSfxBytes must be positive, got $maxStaticSfxBytes." }
+        require(staticSfxThresholdBytes > 0) {
+            "staticSfxThresholdBytes must be positive, got $staticSfxThresholdBytes."
+        }
+    }
+
+    private val hooks: AndroidAudioHooks = hooks
 
     override var masterVolume: Float = 1.0f
         set(value) {
             field = value.coerceIn(0f, 1f)
             updateActiveHandles()
-            updateMusicVolume()
+            musicCoordinator.updateVolume()
         }
 
     override var sfxVolume: Float = 1.0f
@@ -96,23 +146,32 @@ class AndroidAudioPlayer internal constructor(
     override var musicVolume: Float = 0.6f
         set(value) {
             field = value.coerceIn(0f, 1f)
-            updateMusicVolume()
+            musicCoordinator.updateVolume()
         }
 
-    private val activeHandles = CopyOnWriteArrayList<AndroidSoundHandle>()
+    private val effectiveStaticSfxThresholdBytes: Int = minOf(staticSfxThresholdBytes, maxStaticSfxBytes)
+    private val activeHandles = CopyOnWriteArrayList<VolumeAwareSoundHandle>()
     private val reaperLock = Any()
-    private val musicLock = Any()
     private val oneShotReaper = OneShotTrackReaper(
-        nowMs = SystemClock::elapsedRealtime,
+        nowMs = hooks.nowMs,
         maxConcurrent = maxConcurrentOneShots,
+        maxStaticBytes = maxStaticSfxBytes,
     )
-    private var activeMusicHandle: AndroidSoundHandle? = null
-    private var activeMusicStream: AndroidMusicStreamHandle? = null
-    private var activeMusicVolume: Float = 1f
-    private var musicGeneration: Long = 0L
+    private val loopingStaticBytesByHandle = IdentityHashMap<VolumeAwareSoundHandle, Int>()
+    private var activeLoopingStaticBytes: Int = 0
+    private val musicCoordinator = AndroidMusicCoordinator(
+        hooks = hooks,
+        effectiveBusVolume = { (masterVolume * musicVolume).coerceIn(0f, 1f) },
+    )
 
     @Volatile
     private var isDisposed = false
+
+    internal val liveStaticSfxBytes: Int
+        get() = synchronized(reaperLock) {
+            oneShotReaper.reap()
+            oneShotReaper.activeStaticBytes + activeLoopingStaticBytes
+        }
 
     override fun playSound(
         clip: AudioClip,
@@ -120,225 +179,138 @@ class AndroidAudioPlayer internal constructor(
         pan: Float,
         loop: Boolean,
     ): SoundHandle? {
-        if (isDisposed || !clip.isValidForPlayback()) return null
+        val alignedSize = if (!isDisposed && clip.isValidForPlayback()) clip.alignedPcmSize() else 0
+        if (alignedSize <= 0) return null
 
-        synchronized(reaperLock) {
-            if (loop) {
-                oneShotReaper.reap()
-            } else {
-                oneShotReaper.reserveSlot()
-            }
-        }
-
-        val handle = createTrackHandle(
-            clip = clip,
-            volume = volume,
-            pan = pan,
-            loop = loop,
-            isMusic = false,
-        )
-        return handle?.let { created ->
-            activeHandles.add(created)
-            created.play()
-            val disposedDuringStart = synchronized(reaperLock) {
-                if (!isDisposed && !loop) {
-                    oneShotReaper.track(created, clip.durationMillis())
-                }
-                isDisposed
-            }
-            if (disposedDuringStart) {
-                created.stop()
-                null
-            } else {
-                created
-            }
+        val (created, usedStaticBytes) = createSfxHandle(clip, alignedSize, volume, pan, loop)
+        return created?.let { handle ->
+            attachSfxHandle(handle, clip, loop, usedStaticBytes)
         }
     }
 
     override fun playMusic(clip: AudioClip, volume: Float, loop: Boolean) {
-        stopMusic()
-        if (isDisposed || !clip.isValidForPlayback()) return
-
-        val clampedVolume = volume.coerceIn(0f, 1f)
-        val generation: Long
-        val initialEffectiveVolume: Float
-        synchronized(musicLock) {
-            if (isDisposed) return
-            generation = ++musicGeneration
-            activeMusicVolume = clampedVolume
-            initialEffectiveVolume = effectiveMusicVolume()
-        }
-        if (clip.pcmBytes.size > MAX_STATIC_MUSIC_BYTES) {
-            runMusicTask {
-                val stillCurrent = synchronized(musicLock) { !isDisposed && musicGeneration == generation }
-                if (!stillCurrent) return@runMusicTask
-                val stream = openAndroidPcmMusicStream(clip, initialEffectiveVolume, loop) ?: return@runMusicTask
-                attachOpenedMusicStream(stream, generation, initialEffectiveVolume)
-            }
+        if (isDisposed) return
+        if (!clip.isValidForPlayback()) {
+            stopMusic()
         } else {
-            createTrackHandle(clip = clip, volume = clampedVolume, pan = 0f, loop = loop, isMusic = true)?.let { handle ->
-                val keep = synchronized(musicLock) {
-                    if (!isDisposed && musicGeneration == generation) {
-                        activeMusicHandle = handle
-                        true
-                    } else {
-                        false
-                    }
-                }
-                if (keep) {
-                    handle.play()
-                } else {
-                    handle.stop()
-                }
-            }
+            reapOneShots()
+            musicCoordinator.playClip(clip, volume, loop)
         }
     }
 
     override fun playMusicStream(source: MusicStreamSource, volume: Float, loop: Boolean): Boolean {
-        var previousHandle: AndroidSoundHandle? = null
-        var previousStream: AndroidMusicStreamHandle? = null
-        var generation = 0L
-        var initialVolume = 0f
-        val accepted = !isDisposed && source.isValidSource() && synchronized(musicLock) {
-            if (isDisposed) {
-                false
-            } else {
-                generation = ++musicGeneration
-                previousHandle = activeMusicHandle
-                activeMusicHandle = null
-                previousStream = activeMusicStream
-                activeMusicStream = null
-                activeMusicVolume = volume.coerceIn(0f, 1f)
-                initialVolume = effectiveMusicVolume()
-                true
-            }
+        val accepted = !isDisposed && musicCoordinator.playStream(source, volume, loop)
+        if (accepted) {
+            reapOneShots()
         }
-        if (!accepted) return false
-        previousHandle?.stop()
-        synchronized(reaperLock) {
-            oneShotReaper.reap()
-        }
-        var syncStarted = true
-        runMusicTask {
-            previousStream?.stop()
-            val stillCurrent = synchronized(musicLock) { !isDisposed && musicGeneration == generation }
-            val opened = if (stillCurrent) streamOpener(source, initialVolume, loop) else null
-            val kept = opened != null && attachOpenedMusicStream(opened, generation, initialVolume)
-            if (synchronousMusic) syncStarted = kept
-        }
-        return !synchronousMusic || syncStarted
+        return accepted
     }
 
     override fun stopMusic() {
-        val previousHandle: AndroidSoundHandle?
-        val previousStream: AndroidMusicStreamHandle?
-        synchronized(musicLock) {
-            musicGeneration++
-            previousHandle = activeMusicHandle
-            activeMusicHandle = null
-            previousStream = activeMusicStream
-            activeMusicStream = null
-        }
-        previousHandle?.stop()
-        if (previousStream != null) {
-            runMusicTask { previousStream.stop() }
-        }
-        synchronized(reaperLock) {
-            oneShotReaper.reap()
-        }
+        musicCoordinator.stop()
+        reapOneShots()
     }
 
     override fun dispose() {
         if (isDisposed) return
         isDisposed = true
-
-        stopMusic()
+        musicCoordinator.dispose()
         synchronized(reaperLock) {
             oneShotReaper.stopAll()
+            loopingStaticBytesByHandle.clear()
+            activeLoopingStaticBytes = 0
         }
         for (handle in activeHandles) {
             handle.stop()
         }
         activeHandles.clear()
-        shutdownMusicExecutor()
     }
 
-    private fun attachOpenedMusicStream(
-        stream: AndroidMusicStreamHandle,
-        generation: Long,
-        openedVolume: Float,
-    ): Boolean {
-        var latestVolume = openedVolume
-        val keep = synchronized(musicLock) {
-            if (!isDisposed && musicGeneration == generation) {
-                activeMusicStream = stream
-                latestVolume = effectiveMusicVolume()
-                true
-            } else {
-                false
-            }
-        }
-        if (!keep) {
-            stream.stop()
-            return false
-        }
-        if (latestVolume != openedVolume) {
-            stream.setVolume(latestVolume)
-        }
-        return true
-    }
-
-    private fun createTrackHandle(
+    private fun createSfxHandle(
         clip: AudioClip,
+        alignedSize: Int,
         volume: Float,
         pan: Float,
         loop: Boolean,
-        isMusic: Boolean,
-    ): AndroidSoundHandle? = runCatching {
-        val frameSize = (clip.bitsPerSample / 8) * clip.channels
-        val alignedSize = if (frameSize > 0) (clip.pcmBytes.size / frameSize) * frameSize else 0
-        val track = if (alignedSize > 0) buildStaticTrack(clip, alignedSize, isMusic) else null
-        if (track == null) {
-            null
-        } else {
-            if (loop) {
-                val totalFrames = alignedSize / frameSize
-                if (totalFrames > 0) track.setLoopPoints(0, totalFrames, -1)
+    ): Pair<VolumeAwareSoundHandle?, Int> {
+        val preferStatic = alignedSize <= effectiveStaticSfxThresholdBytes
+        val canUseStatic = synchronized(reaperLock) {
+            when {
+                loop && preferStatic -> {
+                    oneShotReaper.reserveStaticBytes(alignedSize, activeLoopingStaticBytes)
+                    oneShotReaper.canFitStaticBytes(alignedSize, activeLoopingStaticBytes)
+                }
+                loop -> {
+                    oneShotReaper.reap()
+                    false
+                }
+                preferStatic -> {
+                    oneShotReaper.reserveSlot(alignedSize, activeLoopingStaticBytes)
+                    oneShotReaper.canFitStaticBytes(alignedSize, activeLoopingStaticBytes)
+                }
+                else -> {
+                    oneShotReaper.reserveSlot(requestedStaticBytes = 0)
+                    false
+                }
             }
-            AndroidSoundHandle(
-                track = track,
-                isMusic = isMusic,
-                userVolume = volume,
-                userPan = pan,
-            )
         }
-    }.onFailure { error ->
-        logTrackWarning("AudioTrack creation failed for clip '${clip.id}': ${error.message}")
-    }.getOrNull()
-
-    private fun buildStaticTrack(clip: AudioClip, alignedSize: Int, isMusic: Boolean): AudioTrack? {
-        val format = AudioFormat.Builder()
-            .setSampleRate(clip.sampleRate)
-            .setChannelMask(if (clip.channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO)
-            .setEncoding(if (clip.bitsPerSample == 8) AudioFormat.ENCODING_PCM_8BIT else AudioFormat.ENCODING_PCM_16BIT)
-            .build()
-        val attributes = AudioAttributes.Builder()
-            .setUsage(if (isMusic) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_GAME)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(attributes)
-            .setAudioFormat(format)
-            .setBufferSizeInBytes(alignedSize)
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-        val valid = track.state == AudioTrack.STATE_INITIALIZED && track.write(clip.pcmBytes, 0, alignedSize) > 0
-        return if (valid) {
-            track
+        val request = SfxTrackRequest(
+            volume = volume,
+            pan = pan,
+            loop = loop,
+            computeEffectiveVolume = { userVol -> (masterVolume * sfxVolume * userVol).coerceIn(0f, 1f) },
+            onFinished = ::onSfxHandleFinished,
+        )
+        val staticHandle = if (canUseStatic) hooks.staticSfxOpener(clip, alignedSize, request) else null
+        return if (staticHandle != null) {
+            staticHandle to alignedSize
         } else {
-            track.release()
-            logTrackWarning("AudioTrack init/write failed for clip '${clip.id}' (bytes=$alignedSize, rate=${clip.sampleRate}, ch=${clip.channels})")
+            hooks.streamingSfxOpener(clip, alignedSize, request) to 0
+        }
+    }
+
+    private fun attachSfxHandle(
+        handle: VolumeAwareSoundHandle,
+        clip: AudioClip,
+        loop: Boolean,
+        usedStaticBytes: Int,
+    ): SoundHandle? {
+        activeHandles.add(handle)
+        val disposedDuringStart = synchronized(reaperLock) {
+            if (!isDisposed) {
+                if (loop) {
+                    if (usedStaticBytes > 0) {
+                        loopingStaticBytesByHandle[handle] = usedStaticBytes
+                        activeLoopingStaticBytes += usedStaticBytes
+                    }
+                } else {
+                    oneShotReaper.track(handle, clip.durationMillis(), staticBytes = usedStaticBytes)
+                }
+            }
+            isDisposed
+        }
+        return if (disposedDuringStart) {
+            handle.stop()
             null
+        } else {
+            handle.start()
+            handle
+        }
+    }
+
+    private fun onSfxHandleFinished(handle: VolumeAwareSoundHandle) {
+        activeHandles.remove(handle)
+        synchronized(reaperLock) {
+            oneShotReaper.remove(handle)
+            loopingStaticBytesByHandle.remove(handle)?.let { bytes ->
+                activeLoopingStaticBytes = (activeLoopingStaticBytes - bytes).coerceAtLeast(0)
+            }
+        }
+    }
+
+    private fun reapOneShots() {
+        synchronized(reaperLock) {
+            oneShotReaper.reap()
         }
     }
 
@@ -348,99 +320,37 @@ class AndroidAudioPlayer internal constructor(
         }
     }
 
-    private fun effectiveMusicVolume(): Float =
-        (masterVolume * musicVolume * activeMusicVolume).coerceIn(0f, 1f)
+    /** Default AudioFlinger static SFX memory caps for [AndroidAudioPlayer]. */
+    companion object {
+        /** Default aggregate live `MODE_STATIC` PCM byte cap (512 KiB). */
+        const val DEFAULT_MAX_STATIC_SFX_BYTES: Int = 512 * 1024
 
-    private fun updateMusicVolume() {
-        val handle: AndroidSoundHandle?
-        val stream: AndroidMusicStreamHandle?
-        val volume: Float
-        synchronized(musicLock) {
-            handle = activeMusicHandle
-            stream = activeMusicStream
-            volume = effectiveMusicVolume()
-        }
-        handle?.applyCurrentVolumes()
-        stream?.setVolume(volume)
-    }
-
-    private inner class AndroidSoundHandle(
-        private val track: AudioTrack,
-        private val isMusic: Boolean,
-        private var userVolume: Float,
-        private var userPan: Float,
-    ) : SoundHandle {
-        private val stopped = AtomicBoolean(false)
-
-        init {
-            applyCurrentVolumes()
-        }
-
-        fun play() {
-            runCatching {
-                if (!stopped.get() && track.state == AudioTrack.STATE_INITIALIZED) {
-                    track.play()
-                }
-            }
-        }
-
-        override val isPlaying: Boolean
-            get() = runCatching {
-                !stopped.get() &&
-                    track.state == AudioTrack.STATE_INITIALIZED &&
-                    track.playState == AudioTrack.PLAYSTATE_PLAYING
-            }.getOrDefault(false)
-
-        override fun stop() {
-            if (!stopped.compareAndSet(false, true)) return
-            runCatching {
-                if (track.state == AudioTrack.STATE_INITIALIZED) {
-                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                        track.stop()
-                    }
-                    track.release()
-                }
-            }
-            if (!isMusic) {
-                activeHandles.remove(this)
-            }
-        }
-
-        override fun update(volume: Float, pan: Float) {
-            userVolume = volume
-            userPan = pan
-            applyCurrentVolumes()
-        }
-
-        @Suppress("DEPRECATION")
-        fun applyCurrentVolumes() {
-            if (stopped.get() || track.state != AudioTrack.STATE_INITIALIZED) return
-            val busVolume = if (isMusic) musicVolume else sfxVolume
-            val effectiveVolume = (masterVolume * busVolume * userVolume).coerceIn(0f, 1f)
-
-            val panClamped = userPan.coerceIn(-1f, 1f)
-            runCatching {
-                if (panClamped == 0f) {
-                    track.setVolume(effectiveVolume)
-                } else {
-                    // Linear balance between left and right channels when spatially panned.
-                    val leftGain = (effectiveVolume * (1f - panClamped.coerceAtLeast(0f))).coerceIn(0f, 1f)
-                    val rightGain = (effectiveVolume * (1f + panClamped.coerceAtMost(0f))).coerceIn(0f, 1f)
-                    track.setStereoVolume(leftGain, rightGain)
-                }
-            }
-        }
+        /** Default per-clip `MODE_STATIC` PCM threshold (256 KiB) above which SFX use `MODE_STREAM`. */
+        const val DEFAULT_STATIC_SFX_THRESHOLD_BYTES: Int = 256 * 1024
     }
 }
 
 private const val ANDROID_AUDIO_LOG_TAG = "AwakeAudio"
 
-private fun logTrackWarning(message: String) {
-    runCatching { Log.w(ANDROID_AUDIO_LOG_TAG, message) }
+internal inline fun runIgnoringFailure(block: () -> Unit) {
+    try {
+        block()
+    } catch (_: Throwable) {
+        // Platform audio stub or teardown race; ignore cleanly.
+    }
+}
+
+internal fun logTrackWarning(message: String) {
+    runIgnoringFailure { Log.w(ANDROID_AUDIO_LOG_TAG, message) }
 }
 
 private fun createMusicExecutor(): ExecutorService = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "awake-android-music-io").apply { isDaemon = true }
+}
+
+private fun AudioClip.alignedPcmSize(): Int {
+    val frameSize = (bitsPerSample / 8) * channels
+    return if (frameSize > 0) (pcmBytes.size / frameSize) * frameSize else 0
 }
 
 private fun AudioClip.isValidForPlayback(): Boolean =

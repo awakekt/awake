@@ -101,10 +101,53 @@ internal fun openAndroidMediaPlayerStream(
         created.start()
         AndroidMediaPlayerHandle(created)
     }.getOrElse {
-        runCatching { player?.release() }
+        runIgnoringFailure { player?.release() }
         null
     }
 }
+
+/**
+ * Opens an uncompressed PCM music clip on Android, using `AudioTrack.MODE_STATIC` when within
+ * [MAX_STATIC_MUSIC_BYTES] and seamlessly falling back to `AudioTrack.MODE_STREAM` for larger
+ * clips or when static allocation fails.
+ */
+internal fun openAndroidPcmMusic(
+    clip: AudioClip,
+    effectiveVolume: Float,
+    loop: Boolean,
+): AndroidMusicStreamHandle? {
+    val frameSize = (clip.bitsPerSample / 8) * clip.channels
+    val alignedSize = if (frameSize > 0) (clip.pcmBytes.size / frameSize) * frameSize else 0
+    return when {
+        alignedSize <= 0 -> null
+        alignedSize <= MAX_STATIC_MUSIC_BYTES -> {
+            openAndroidStaticPcmMusic(clip, alignedSize, frameSize, effectiveVolume, loop)
+                ?: openAndroidPcmMusicStream(clip, effectiveVolume, loop)
+        }
+        else -> openAndroidPcmMusicStream(clip, effectiveVolume, loop)
+    }
+}
+
+private fun openAndroidStaticPcmMusic(
+    clip: AudioClip,
+    alignedSize: Int,
+    frameSize: Int,
+    effectiveVolume: Float,
+    loop: Boolean,
+): AndroidMusicStreamHandle? = runCatching {
+    val track = buildStaticAudioTrack(clip, alignedSize, isMusic = true)
+    if (track == null) {
+        null
+    } else {
+        if (loop) {
+            val totalFrames = alignedSize / frameSize
+            if (totalFrames > 0) track.setLoopPoints(0, totalFrames, -1)
+        }
+        track.setVolume(effectiveVolume.coerceIn(0f, 1f))
+        track.play()
+        AndroidStaticMusicHandle(track)
+    }
+}.getOrNull()
 
 /**
  * Streams a large uncompressed [AudioClip] through `AudioTrack.MODE_STREAM` using a compact ring
@@ -136,12 +179,52 @@ internal fun openAndroidPcmMusicStream(
         .build()
     if (track.state != AudioTrack.STATE_INITIALIZED) {
         track.release()
-        return null
+        null
+    } else {
+        track.setVolume(effectiveVolume.coerceIn(0f, 1f))
+        track.play()
+        val tailDrainMillis = computeStreamTailDrainMillis(
+            bufferBytes = bufferBytes,
+            totalPcmBytes = clip.pcmBytes.size,
+            sampleRate = clip.sampleRate,
+            channels = clip.channels,
+            bitsPerSample = clip.bitsPerSample,
+        )
+        AndroidPcmStreamHandle(track, clip.pcmBytes, loop, tailDrainMillis)
     }
-    track.setVolume(effectiveVolume.coerceIn(0f, 1f))
-    track.play()
-    AndroidPcmStreamHandle(track, clip.pcmBytes, loop)
 }.getOrNull()
+
+private class AndroidStaticMusicHandle(
+    private val track: AudioTrack,
+) : AndroidMusicStreamHandle {
+    private val stopped = AtomicBoolean(false)
+
+    override val isPlaying: Boolean
+        get() = !stopped.get() && runCatching {
+            track.state == AudioTrack.STATE_INITIALIZED && track.playState == AudioTrack.PLAYSTATE_PLAYING
+        }.getOrDefault(false)
+
+    override fun setVolume(effectiveVolume: Float) {
+        if (stopped.get()) return
+        runIgnoringFailure {
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.setVolume(effectiveVolume.coerceIn(0f, 1f))
+            }
+        }
+    }
+
+    override fun stop() {
+        if (!stopped.compareAndSet(false, true)) return
+        runIgnoringFailure {
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    track.stop()
+                }
+                track.release()
+            }
+        }
+    }
+}
 
 private class AndroidMediaPlayerHandle(
     private val player: MediaPlayer,
@@ -154,15 +237,15 @@ private class AndroidMediaPlayerHandle(
     override fun setVolume(effectiveVolume: Float) {
         if (stopped.get()) return
         val gain = effectiveVolume.coerceIn(0f, 1f)
-        runCatching { player.setVolume(gain, gain) }
+        runIgnoringFailure { player.setVolume(gain, gain) }
     }
 
     override fun stop() {
         if (!stopped.compareAndSet(false, true)) return
-        runCatching {
+        runIgnoringFailure {
             if (player.isPlaying) player.stop()
         }
-        runCatching { player.release() }
+        runIgnoringFailure { player.release() }
     }
 }
 
@@ -170,10 +253,12 @@ private class AndroidPcmStreamHandle(
     private val track: AudioTrack,
     private val pcm: ByteArray,
     private val loop: Boolean,
+    private val tailDrainMillis: Long,
 ) : AndroidMusicStreamHandle {
-    private val stopped = AtomicBoolean(false)
+    private val stopRequested = AtomicBoolean(false)
+    private val finished = AtomicBoolean(false)
 
-    // Two owners (the handle and the feeder thread) guarantee track.release() runs once after both finish.
+    // Two owners (handle stop + feeder thread) ensure track.release() runs once after both finish.
     private val releaseRefs = AtomicInteger(2)
     private val writerThread = Thread(::pumpPcm, "awake-android-pcm-music").apply {
         isDaemon = true
@@ -181,18 +266,22 @@ private class AndroidPcmStreamHandle(
     }
 
     override val isPlaying: Boolean
-        get() = !stopped.get() && runCatching {
+        get() = !stopRequested.get() && !finished.get() && withLiveTrack(false) {
             track.state == AudioTrack.STATE_INITIALIZED && track.playState == AudioTrack.PLAYSTATE_PLAYING
-        }.getOrDefault(false)
+        }
 
     override fun setVolume(effectiveVolume: Float) {
-        if (stopped.get()) return
-        runCatching { track.setVolume(effectiveVolume.coerceIn(0f, 1f)) }
+        if (stopRequested.get() || finished.get()) return
+        withLiveTrack(Unit) {
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.setVolume(effectiveVolume.coerceIn(0f, 1f))
+            }
+        }
     }
 
     override fun stop() {
-        if (!stopped.compareAndSet(false, true)) return
-        runCatching {
+        if (!stopRequested.compareAndSet(false, true)) return
+        runIgnoringFailure {
             if (track.state == AudioTrack.STATE_INITIALIZED) {
                 track.pause()
                 track.flush()
@@ -206,24 +295,61 @@ private class AndroidPcmStreamHandle(
     private fun pumpPcm() {
         try {
             var offset = 0
-            while (!stopped.get() && offset < pcm.size) {
+            while (!stopRequested.get() && offset < pcm.size) {
                 val count = minOf(PCM_STREAM_CHUNK_BYTES, pcm.size - offset)
                 val written = track.write(pcm, offset, count, AudioTrack.WRITE_BLOCKING)
                 if (written <= 0) break
                 offset += written
                 if (offset >= pcm.size && loop) offset = 0
             }
+            if (!loop && !stopRequested.get() && offset >= pcm.size) {
+                drainAndStopTrack()
+            }
         } catch (_: Throwable) {
             // Interrupted or AudioTrack stopped during teardown.
         } finally {
-            stopped.set(true)
+            finished.set(true)
             releaseWhenDone()
+            if (stopRequested.compareAndSet(false, true)) {
+                releaseWhenDone()
+            }
+        }
+    }
+
+    private fun drainAndStopTrack() {
+        if (tailDrainMillis > 0L) {
+            runIgnoringFailure { Thread.sleep(tailDrainMillis) }
+        }
+        if (stopRequested.get()) return
+        runIgnoringFailure {
+            if (track.state == AudioTrack.STATE_INITIALIZED && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                track.stop()
+            }
+        }
+    }
+
+    private inline fun <T> withLiveTrack(fallback: T, block: () -> T): T =
+        if (!tryRetainTrack()) {
+            fallback
+        } else {
+            try {
+                runCatching(block).getOrDefault(fallback)
+            } finally {
+                releaseWhenDone()
+            }
+        }
+
+    private fun tryRetainTrack(): Boolean {
+        while (true) {
+            val current = releaseRefs.get()
+            if (current <= 0) return false
+            if (releaseRefs.compareAndSet(current, current + 1)) return true
         }
     }
 
     private fun releaseWhenDone() {
         if (releaseRefs.decrementAndGet() == 0) {
-            runCatching { track.release() }
+            runIgnoringFailure { track.release() }
         }
     }
 }

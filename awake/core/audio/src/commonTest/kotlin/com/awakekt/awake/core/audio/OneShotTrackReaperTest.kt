@@ -216,5 +216,55 @@ class OneShotTrackReaperTest {
         assertFailsWith<IllegalArgumentException> {
             OneShotTrackReaper(nowMs = { 0L }, reapMarginMs = -1L)
         }
+        assertFailsWith<IllegalArgumentException> {
+            OneShotTrackReaper(nowMs = { 0L }, maxStaticBytes = 0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            OneShotTrackReaper(nowMs = { 0L }, maxStaticBytes = -1)
+        }
+    }
+
+    @Test
+    fun reserveSlotEvictsOldestStaticHandlesToRespectByteBudgetWithoutEvictingStreamingHandles() {
+        var nowMs = 0L
+        val reaper = OneShotTrackReaper(
+            nowMs = { nowMs },
+            maxConcurrent = 8,
+            reapMarginMs = 150L,
+            maxStaticBytes = 300,
+        )
+        val streaming = FakeSoundHandle()
+        val staticOne = FakeSoundHandle()
+        val staticTwo = FakeSoundHandle()
+        val staticThree = FakeSoundHandle()
+
+        reaper.reserveSlot(requestedStaticBytes = 0)
+        reaper.track(streaming, durationMillis = 1_000L, staticBytes = 0)
+
+        reaper.reserveSlot(requestedStaticBytes = 150)
+        reaper.track(staticOne, durationMillis = 1_000L, staticBytes = 150)
+
+        reaper.reserveSlot(requestedStaticBytes = 150)
+        reaper.track(staticTwo, durationMillis = 1_000L, staticBytes = 150)
+        assertEquals(300, reaper.activeStaticBytes)
+
+        // Adding another 120-byte static track must evict staticOne (not the older streaming handle).
+        reaper.reserveSlot(requestedStaticBytes = 120)
+        assertEquals(0, streaming.stopCalls)
+        assertEquals(1, staticOne.stopCalls)
+        assertEquals(0, staticTwo.stopCalls)
+        assertEquals(150, reaper.activeStaticBytes)
+        assertTrue(reaper.canFitStaticBytes(120))
+
+        reaper.track(staticThree, durationMillis = 1_000L, staticBytes = 120)
+        assertEquals(270, reaper.activeStaticBytes)
+
+        // Removing a handle immediately frees its static bytes, and stopAll resets activeStaticBytes to 0.
+        reaper.remove(staticTwo)
+        assertEquals(120, reaper.activeStaticBytes)
+        nowMs = 10L
+        reaper.stopAll()
+        assertEquals(0, reaper.activeStaticBytes)
+        assertEquals(0, reaper.activeCount)
     }
 }
