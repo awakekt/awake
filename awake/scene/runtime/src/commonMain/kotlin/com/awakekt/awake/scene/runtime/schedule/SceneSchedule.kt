@@ -28,15 +28,79 @@ import kotlin.time.TimeSource
  * frame, or standard infrastructure stages. It deliberately has no UI, renderer staging, document,
  * or app lifecycle responsibilities.
  */
-class SceneSchedule internal constructor(
-    private val spec: SceneAppSpec,
+class SceneSchedule private constructor(
+    private val spec: SceneAppSpec?,
+    maxFixedStepsPerFrame: Int,
+    private val closeSystemsOnDispose: Boolean,
 ) {
+    internal constructor(spec: SceneAppSpec) : this(
+        spec = spec,
+        maxFixedStepsPerFrame = spec.maxFixedStepsPerFrame,
+        closeSystemsOnDispose = false,
+    )
+
+    internal constructor(
+        entries: List<StandaloneEntry>,
+        infrastructure: List<Pair<String, System>>,
+        maxFixedStepsPerFrame: Int = FixedTimestepLoop.DEFAULT_MAX_STEPS_PER_FRAME,
+    ) : this(
+        spec = null,
+        maxFixedStepsPerFrame = maxFixedStepsPerFrame,
+        closeSystemsOnDispose = true,
+    ) {
+        planned = listOf(SceneSystemPhase.Fixed, SceneSystemPhase.PreAnimation, SceneSystemPhase.Frame).flatMap { phase ->
+            entries.filter { it.phase == phase }.map { PlannedSystem(it.name, phase) }
+        }
+        infrastructureSystems = infrastructure.map { it.second }
+        guardedInfrastructure = infrastructureSystems
+        infrastructureNames = infrastructure.map { "infrastructure:${it.first}" }
+        infrastructureInitialized = true
+        for (index in entries.indices) {
+            val entry = entries[index]
+            ownedSystems += entry.system
+            when (entry.phase) {
+                SceneSystemPhase.Fixed -> {
+                    fixedSystems += entry.system
+                    fixedNames += entry.name
+                    if (entry.system is InterpolatedSystem) {
+                        interpolatedSystems += entry.system
+                        interpolatedNames += "${entry.name}.interpolate"
+                    }
+                }
+                SceneSystemPhase.PreAnimation -> {
+                    preAnimationSystems += entry.system
+                    preAnimationNames += entry.name
+                }
+                SceneSystemPhase.Frame -> {
+                    frameSystems += entry.system
+                    frameNames += entry.name
+                }
+            }
+        }
+        for (index in infrastructureSystems.indices) {
+            ownedSystems += infrastructureSystems[index]
+        }
+        val transformIndex = infrastructureSystems.indexOfFirst { it is TransformSystem }
+        preFrameTransform = when {
+            transformIndex >= 0 -> if (frameSystems.isNotEmpty()) guardedInfrastructure[transformIndex] else null
+            preAnimationSystems.isNotEmpty() -> TransformSystem()
+            else -> null
+        }
+    }
+
+    internal data class StandaloneEntry(
+        val phase: SceneSystemPhase,
+        val name: String,
+        val system: System,
+    )
+
     /**
      * The scene's fixed-step loop, capped at [SceneAppSpec.maxFixedStepsPerFrame] steps a frame. The
      * runtime gives it to systems as its [com.awakekt.awake.core.host.FixedStepReport].
      */
-    internal val fixedTimestepLoop = FixedTimestepLoop(maxStepsPerFrame = spec.maxFixedStepsPerFrame)
+    internal val fixedTimestepLoop = FixedTimestepLoop(maxStepsPerFrame = maxFixedStepsPerFrame)
     private val registeredSystems = linkedMapOf<SceneSystemHandle<out System>, System>()
+    private val ownedSystems = mutableListOf<System>()
     private val fixedSystems = mutableListOf<System>()
 
     /**
@@ -48,7 +112,8 @@ class SceneSchedule internal constructor(
     private val interpolatedSystems = mutableListOf<InterpolatedSystem>()
     private val preAnimationSystems = mutableListOf<System>()
     private val frameSystems = mutableListOf<System>()
-    private lateinit var infrastructureSystems: List<System>
+    private var infrastructureSystems: List<System> = emptyList()
+    private var infrastructureInitialized = false
 
     // What runs each frame: the systems above, each guarded so one that throws is reported to the app's
     // error handler and skipped (see guardedFor). Built once; the lists above keep the systems themselves.
@@ -98,12 +163,14 @@ class SceneSchedule internal constructor(
         private set
 
     internal fun initialize(runtime: SceneAppLifecycleRuntime) {
-        requireKnownSystemNames(spec.disabledSystems, spec.systems.map { it.handle.name }, "the scene app")
-        val kept = spec.systems.filter { it.handle.name !in spec.disabledSystems && spec.hostRole.runs(it.role) }
+        val sceneSpec = checkNotNull(spec) { "Standalone SceneSchedule does not use initialize(runtime)." }
+        requireKnownSystemNames(sceneSpec.disabledSystems, sceneSpec.systems.map { it.handle.name }, "the scene app")
+        val kept = sceneSpec.systems.filter { it.handle.name !in sceneSpec.disabledSystems && sceneSpec.hostRole.runs(it.role) }
         planned = listOf(SceneSystemPhase.Fixed, SceneSystemPhase.PreAnimation, SceneSystemPhase.Frame).flatMap { phase ->
             kept.filter { it.phase == phase }.map { PlannedSystem(it.handle.name, phase, it.role) }
         }
-        infrastructureSystems = spec.infrastructureSystemsFactory(runtime)
+        infrastructureSystems = sceneSpec.infrastructureSystemsFactory(runtime)
+        infrastructureInitialized = true
         guardedInfrastructure = infrastructureSystems.map { it.guardedFor(runtime) }
         infrastructureNames = infrastructureSystems.map { "infrastructure:${it::class.simpleName ?: it}" }
         kept.forEach { registration ->
@@ -142,6 +209,16 @@ class SceneSchedule internal constructor(
         runFrame(world, 0f, 0f)
     }
 
+    /**
+     * Steps all scheduled phases against [world] by [delta] seconds.
+     *
+     * Runs fixed-timestep systems, interpolates any [InterpolatedSystem]s, then runs pre-animation,
+     * frame, and infrastructure stages in order.
+     */
+    internal fun update(world: World, delta: Float) {
+        advance(world, delta) {}
+    }
+
     internal fun advance(
         world: World,
         delta: Float,
@@ -153,7 +230,7 @@ class SceneSchedule internal constructor(
         fixedTimestepLoop.advance(
             frameDelta = simDelta,
             fixedUpdate = { step ->
-                gameNanos += timed {
+                gameNanos += timed(timed) {
                     runAll(fixedSystems, fixedNames, world, step, step)
                     observed(SceneSystemObserver.APP_UPDATE) { fixedUpdate(step) }
                 }
@@ -161,7 +238,7 @@ class SceneSchedule internal constructor(
             render = { alpha ->
                 // Before the frame systems, because they are what reads a Transform to draw it:
                 // interpolating after them would show the blend one frame late.
-                gameNanos += timed {
+                gameNanos += timed(timed) {
                     for (index in interpolatedSystems.indices) {
                         observed(interpolatedNames[index]) { interpolatedSystems[index].interpolate(world, alpha) }
                     }
@@ -185,17 +262,23 @@ class SceneSchedule internal constructor(
 
     /** Whether the infrastructure has a system of [type]; false before [initialize]. */
     internal fun runsInfrastructure(type: KClass<out System>): Boolean =
-        ::infrastructureSystems.isInitialized && infrastructureSystems.any { type.isInstance(it) }
+        infrastructureInitialized && infrastructureSystems.any { type.isInstance(it) }
 
     /** The infrastructure's scene renderer, or null before [initialize] or when it has none. */
     internal val renderSystem: RenderSystem3D?
-        get() = if (::infrastructureSystems.isInitialized) {
+        get() = if (infrastructureInitialized) {
             infrastructureSystems.firstNotNullOfOrNull { it as? RenderSystem3D }
         } else {
             null
         }
 
+    /**
+     * Disposes this schedule, closing any owned [AutoCloseable] systems in reverse registration
+     * order and clearing all scheduled stages. Idempotent when called more than once.
+     */
     internal fun dispose() {
+        val failure = if (closeSystemsOnDispose) closeSystemsReversed(ownedSystems) else null
+        ownedSystems.clear()
         registeredSystems.clear()
         fixedSystems.clear()
         interpolatedSystems.clear()
@@ -206,18 +289,20 @@ class SceneSchedule internal constructor(
         preAnimationNames.clear()
         frameNames.clear()
         infrastructureNames = emptyList()
-        if (::infrastructureSystems.isInitialized) infrastructureSystems = emptyList()
+        infrastructureSystems = emptyList()
+        infrastructureInitialized = false
         guardedInfrastructure = emptyList()
         preFrameTransform = null
+        failure?.let { throw it }
     }
 
     private fun runFrame(world: World, simDelta: Float, unscaledDelta: Float) {
-        gameNanos += timed { runAll(preAnimationSystems, preAnimationNames, world, simDelta, unscaledDelta) }
-        renderNanos += timed {
+        gameNanos += timed(timed) { runAll(preAnimationSystems, preAnimationNames, world, simDelta, unscaledDelta) }
+        renderNanos += timed(timed) {
             preFrameTransform?.let { transforms -> observed(PRE_FRAME_TRANSFORMS) { transforms.update(world, simDelta) } }
         }
-        gameNanos += timed { runAll(frameSystems, frameNames, world, simDelta, unscaledDelta) }
-        renderNanos += timed { runAll(guardedInfrastructure, infrastructureNames, world, simDelta, unscaledDelta) }
+        gameNanos += timed(timed) { runAll(frameSystems, frameNames, world, simDelta, unscaledDelta) }
+        renderNanos += timed(timed) { runAll(guardedInfrastructure, infrastructureNames, world, simDelta, unscaledDelta) }
     }
 
     private fun runAll(systems: List<System>, names: List<String>, world: World, simDelta: Float, unscaledDelta: Float) {
@@ -242,19 +327,37 @@ class SceneSchedule internal constructor(
         observer.after(name)
     }
 
-    /** Nanoseconds [block] took while [timed], else 0 without reading the clock. */
-    private inline fun timed(block: () -> Unit): Long {
-        if (!timed) {
-            block()
-            return 0L
-        }
-        val start = TimeSource.Monotonic.markNow()
-        block()
-        return start.elapsedNow().inWholeNanoseconds
-    }
-
     private companion object {
         const val NANOS_PER_MS = 1_000_000f
         const val PRE_FRAME_TRANSFORMS = "infrastructure:pre-frame transforms"
     }
+}
+
+/** Nanoseconds [block] took while [enabled], else 0 without reading the clock. */
+private inline fun timed(enabled: Boolean, block: () -> Unit): Long {
+    if (!enabled) {
+        block()
+        return 0L
+    }
+    val start = TimeSource.Monotonic.markNow()
+    block()
+    return start.elapsedNow().inWholeNanoseconds
+}
+
+@Suppress("TooGenericExceptionCaught")
+private fun closeSystemsReversed(systems: List<System>): Throwable? {
+    var failure: Throwable? = null
+    var index = systems.size - 1
+    while (index >= 0) {
+        val closeable = systems[index] as? AutoCloseable
+        if (closeable != null) {
+            try {
+                closeable.close()
+            } catch (error: Throwable) {
+                if (failure == null) failure = error else failure.addSuppressed(error)
+            }
+        }
+        index -= 1
+    }
+    return failure
 }

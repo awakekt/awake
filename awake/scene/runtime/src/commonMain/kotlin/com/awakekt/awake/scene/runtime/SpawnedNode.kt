@@ -14,16 +14,36 @@ import com.awakekt.awake.scene.binding.destroy
 import com.awakekt.awake.scene.binding.renderableRequests
 import com.awakekt.awake.scene.document.SceneNode
 import com.awakekt.awake.scene.rendering.mesh.SceneRenderableRequest
+import kotlinx.coroutines.CancellationException
 
 /**
  * A node [spawn] put into a running scene, its own or a world the host passes it: its [root] and
  * every entity under it. [despawn] takes it out again.
  */
 class SpawnedNode internal constructor(
-    private val runtime: SceneAppLifecycleRuntime,
     private val scene: Scene,
     unattached: List<SceneRenderableRequest> = emptyList(),
+    private val attachRequest: (World, SceneRenderableRequest) -> Unit,
+    private val onDespawn: (Scene) -> Unit,
 ) {
+    internal constructor(
+        runtime: SceneAppLifecycleRuntime,
+        scene: Scene,
+        unattached: List<SceneRenderableRequest> = emptyList(),
+    ) : this(
+        scene = scene,
+        unattached = unattached,
+        attachRequest = { targetWorld, request ->
+            targetWorld.attachRenderable(request, runtime.spec.renderableFactory(runtime, request))
+            runtime.noteRenderableAttached(targetWorld, request.entity)
+        },
+        onDespawn = { targetScene ->
+            runtime.session.assetLibraryOrNull()?.let { library ->
+                targetScene.renderableRequests.forEach(library::releaseRenderable)
+            }
+        },
+    )
+
     /** The world this node's entities live in: the one [spawn] put it into. */
     val world: World get() = scene.world
 
@@ -43,6 +63,8 @@ class SpawnedNode internal constructor(
 
     private var despawned = false
 
+    internal val isDespawned: Boolean get() = despawned
+
     /**
      * Gives each of [unattachedRenderables] that [which] accepts its renderer, through the scene's
      * renderable factory as [spawn] gives the rest, once what it draws is ready, such as a model that
@@ -58,12 +80,50 @@ class SpawnedNode internal constructor(
             if (!which(request)) continue
             iterator.remove()
             if (world.isAlive(request.entity)) {
-                world.attachRenderable(request, runtime.spec.renderableFactory(runtime, request))
-                runtime.noteRenderableAttached(world, request.entity)
+                attachRequest(world, request)
                 attached += request.entity
             }
         }
         return attached
+    }
+
+    /**
+     * Attaches matching [unattachedRenderables] with per-request isolation: non-cancellation
+     * exceptions are reported to [onFailure] so sibling renderables still attach, while
+     * [CancellationException] is always re-thrown.
+     */
+    internal fun attachRenderersIsolated(
+        which: (SceneRenderableRequest) -> Boolean,
+        onFailure: (SceneRenderableRequest, Exception) -> Unit,
+    ): List<Entity> {
+        if (despawned || waiting.isEmpty()) return emptyList()
+        val attached = mutableListOf<Entity>()
+        val iterator = waiting.iterator()
+        while (iterator.hasNext()) {
+            val request = iterator.next()
+            if (!which(request)) continue
+            iterator.remove()
+            if (world.isAlive(request.entity)) {
+                attachSingleIsolated(request, attached, onFailure)
+            }
+        }
+        return attached
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun attachSingleIsolated(
+        request: SceneRenderableRequest,
+        attached: MutableList<Entity>,
+        onFailure: (SceneRenderableRequest, Exception) -> Unit,
+    ) {
+        try {
+            attachRequest(world, request)
+            attached += request.entity
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            onFailure(request, failure)
+        }
     }
 
     /**
@@ -74,7 +134,7 @@ class SpawnedNode internal constructor(
         if (despawned) return
         despawned = true
         waiting.clear()
-        runtime.session.assetLibraryOrNull()?.let { library -> scene.renderableRequests.forEach(library::releaseRenderable) }
+        onDespawn(scene)
         scene.destroy()
     }
 

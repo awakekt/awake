@@ -136,6 +136,77 @@ public final class com/awakekt/awake/scene/runtime/DeferredSceneRoute : com/awak
 	public final fun getLoading ()Lcom/awakekt/awake/scene/runtime/SceneAppSpec;
 }
 
+public final class com/awakekt/awake/scene/runtime/EmbeddedScene : java/lang/AutoCloseable {
+	public static final field Companion Lcom/awakekt/awake/scene/runtime/EmbeddedScene$Companion;
+	public final fun advance (F)V
+	public fun close ()V
+	public final fun despawn (Lcom/awakekt/awake/scene/runtime/SpawnedNode;)V
+	public final fun despawnAll ()V
+	public final fun getCamera-L99-wGo ()Lcom/awakekt/awake/ecs/Entity;
+	public final fun getComponentRegistry ()Lcom/awakekt/awake/scene/binding/SceneComponentRegistry;
+	public final fun getLens ()Lcom/awakekt/awake/core/math/Lens;
+	public final fun getPendingCount ()I
+	public final fun getSchedule ()Lcom/awakekt/awake/scene/runtime/schedule/SceneSchedule;
+	public final fun getSpawnedNodes ()Ljava/util/List;
+	public final fun getViews ()Lcom/awakekt/awake/scene/canvas/CanvasViews;
+	public final fun getWorld ()Lcom/awakekt/awake/ecs/World;
+	public final fun invalidateViews-eOpPV3Q (Lcom/awakekt/awake/ecs/Entity;)V
+	public static synthetic fun invalidateViews-eOpPV3Q$default (Lcom/awakekt/awake/scene/runtime/EmbeddedScene;Lcom/awakekt/awake/ecs/Entity;ILjava/lang/Object;)V
+	public final fun isClosed ()Z
+	public final fun isLoading ()Z
+	public final fun spawn (Lcom/awakekt/awake/scene/document/SceneNode;Lkotlin/jvm/functions/Function2;)Lcom/awakekt/awake/scene/runtime/SpawnedNode;
+	public static synthetic fun spawn$default (Lcom/awakekt/awake/scene/runtime/EmbeddedScene;Lcom/awakekt/awake/scene/document/SceneNode;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/awakekt/awake/scene/runtime/SpawnedNode;
+}
+
+public final class com/awakekt/awake/scene/runtime/EmbeddedScene$Companion {
+	public final fun headless (Lkotlin/jvm/functions/Function1;Lcom/awakekt/awake/scene/canvas/CanvasViews;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+	public static synthetic fun headless$default (Lcom/awakekt/awake/scene/runtime/EmbeddedScene$Companion;Lkotlin/jvm/functions/Function1;Lcom/awakekt/awake/scene/canvas/CanvasViews;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+}
+
+public abstract interface class com/awakekt/awake/scene/runtime/EmbeddedSceneHost {
+	public abstract fun canvasViews (Lcom/awakekt/awake/ecs/World;)Lcom/awakekt/awake/scene/canvas/CanvasViews;
+	public abstract fun create (Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+	public static synthetic fun create$default (Lcom/awakekt/awake/scene/runtime/EmbeddedSceneHost;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+	public abstract fun getRenderer ()Lcom/awakekt/awake/render/renderer/Renderer;
+	public abstract fun invalidateCanvasViews-smMvhPQ (JLcom/awakekt/awake/ecs/World;)V
+	public abstract fun prewarm (Lcom/awakekt/awake/scene/document/SceneNode;)Lcom/awakekt/awake/scene/runtime/ScenePrewarm;
+}
+
+public final class com/awakekt/awake/scene/runtime/EmbeddedSceneHost$DefaultImpls {
+	public static synthetic fun create$default (Lcom/awakekt/awake/scene/runtime/EmbeddedSceneHost;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+}
+
+public final class com/awakekt/awake/scene/runtime/EmbeddedSceneHostKt {
+	public static final fun createEmbeddedScene (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+	public static synthetic fun createEmbeddedScene$default (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+	public static final fun getEmbeddedScenes (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;)Lcom/awakekt/awake/scene/runtime/EmbeddedSceneHost;
+}
+
+public final class com/awakekt/awake/scene/runtime/EmbeddedSceneSpec {
+	public static final field DEFAULT_CAMERA_NAME Ljava/lang/String;
+	public final fun camera (Lcom/awakekt/awake/scene/rendering/camera/SceneCamera;Ljava/lang/String;)V
+	public static synthetic fun camera$default (Lcom/awakekt/awake/scene/runtime/EmbeddedSceneSpec;Lcom/awakekt/awake/scene/rendering/camera/SceneCamera;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun componentBindings (Ljava/lang/Iterable;)V
+	public final fun componentBindings ([Lcom/awakekt/awake/scene/binding/SceneComponentBinding;)V
+	public final fun componentModules ([Lcom/awakekt/awake/scene/binding/SceneComponentModule;)V
+	public final fun componentResolvers ([Lcom/awakekt/awake/scene/binding/SceneComponentResolver;)V
+	public final fun maxFixedStepsPerFrame (I)V
+	public final fun systems (Lkotlin/jvm/functions/Function1;)V
+}
+
+public final class com/awakekt/awake/scene/runtime/EmbeddedSceneSystemsSpec {
+	public static final field DEFAULT_SYSTEM_NAME Ljava/lang/String;
+	public final fun add (Lcom/awakekt/awake/scene/runtime/SceneSystemPhase;Lcom/awakekt/awake/ecs/System;Ljava/lang/String;)V
+	public static synthetic fun add$default (Lcom/awakekt/awake/scene/runtime/EmbeddedSceneSystemsSpec;Lcom/awakekt/awake/scene/runtime/SceneSystemPhase;Lcom/awakekt/awake/ecs/System;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun fixed (Lcom/awakekt/awake/ecs/System;Ljava/lang/String;)V
+	public static synthetic fun fixed$default (Lcom/awakekt/awake/scene/runtime/EmbeddedSceneSystemsSpec;Lcom/awakekt/awake/ecs/System;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun frame (Lcom/awakekt/awake/ecs/System;Ljava/lang/String;)V
+	public static synthetic fun frame$default (Lcom/awakekt/awake/scene/runtime/EmbeddedSceneSystemsSpec;Lcom/awakekt/awake/ecs/System;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun preAnimation (Lcom/awakekt/awake/ecs/System;Ljava/lang/String;)V
+	public static synthetic fun preAnimation$default (Lcom/awakekt/awake/scene/runtime/EmbeddedSceneSystemsSpec;Lcom/awakekt/awake/ecs/System;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun standard3dPresentation ()V
+}
+
 public final class com/awakekt/awake/scene/runtime/LoadedSceneRoute : java/lang/AutoCloseable {
 	public fun <init> (Lcom/awakekt/awake/scene/runtime/SceneAppSpec;Lkotlin/jvm/functions/Function0;)V
 	public synthetic fun <init> (Lcom/awakekt/awake/scene/runtime/SceneAppSpec;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -739,6 +810,15 @@ public final class com/awakekt/awake/scene/runtime/SceneTextureLoad$Loading : co
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/scene/runtime/SceneViewportKt {
+	public static final fun SceneViewport-9JxF3dc (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/scene/canvas/CanvasViews;JZLcom/awakekt/awake/ui/canvas/CanvasViewRefresh;Lcom/awakekt/awake/compose/ui/Modifier;)V
+	public static final fun SceneViewport-9JxF3dc (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/scene/runtime/EmbeddedScene;JZLcom/awakekt/awake/ui/canvas/CanvasViewRefresh;Lcom/awakekt/awake/compose/ui/Modifier;)V
+	public static synthetic fun SceneViewport-9JxF3dc$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/scene/canvas/CanvasViews;JZLcom/awakekt/awake/ui/canvas/CanvasViewRefresh;Lcom/awakekt/awake/compose/ui/Modifier;ILjava/lang/Object;)V
+	public static synthetic fun SceneViewport-9JxF3dc$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/scene/runtime/EmbeddedScene;JZLcom/awakekt/awake/ui/canvas/CanvasViewRefresh;Lcom/awakekt/awake/compose/ui/Modifier;ILjava/lang/Object;)V
+	public static final fun rememberEmbeddedScene (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lcom/awakekt/awake/scene/runtime/EmbeddedSceneHost;Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
+	public static synthetic fun rememberEmbeddedScene$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lcom/awakekt/awake/scene/runtime/EmbeddedSceneHost;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/scene/runtime/EmbeddedScene;
 }
 
 public final class com/awakekt/awake/scene/runtime/SpawnedNode {
