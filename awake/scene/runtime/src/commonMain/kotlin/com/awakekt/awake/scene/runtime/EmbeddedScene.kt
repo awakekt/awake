@@ -169,7 +169,7 @@ class EmbeddedScene internal constructor(
     }
 
     /**
-     * Cancels all pending prewarms, despawns tracked [SpawnedNode]s in reverse order, closes
+     * Cancels all pending prewarms, despawns tracked [SpawnedNode]s in reverse order, disposes
      * [schedule] (closing owned [AutoCloseable] systems in reverse order), and clears [world].
      *
      * Idempotent when called more than once.
@@ -180,7 +180,7 @@ class EmbeddedScene internal constructor(
         var failure: Throwable? = null
         failure = closeAllPendingPrewarms(pendingPrewarms, failure)
         failure = despawnAllTracked(trackedNodes, failure)
-        failure = closeSafely(schedule, failure)
+        failure = runSafely(failure) { schedule.dispose() }
         world.clear()
         camera?.let { backend.invalidateCanvasViews(it, world) }
         failure?.let { throw it }

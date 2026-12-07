@@ -32,7 +32,7 @@ class SceneSchedule private constructor(
     private val spec: SceneAppSpec?,
     maxFixedStepsPerFrame: Int,
     private val closeSystemsOnDispose: Boolean,
-) : AutoCloseable {
+) {
     internal constructor(spec: SceneAppSpec) : this(
         spec = spec,
         maxFixedStepsPerFrame = spec.maxFixedStepsPerFrame,
@@ -215,7 +215,7 @@ class SceneSchedule private constructor(
      * Runs fixed-timestep systems, interpolates any [InterpolatedSystem]s, then runs pre-animation,
      * frame, and infrastructure stages in order.
      */
-    fun update(world: World, delta: Float) {
+    internal fun update(world: World, delta: Float) {
         advance(world, delta) {}
     }
 
@@ -276,7 +276,7 @@ class SceneSchedule private constructor(
      * Disposes this schedule, closing any owned [AutoCloseable] systems in reverse registration
      * order and clearing all scheduled stages. Idempotent when called more than once.
      */
-    override fun close() {
+    internal fun dispose() {
         val failure = if (closeSystemsOnDispose) closeSystemsReversed(ownedSystems) else null
         ownedSystems.clear()
         registeredSystems.clear()

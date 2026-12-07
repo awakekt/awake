@@ -909,11 +909,9 @@ public final class com/awakekt/awake/scene/runtime/project/StandaloneProjectConf
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
-public final class com/awakekt/awake/scene/runtime/schedule/SceneSchedule : java/lang/AutoCloseable {
+public final class com/awakekt/awake/scene/runtime/schedule/SceneSchedule {
 	public static final field NANOS_PER_MS F
 	public static final field PRE_FRAME_TRANSFORMS Ljava/lang/String;
-	public fun close ()V
-	public final fun update (Lcom/awakekt/awake/ecs/World;F)V
 }
 
 public abstract interface class com/awakekt/awake/scene/runtime/schedule/SceneSystemObserver {

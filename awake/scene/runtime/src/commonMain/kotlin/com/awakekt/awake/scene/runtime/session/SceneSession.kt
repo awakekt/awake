@@ -163,7 +163,7 @@ class SceneSession internal constructor(
         assetLibrary?.dispose()
         assetLibrary = null
         scope?.cancel()
-        schedule.close()
+        schedule.dispose()
         failure?.let { throw it }
     }
 
