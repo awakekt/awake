@@ -10,23 +10,31 @@ package com.awakekt.awake.core.audio
 import kotlin.js.JsAny
 
 /**
- * Browser audio playback through Web Audio, for mono/stereo signed 16-bit little-endian PCM.
+ * Browser audio playback through Web Audio (mono/stereo signed 16-bit little-endian PCM) and a
+ * single reusable page-wide `HTMLAudioElement` for streaming compressed background music.
  *
- * Install before the first user interaction. Trusted pointer and keyboard events resume the
- * browser's suspended audio context; sounds queued before that interaction begin once unlocked.
+ * Install before the first user interaction. Sets `navigator.audioSession.type = 'playback'` when
+ * supported, keeps persistent trusted gesture listeners (`touchend`, `pointerup`, `click`,
+ * `keydown`, and non-touch `pointerdown`) plus lifecycle recovery (`visibilitychange`, `pageshow`,
+ * `focus`), synchronously plays a 1-sample silent `AudioBufferSourceNode` and resumes suspended or
+ * interrupted `AudioContext` instances, and primes/reuses one unlocked `HTMLAudioElement` across
+ * track and scene switches.
  * Volume changes affect active sounds, including looping sources and background music.
- * [dispose] stops all sources, removes the gesture listeners and closes the owned context.
+ * [dispose] stops all sources, removes the gesture and lifecycle listeners, and closes the owned
+ * context.
  */
 class WebAudioPlayer internal constructor(
     private val context: JsAny,
     output: JsAny = audioDestination(context),
     private val ownsContext: Boolean = false,
+    env: JsAny = defaultWebAudioEnv(),
 ) : AudioPlayer {
     /** Creates a browser AudioContext and installs its user-gesture unlock handlers. */
     constructor() : this(createAudioContext(), ownsContext = true)
 
     private val graph = createAudioGraph(context, output)
-    private val unlock = if (ownsContext) installAudioUnlock(context) else null
+    private val musicController = getOrCreateSharedMusicController(env)
+    private val unlock = if (ownsContext) installAudioUnlock(context, env, musicController) else null
     private val buffers = mutableMapOf<AudioClip, JsAny>()
     private val sounds = mutableSetOf<WebSoundHandle>()
     private var music: WebSoundHandle? = null
@@ -68,9 +76,14 @@ class WebAudioPlayer internal constructor(
 
     override fun playMusicStream(source: MusicStreamSource, volume: Float, loop: Boolean): Boolean {
         if (disposed || !source.isValidSource()) return false
-        stopMusic()
+        // Stop any Web Audio PCM music without pausing or clearing the reusable HTMLAudioElement.
+        music?.stop()
+        music = null
         musicStreamVolume = volume.coerceIn(0f, 1f)
-        val started = startWebMusicStream(source, effectiveMusicStreamVolume(), loop)
+        val started = startWebMusicStream(musicController, source, effectiveMusicStreamVolume(), loop)
+        if (started == null) {
+            musicStream?.let { stopWebMusicStream(musicController, it) }
+        }
         musicStream = started
         return started != null
     }
@@ -78,7 +91,7 @@ class WebAudioPlayer internal constructor(
     override fun stopMusic() {
         music?.stop()
         music = null
-        musicStream?.let(::stopWebMusicStream)
+        musicStream?.let { stopWebMusicStream(musicController, it) }
         musicStream = null
     }
 
@@ -97,7 +110,7 @@ class WebAudioPlayer internal constructor(
         (masterVolume * musicVolume * musicStreamVolume).coerceIn(0f, 1f)
 
     private fun updateMusicStreamVolume() {
-        musicStream?.let { setWebMusicStreamVolume(it, effectiveMusicStreamVolume()) }
+        musicStream?.let { setWebMusicStreamVolume(musicController, it, effectiveMusicStreamVolume()) }
     }
 
     private fun play(clip: AudioClip, bus: JsAny, volume: Float, pan: Float, loop: Boolean): WebSoundHandle? {
