@@ -6,6 +6,7 @@
 package com.awakekt.awake.scene.runtime.session
 
 import com.awakekt.awake.core.di.Container
+import com.awakekt.awake.core.di.ModuleBuilder
 import com.awakekt.awake.core.host.MemoryPressure
 import com.awakekt.awake.ecs.System
 import com.awakekt.awake.ecs.World
@@ -16,6 +17,7 @@ import com.awakekt.awake.render.material.Material
 import com.awakekt.awake.render.mesh.Mesh
 import com.awakekt.awake.render.renderer.Renderer
 import com.awakekt.awake.scene.binding.renderableRequests
+import com.awakekt.awake.scene.runtime.EmbeddedSceneHost
 import com.awakekt.awake.scene.runtime.SceneAppLifecycleRuntime
 import com.awakekt.awake.scene.runtime.SceneAppSpec
 import com.awakekt.awake.scene.runtime.SceneAssetLibrary
@@ -88,24 +90,20 @@ class SceneSession internal constructor(
     // Whether ready began. The dispose hooks undo what the ready hooks did, so a scene whose backend
     // never started, and that never became ready, has nothing for them to undo.
     private var becameReady = false
+    internal var embeddedScenes: EmbeddedSceneHost? = null
 
-    internal fun initialize(services: AppServiceLookup) {
+    internal fun initialize(services: AppServiceLookup, embeddedSceneHost: EmbeddedSceneHost? = null) {
         // The thread a debug build expects every frame-thread-only call on: the world's structural
         // changes and the asset library's builds. Off unless frame thread checks are on.
         world = World().apply { frameThread.bind() }
         val sessionScope = services.appChildScope(spec.sessionDispatcher)
         scope = sessionScope
+        embeddedScenes = embeddedSceneHost
         val parentContainer = services.service(Container::class)
         sceneContainer = if (parentContainer != null) {
-            parentContainer.createChild {
-                for (module in spec.diModules) include(module)
-                for (configure in spec.diConfigurators) configure(this@SceneSession)
-            }
+            parentContainer.createChild { applySceneBindings(this@SceneSession, spec, embeddedSceneHost) }
         } else {
-            createContainer {
-                for (module in spec.diModules) include(module)
-                for (configure in spec.diConfigurators) configure(this@SceneSession)
-            }
+            createContainer { applySceneBindings(this@SceneSession, spec, embeddedSceneHost) }
         }
         assetLibrary = spec.assetLibraryFactory?.invoke()?.also { library ->
             library.frameThread.bind()
@@ -158,13 +156,14 @@ class SceneSession internal constructor(
             if (failure == null) failure = error else failure.addSuppressed(error)
         }
         sceneContainer = null
+        embeddedScenes = null
         memoryPressureWatcher.close()
         activeRenderer = null
         sceneManager.close()
         assetLibrary?.dispose()
         assetLibrary = null
         scope?.cancel()
-        schedule.dispose()
+        schedule.close()
         failure?.let { throw it }
     }
 
@@ -203,4 +202,16 @@ class SceneSession internal constructor(
     internal fun <T : System> system(handle: SceneSystemHandle<T>): T = schedule.system(handle)
 
     internal fun system(name: String): System = schedule.system(name)
+}
+
+private fun ModuleBuilder.applySceneBindings(
+    session: SceneSession,
+    spec: SceneAppSpec,
+    embeddedSceneHost: EmbeddedSceneHost?,
+) {
+    if (embeddedSceneHost != null) {
+        instance<EmbeddedSceneHost>(embeddedSceneHost, closeOnDispose = false)
+    }
+    for (module in spec.diModules) include(module)
+    for (configure in spec.diConfigurators) configure(session)
 }
