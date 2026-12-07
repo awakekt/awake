@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-07
+
+### Added
+
+- Added `EmbeddedScene`, `EmbeddedSceneSpec`, `EmbeddedSceneHost`, `SceneViewport`, and `rememberEmbeddedScene` in `:awake:scene:runtime` for embedding isolated 3D scenes inside Compose UI:
+  - `EmbeddedScene` (`AutoCloseable`) owns an isolated `World`, `SceneSchedule` (with reverse `AutoCloseable` system disposal on `close()`), `SceneComponentRegistry`, optional default camera/lens, and built-in async `ScenePrewarm` settlement, dead-node pruning, and reverse cleanup, plus `EmbeddedScene.headless(...)` for GPU-free JVM tests.
+  - `EmbeddedSceneHost` is exposed on `SceneAppLifecycleRuntime.embeddedScenes` (`createEmbeddedScene { ... }`) and automatically registered in `SceneSession.container` for `SceneBridge`s, DI singletons, and Compose screens.
+  - `SceneViewport` renders offscreen `CanvasViews` / `EmbeddedScene` textures at draw-time pixel size without `BoxWithConstraints` (preserving `skipUnchangedComposition`, `skipUnchangedMeasure`, target caching, transparent coverage, and `OnRequest`/`Always` refresh modes), paired with `rememberEmbeddedScene` (`DisposableEffect` auto-disposal).
+
 ## [0.89.0] - 2026-12-06
 
 ### Added
