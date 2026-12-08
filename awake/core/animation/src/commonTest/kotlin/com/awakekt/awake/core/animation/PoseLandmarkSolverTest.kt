@@ -1,0 +1,213 @@
+/*
+ * SPDX-FileCopyrightText: 2023-2026 Ron June Valdoz
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package com.awakekt.awake.core.animation
+
+import com.awakekt.awake.core.math.Quat
+import com.awakekt.awake.core.math.Vec3f
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class PoseLandmarkSolverTest {
+    @Test
+    fun mediaPipeAdapterMapsAllHumanoidSlotsWithYUpFlip() {
+        val mp = FloatArray(33 * 3)
+        fun setPt(idx: Int, x: Float, yDown: Float, z: Float) {
+            mp[idx * 3] = x
+            mp[idx * 3 + 1] = yDown
+            mp[idx * 3 + 2] = z
+        }
+        // MediaPipe uses Y-down: nose is negative Y, ankles are positive Y.
+        setPt(0, 0f, -0.70f, 0.05f)
+        setPt(11, 0.20f, -0.45f, 0f)
+        setPt(12, -0.20f, -0.45f, 0f)
+        setPt(13, 0.45f, -0.45f, 0f)
+        setPt(14, -0.45f, -0.45f, 0f)
+        setPt(15, 0.70f, -0.45f, 0f)
+        setPt(16, -0.70f, -0.45f, 0f)
+        setPt(23, 0.12f, 0.0f, 0f)
+        setPt(24, -0.12f, 0.0f, 0f)
+        setPt(25, 0.12f, 0.45f, 0f)
+        setPt(26, -0.12f, 0.45f, 0f)
+        setPt(27, 0.12f, 0.90f, 0f)
+        setPt(28, -0.12f, 0.90f, 0f)
+
+        val vis = FloatArray(33) { 0.95f }
+        val frame = HumanoidLandmarkFrame.fromMediaPipeWorldLandmarks(mp, timestampSeconds = 0.25f, visibilities = vis)
+
+        assertEquals(0.25f, frame.timestampSeconds, 1e-5f)
+        assertTrue(frame.positions[RigSlot.Head]!!.y > frame.positions[RigSlot.Hips]!!.y)
+        assertTrue(frame.positions[RigSlot.Hips]!!.y > frame.positions[RigSlot.LeftFoot]!!.y)
+        assertEquals(0f, frame.positions[RigSlot.Hips]!!.x, 1e-5f)
+        assertEquals(0.95f, frame.confidences[RigSlot.LeftHand]!!, 1e-5f)
+    }
+
+    @Test
+    fun solvesWaveAndSquatLandmarksIntoPlayableClipAcrossDifferentlyFacingRigs() {
+        val zPlusRig = buildHumanoidRig(facingSign = 1f, scale = 1.0f)
+        val zMinusRig = buildHumanoidRig(facingSign = -1f, scale = 0.75f)
+
+        // Build a 10-frame video landmark sequence: raise left arm overhead while squatting down.
+        val frames = List(10) { i ->
+            val t = i / 9f
+            val squatDrop = 0.22f * sin(t * PI.toFloat())
+            val armRaiseAngle = t * 1.45f // From horizontal up to ~83 deg overhead!
+            val hipY = 1.0f - squatDrop
+            val kneeZ = 0.28f * sin(t * PI.toFloat())
+            val lShoulder = Vec3f(0.20f, hipY + 0.48f, 0f)
+            val lElbow = Vec3f(
+                lShoulder.x + 0.30f * cos(armRaiseAngle),
+                lShoulder.y + 0.30f * sin(armRaiseAngle),
+                0.05f,
+            )
+            val lWrist = Vec3f(
+                lElbow.x + 0.25f * cos(armRaiseAngle + 0.35f),
+                lElbow.y + 0.25f * sin(armRaiseAngle + 0.35f),
+                0.10f,
+            )
+            HumanoidLandmarkFrame(
+                timestampSeconds = i * (1f / 30f),
+                positions = mapOf(
+                    RigSlot.Hips to Vec3f(0f, hipY, 0f),
+                    RigSlot.Spine to Vec3f(0f, hipY + 0.22f, 0f),
+                    RigSlot.Neck to Vec3f(0f, hipY + 0.48f, 0f),
+                    RigSlot.Head to Vec3f(0f, hipY + 0.68f, 0.04f),
+                    RigSlot.LeftUpperArm to lShoulder,
+                    RigSlot.LeftLowerArm to lElbow,
+                    RigSlot.LeftHand to lWrist,
+                    RigSlot.RightUpperArm to Vec3f(-0.20f, hipY + 0.48f, 0f),
+                    RigSlot.RightLowerArm to Vec3f(-0.26f, hipY + 0.20f, 0f),
+                    RigSlot.RightHand to Vec3f(-0.28f, hipY - 0.05f, 0.05f),
+                    RigSlot.LeftUpperLeg to Vec3f(0.12f, hipY, 0f),
+                    RigSlot.LeftLowerLeg to Vec3f(0.12f, hipY * 0.52f, kneeZ),
+                    RigSlot.LeftFoot to Vec3f(0.12f, 0.0f, 0f),
+                    RigSlot.RightUpperLeg to Vec3f(-0.12f, hipY, 0f),
+                    RigSlot.RightLowerLeg to Vec3f(-0.12f, hipY * 0.52f, kneeZ),
+                    RigSlot.RightFoot to Vec3f(-0.12f, 0.0f, 0f),
+                ),
+            )
+        }
+
+        for (rig in listOf(zPlusRig, zMinusRig)) {
+            val solver = PoseLandmarkSolver(
+                targetSkeleton = rig,
+                config = LandmarkSolveConfig(
+                    smoothingAlpha = 0.85f,
+                    groundFloorY = 0f,
+                ),
+            )
+            val clip = solver.buildClip(frames, clipName = "video_wave_squat")
+            assertEquals("video_wave_squat", clip.name)
+            assertTrue(clip.duration > 0.25f)
+
+            // End frame: left hand should clearly be raised ABOVE left shoulder!
+            val endPose = AnimationPose(rig)
+            endPose.sample(clip, clip.duration)
+            val shoulderPos = boneWorldPos(rig, endPose, 4)
+            val handPos = boneWorldPos(rig, endPose, 6)
+            assertTrue(
+                handPos.y > shoulderPos.y + 0.20f,
+                "Expected raised hand above shoulder: handY=${handPos.y}, shoulderY=${shoulderPos.y}",
+            )
+
+            // Mid-squat frame: lowest foot should stay pinned near groundFloorY = 0!
+            val midPose = AnimationPose(rig)
+            midPose.sample(clip, clip.duration * 0.5f)
+            val lFootY = boneWorldPos(rig, midPose, 12).y
+            val rFootY = boneWorldPos(rig, midPose, 15).y
+            val minFootY = minOf(lFootY, rFootY)
+            assertEquals(0f, minFootY, 0.08f)
+        }
+    }
+
+    @Test
+    fun temporalSmoothingReducesInjectedLandmarkJitter() {
+        val rig = buildHumanoidRig(facingSign = 1f, scale = 1f)
+        val jitteryFrames = List(12) { i ->
+            val jitter = if (i % 2 == 0) 0.20f else -0.20f
+            HumanoidLandmarkFrame(
+                timestampSeconds = i * (1f / 30f),
+                positions = mapOf(
+                    RigSlot.Hips to Vec3f(0f, 1.0f, 0f),
+                    RigSlot.Spine to Vec3f(0f, 1.25f, 0f),
+                    RigSlot.Neck to Vec3f(0f, 1.50f, 0f),
+                    RigSlot.Head to Vec3f(0f, 1.70f, 0f),
+                    RigSlot.LeftUpperArm to Vec3f(0.2f, 1.5f, 0f),
+                    RigSlot.LeftLowerArm to Vec3f(0.5f, 1.5f + jitter, 0f),
+                    RigSlot.LeftHand to Vec3f(0.75f, 1.5f + jitter * 1.5f, 0f),
+                    RigSlot.RightUpperArm to Vec3f(-0.2f, 1.5f, 0f),
+                    RigSlot.RightLowerArm to Vec3f(-0.5f, 1.5f, 0f),
+                    RigSlot.RightHand to Vec3f(-0.75f, 1.5f, 0f),
+                    RigSlot.LeftUpperLeg to Vec3f(0.12f, 1.0f, 0f),
+                    RigSlot.LeftLowerLeg to Vec3f(0.12f, 0.5f, 0f),
+                    RigSlot.LeftFoot to Vec3f(0.12f, 0.0f, 0f),
+                    RigSlot.RightUpperLeg to Vec3f(-0.12f, 1.0f, 0f),
+                    RigSlot.RightLowerLeg to Vec3f(-0.12f, 0.5f, 0f),
+                    RigSlot.RightFoot to Vec3f(-0.12f, 0.0f, 0f),
+                ),
+            )
+        }
+
+        val rawClip = PoseLandmarkSolver(rig, config = LandmarkSolveConfig(smoothingAlpha = 1f)).buildClip(jitteryFrames)
+        val smoothClip = PoseLandmarkSolver(rig, config = LandmarkSolveConfig(smoothingAlpha = 0.25f)).buildClip(jitteryFrames)
+
+        val rawDelta = measureFrameToFrameDelta(rig, rawClip, 6, 12)
+        val smoothDelta = measureFrameToFrameDelta(rig, smoothClip, 6, 12)
+        assertTrue(
+            smoothDelta < rawDelta * 0.55f,
+            "Expected smoothing to cut jitter >45%: raw=$rawDelta smooth=$smoothDelta",
+        )
+    }
+
+    private companion object {
+        fun buildHumanoidRig(facingSign: Float, scale: Float): Skeleton {
+            // Left is +X when facing +Z, and -X when facing -Z (right-handed anatomical symmetry).
+            val leftX = facingSign
+            val bones = listOf(
+                Bone(Vec3f(0f, 1.0f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(1, 10, 13), "Hips"),
+                Bone(Vec3f(0f, 0.25f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(2, 4, 7), "Spine"),
+                Bone(Vec3f(0f, 0.25f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(3), "Neck"),
+                Bone(Vec3f(0f, 0.18f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "Head"),
+                Bone(Vec3f(0.2f * leftX * scale, 0.22f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(5), "LeftUpperArm"),
+                Bone(Vec3f(0.3f * leftX * scale, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(6), "LeftLowerArm"),
+                Bone(Vec3f(0.25f * leftX * scale, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "LeftHand"),
+                Bone(Vec3f(-0.2f * leftX * scale, 0.22f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(8), "RightUpperArm"),
+                Bone(Vec3f(-0.3f * leftX * scale, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(9), "RightLowerArm"),
+                Bone(Vec3f(-0.25f * leftX * scale, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "RightHand"),
+                Bone(Vec3f(0.12f * leftX * scale, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(11), "LeftUpperLeg"),
+                Bone(Vec3f(0f, -0.5f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(12), "LeftLowerLeg"),
+                Bone(Vec3f(0f, -0.5f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "LeftFoot"),
+                Bone(Vec3f(-0.12f * leftX * scale, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(14), "RightUpperLeg"),
+                Bone(Vec3f(0f, -0.5f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(15), "RightLowerLeg"),
+                Bone(Vec3f(0f, -0.5f * scale, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "RightFoot"),
+            )
+            return Skeleton(bones, roots = listOf(0))
+        }
+
+        fun boneWorldPos(skeleton: Skeleton, pose: AnimationPose, bone: Int): Vec3f {
+            val ws = IkPoseWorkspace(skeleton, intArrayOf(bone))
+            ws.evaluatePose(pose)
+            return ws.readChainWorldPos(0, Vec3f())
+        }
+
+        fun measureFrameToFrameDelta(skeleton: Skeleton, clip: AnimationClip, bone: Int, samples: Int): Float {
+            val pose = AnimationPose(skeleton)
+            var prev: Vec3f? = null
+            var total = 0f
+            for (i in 0 until samples) {
+                val t = clip.duration * i / (samples - 1).coerceAtLeast(1)
+                pose.sample(clip, t)
+                val p = boneWorldPos(skeleton, pose, bone)
+                if (prev != null) total += IkPoseWorkspace.distanceBetween(prev, p)
+                prev = p
+            }
+            return total
+        }
+    }
+}
