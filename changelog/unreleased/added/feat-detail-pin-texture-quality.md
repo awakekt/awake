@@ -1,0 +1,2 @@
+- Extended `DetailPin` to inherit through `Transform.parent` hierarchies (in addition to `SocketAttachmentComponent`) and exposed `World.isDetailPinned(entity)`.
+- Extended `SceneAssetLibrary` with per-`mipSkip` material caching and automatic `DetailPin` exemption (`mipSkip = 0`), including asynchronous live upgrade/downgrade when `DetailPin` is added or removed at runtime and `SpawnedModels` reload awareness for `releaseAfterUpload` glTF assets.

@@ -90,7 +90,9 @@ kotlin {
 }
 
 // SceneComponentReferenceDocsTest reads this page, so an edit to it must rerun the test.
+// Escape analysis is disabled so allocation probes count what Kotlin/Wasm and Android ART allocate (#1555).
 tasks.named<Test>("desktopTest") {
+    jvmArgs("-XX:-DoEscapeAnalysis")
     inputs.file(rootProject.file("website/docs/reference/scene-document-components.md"))
         .withPropertyName("sceneComponentReference")
         .withPathSensitivity(PathSensitivity.NONE)

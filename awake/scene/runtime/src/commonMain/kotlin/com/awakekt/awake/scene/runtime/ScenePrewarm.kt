@@ -62,7 +62,7 @@ class ScenePrewarm internal constructor(
     /** Renderables whose model a resolver loads first, with that load; each is built once it has loaded. */
     internal val loadingModels = mutableListOf<Pair<SceneRenderableKey, SceneMeshLoad>>()
     internal val heldMeshes = mutableListOf<String>()
-    internal val heldMaterials = mutableListOf<String>()
+    internal val heldMaterials = mutableListOf<Pair<String, Int>>()
     internal val audioClips = ScenePrewarmLoads(library.audioClips, references.audioClips, "audio clip")
     internal val particleImages = ScenePrewarmLoads(library.particleImages, references.particleTextures, "particle image")
     private val failures = linkedMapOf<String, Throwable>()
@@ -114,7 +114,7 @@ class ScenePrewarm internal constructor(
         state = State.Closed
         library.prewarms.remove(this)
         heldMeshes.forEach(library::releaseMesh)
-        heldMaterials.forEach(library::releaseMaterial)
+        heldMaterials.forEach { (name, mipSkip) -> library.releaseMaterial(name, mipSkip) }
         heldMeshes.clear()
         heldMaterials.clear()
         stopLoads()

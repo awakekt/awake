@@ -39,7 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 fun SceneAppLifecycleRuntime.spawn(project: LoadedProject, node: SceneNode): SpawnedNode {
     val models = project.spawnedModels
     val library = requireAssetLibrary()
-    val spawned = spawn(node, project.spawnComponentRegistry()) { request -> !models.mustLoad(request, library) }
+    val spawned = spawn(node, project.spawnComponentRegistry()) { request -> !models.mustLoad(request, library, this) }
     startSkinnedAnimations(project.models, spawned.entities.toSet())
     models.load(spawned, session.coroutineScope)
     project.playing.track(spawned, world)
@@ -81,15 +81,20 @@ internal class SpawnedModels(
      * that isn't loaded yet, or one that was let go of once uploaded ([GltfAssetResolver.releaseAfterUpload]) whose
      * mesh or material the [library] no longer holds, which is made again from a read of the model.
      */
-    fun mustLoad(request: SceneRenderableRequest, library: SceneAssetLibrary): Boolean {
+    fun mustLoad(
+        request: SceneRenderableRequest,
+        library: SceneAssetLibrary,
+        runtime: SceneAppLifecycleRuntime? = null,
+    ): Boolean {
         val mesh = request.meshRenderer.mesh
         val material = request.meshRenderer.material
         val levelLetGo = models.meshLevels(mesh)?.meshes?.any { models.isMeshLetGo(it) && !library.isMeshBuilt(it) } == true
+        val materialBuilt = if (runtime != null) library.isMaterialBuiltFor(runtime, request) else library.isMaterialBuilt(material)
         return models.canResolveMesh(mesh) && (
             !models.isPreloaded(models.modelPath(mesh)) ||
                 (models.isMeshLetGo(mesh) && !library.isMeshBuilt(mesh)) ||
                 levelLetGo ||
-                (models.isMaterialLetGo(material) && !library.isMaterialBuilt(material))
+                (models.isMaterialLetGo(material) && !materialBuilt)
             )
     }
 

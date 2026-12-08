@@ -388,17 +388,22 @@ public final class com/awakekt/awake/scene/runtime/SceneAssetLibrary {
 	public final fun forgetTexture (Ljava/lang/String;)V
 	public final fun forgetTextures ()V
 	public final fun isMaterialBuilt (Ljava/lang/String;)Z
+	public final fun isMaterialBuilt (Ljava/lang/String;I)Z
+	public final fun isMaterialBuiltFor (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;Lcom/awakekt/awake/scene/rendering/mesh/SceneRenderableRequest;)Z
 	public final fun isMeshBuilt (Ljava/lang/String;)Z
 	public final fun isMeshRetained (Ljava/lang/String;)Z
 	public final fun materialHolderCount (Ljava/lang/String;)I
+	public final fun materialHolderCount (Ljava/lang/String;I)I
 	public final fun meshHolderCount (Ljava/lang/String;)I
 	public final fun meshName (Lcom/awakekt/awake/render/mesh/Mesh;)Ljava/lang/String;
 	public final fun releaseMaterial (Ljava/lang/String;)Z
+	public final fun releaseMaterial (Ljava/lang/String;I)Z
 	public final fun releaseMesh (Ljava/lang/String;)Z
 	public final fun releaseRenderable (Lcom/awakekt/awake/scene/rendering/mesh/SceneRenderableRequest;)V
 	public final fun requestForgetTexture (Ljava/lang/String;)V
 	public final fun requestForgetTextures ()V
 	public final fun requireMaterial (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;Ljava/lang/String;)Lcom/awakekt/awake/render/material/Material;
+	public final fun requireMaterial (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;Ljava/lang/String;I)Lcom/awakekt/awake/render/material/Material;
 	public final fun requireMesh (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;Ljava/lang/String;)Lcom/awakekt/awake/render/mesh/Mesh;
 	public final fun requireTexture (Ljava/lang/String;)Lcom/awakekt/awake/render/texture/TextureAsset;
 	public final fun resolve (Lcom/awakekt/awake/scene/runtime/SceneAppLifecycleRuntime;Lcom/awakekt/awake/scene/rendering/mesh/SceneRenderableRequest;)Lcom/awakekt/awake/scene/rendering/mesh/MeshRenderer;
