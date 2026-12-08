@@ -9,6 +9,7 @@ import com.awakekt.awake.net.BatchedSession
 import com.awakekt.awake.net.DeliveryChannel
 import com.awakekt.awake.net.SessionId
 import com.awakekt.awake.net.TransportSession
+import com.awakekt.awake.testing.allocation.assertEscapeAnalysisOff
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketExtension
 import io.ktor.websocket.WebSocketSession
@@ -50,13 +51,16 @@ class BatchHandoffProbeTest {
 
     private fun run(clients: Int, messages: Int, ticks: Int, batched: Boolean): Result {
         val sockets = List(clients) { CountingSocket() }
+        // Size the outbound channel to hold the full burst so scheduler lag on a loaded box
+        // cannot trip OutboundOverflow before the writers drain.
+        val outboundCapacity = maxOf(4096, ticks * messages)
         val sessions = sockets.mapIndexed { i, socket ->
             val session = KtorTransportSession(
                 id = SessionId(i + 1L),
                 principal = null,
                 socket = socket,
                 inboxCapacity = 4,
-                outboundCapacity = 4096,
+                outboundCapacity = outboundCapacity,
                 maxFrameSize = 64 * 1024,
                 clientAcceptsBatches = batched,
             )
@@ -120,8 +124,21 @@ class BatchHandoffProbeTest {
         override suspend fun close() = Unit
     }
 
+    /**
+     * Bare tail-call `suspend` forwarder matching [BatchedSession.send]'s pass-through call shape.
+     * Under `-XX:-DoEscapeAnalysis`, Kotlin 2.5's `TailCallAsyncStackTraceEntryKt.wrapContinuation`
+     * debug hook materializes its 40 B `Object[6]` spilled-locals array on every tail-call suspend
+     * invocation (a JVM-only stdlib no-op that C2 escape analysis normally eliminates). Comparing
+     * pass-through against this baseline cancels that compiler hook while still failing on any real
+     * per-message allocation inside [BatchedSession].
+     */
+    private class DirectForward(private val delegate: TransportSession) : TransportSession by delegate {
+        override suspend fun send(channel: DeliveryChannel, packet: ByteArray) = delegate.send(channel, packet)
+    }
+
     /** Thread-allocated bytes per client per tick of `produce`, median of 5 windows after warm-up. */
     private inline fun allocPerClientTick(clients: Int, ticks: Int, crossinline produce: suspend (Int) -> Unit): Long {
+        assertEscapeAnalysisOff()
         val thread = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
         return runBlocking {
             val id = Thread.currentThread().id
@@ -143,6 +160,7 @@ class BatchHandoffProbeTest {
         val messages = 25
         val packet = ByteArray(PACKET_BYTES)
         val sink = Sink()
+        val forward = DirectForward(sink)
         val batched = List(clients) { BatchedSession(sink, enabled = true) }
         val passThrough = List(clients) { BatchedSession(sink, enabled = false) }
         val frame = 2 + 1 + messages * (1 + PACKET_BYTES) + ARRAY_HEADER_BYTES
@@ -159,13 +177,19 @@ class BatchHandoffProbeTest {
         val direct = allocPerClientTick(clients, 400) { _ ->
             repeat(messages) { sink.send(DeliveryChannel.Reliable, packet) }
         }
-        println("PROBE alloc batched=$on B/client/tick (one frame is ${frame + 2 * (1 + PACKET_BYTES)} B) passThrough=$off direct=$direct")
+        val forwarded = allocPerClientTick(clients, 400) { _ ->
+            repeat(messages) { forward.send(DeliveryChannel.Reliable, packet) }
+        }
+        println(
+            "PROBE alloc batched=$on B/client/tick (one frame is ${frame + 2 * (1 + PACKET_BYTES)} B) " +
+                "passThrough=$off forwarded=$forwarded direct=$direct",
+        )
         // `direct` is what the harness itself allocates. Batching adds the one exactly sized frame and at
         // most a flush continuation: no per-message garbage. Thread allocation is counted in TLAB
         // steps, so allow a few bytes of noise on the equality for the pass-through.
         val full = frame + 2 * (1 + PACKET_BYTES)
         assertTrue(on - direct <= full + CONTINUATION_SLACK_BYTES, "batched allocated $on B, harness $direct B")
-        assertTrue(off - direct <= NOISE_BYTES, "pass-through allocated $off B, a direct send $direct B")
+        assertTrue(off - forwarded <= NOISE_BYTES, "pass-through allocated $off B, a direct forward $forwarded B")
     }
 
     private companion object {

@@ -14,8 +14,7 @@ import com.awakekt.awake.compose.ui.platform.ComposeHost
 import com.awakekt.awake.compose.ui.platform.FrameInput
 import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.color.Color
-import com.sun.management.ThreadMXBean
-import java.lang.management.ManagementFactory
+import com.awakekt.awake.testing.allocation.readAllocation
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -37,14 +36,11 @@ class ExternalInvalidateAllocationTest {
             }
         }
         repeat(WARMUP) { frame() }
-        var quietest = Long.MAX_VALUE
-        repeat(WINDOWS) {
-            val start = allocatedBytes()
+        val reading = readAllocation(WINDOW) {
             repeat(WINDOW) { frame() }
-            quietest = minOf(quietest, (allocatedBytes() - start) / WINDOW)
         }
         hp += 1
-        return quietest
+        return reading.perUnit
     }
 
     @Test
@@ -55,12 +51,9 @@ class ExternalInvalidateAllocationTest {
         assertTrue(with <= without + SLACK_BYTES, "the per-frame hook allocates: without=$without with=$with")
     }
 
-    private fun allocatedBytes(): Long = (ManagementFactory.getThreadMXBean() as ThreadMXBean).currentThreadAllocatedBytes
-
     private companion object {
         const val WARMUP = 300
         const val WINDOW = 100
-        const val WINDOWS = 6
 
         // Measurement noise of the thread counter, far below one object per frame.
         const val SLACK_BYTES = 8L

@@ -7,8 +7,9 @@ package com.awakekt.awake.compose.foundation
 
 import com.awakekt.awake.compose.foundation.text.TextFieldState
 import com.awakekt.awake.core.input.TextEditAction
-import com.sun.management.ThreadMXBean
-import java.lang.management.ManagementFactory
+import com.awakekt.awake.testing.allocation.assertAllocatesAtMost
+import com.awakekt.awake.testing.allocation.assertAllocatesNothing
+import com.awakekt.awake.testing.allocation.readAllocation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,24 +25,22 @@ class TextFieldStateAllocationTest {
     @Test
     fun creatingStatesAllocatesWhatItDidBeforeTracking() {
         val states = arrayOfNulls<TextFieldState>(COUNT)
-        repeat(WARMUP) { TextFieldState() }
-        val before = allocatedBytes()
-        for (i in 0 until COUNT) states[i] = TextFieldState()
-        val perState = (allocatedBytes() - before) / COUNT
-        println("TextFieldState: $perState B per state, array slot included")
-        assertTrue(perState <= STATE_BYTES, "a state allocated $perState B, over $STATE_BYTES B")
+        val reading = readAllocation(COUNT) {
+            for (i in 0 until COUNT) states[i] = TextFieldState()
+        }
+        println("TextFieldState: $reading")
+        assertAllocatesAtMost(reading, STATE_BYTES, "creating TextFieldState")
     }
 
     @Test
     fun readingAllocatesNothingWithoutATrackingPass() {
         val state = TextFieldState("hello")
-        repeat(WARMUP) { state.text.length + state.cursor + state.selectionStart + state.selectionEnd }
-        val before = allocatedBytes()
         var sum = 0
-        repeat(COUNT) { sum += state.text.length + state.cursor + state.selectionStart + state.selectionEnd }
-        val bytes = allocatedBytes() - before
-        assertEquals(COUNT * 20, sum)
-        assertTrue(bytes <= SLACK_BYTES, "reads allocated $bytes B")
+        val reading = readAllocation(COUNT) {
+            repeat(COUNT) { sum += state.text.length + state.cursor + state.selectionStart + state.selectionEnd }
+        }
+        assertTrue(sum >= COUNT * 20)
+        assertAllocatesNothing(reading, "reading TextFieldState")
     }
 
     @Test
@@ -53,14 +52,10 @@ class TextFieldStateAllocationTest {
         assertEquals(3, state.cursor)
     }
 
-    private fun allocatedBytes(): Long = (ManagementFactory.getThreadMXBean() as ThreadMXBean).currentThreadAllocatedBytes
-
     private companion object {
         const val COUNT = 20_000
-        const val WARMUP = 5_000
-        const val SLACK_BYTES = 2_000
 
         // What main allocates per state, measured with the array slot included.
-        const val STATE_BYTES = 56
+        const val STATE_BYTES = 56L
     }
 }

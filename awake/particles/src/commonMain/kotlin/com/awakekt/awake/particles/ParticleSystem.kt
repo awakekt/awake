@@ -31,7 +31,8 @@ import com.awakekt.awake.ecs.World
  */
 class ParticleSystem(private val placement: EmitterPlacement) : System {
     private val emitterType = ParticleEmitter::class
-    private val spentEntities = ArrayList<Entity>()
+    private var spentEntityIds = LongArray(INITIAL_SPENT_CAPACITY)
+    private var spentCount = 0
     private val sharedOrientation = ParticleOrientationBasis()
     private val sharedFrame = EmitterFrame()
     private val deathPosition = Vec3f(0f, 0f, 0f)
@@ -52,14 +53,13 @@ class ParticleSystem(private val placement: EmitterPlacement) : System {
     }
 
     override fun update(world: World, delta: Float) {
-        spentEntities.clear()
+        spentCount = 0
         world.queryEach(emitterType) { entity, emitter ->
             followOrigin(world, emitter)
             simulate(world, entity, emitter, delta)
         }
-        val spentCount = spentEntities.size
         for (i in 0 until spentCount) {
-            val entity = spentEntities[i]
+            val entity = Entity(spentEntityIds[i])
             // Only ever return an emitter that actually came from BurstEmitterPool.obtain -- a
             // hand-attached emitter that happens to also set burstCount is destroyed normally,
             // never pooled (see ParticleEmitter.pooledForBurst's own doc comment).
@@ -119,7 +119,12 @@ class ParticleSystem(private val placement: EmitterPlacement) : System {
             )
             simulate(world, entity, child, delta, isTopLevel = false)
         }
-        if (isTopLevel && emitter.simulation.isComplete) spentEntities += entity
+        if (isTopLevel && emitter.simulation.isComplete) {
+            if (spentCount == spentEntityIds.size) {
+                spentEntityIds = spentEntityIds.copyOf(spentEntityIds.size * 2)
+            }
+            spentEntityIds[spentCount++] = entity.packed
+        }
     }
 
     // The entity's rotation for an emitter that inherits it, and its whole frame for a local one; the
@@ -140,3 +145,5 @@ class ParticleSystem(private val placement: EmitterPlacement) : System {
         placement.position(world, target, emitter.origin)
     }
 }
+
+private const val INITIAL_SPENT_CAPACITY = 4
