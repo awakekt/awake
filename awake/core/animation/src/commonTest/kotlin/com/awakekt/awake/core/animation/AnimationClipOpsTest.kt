@@ -252,6 +252,55 @@ class AnimationClipOpsTest {
         assertEquals(1.00f, pose.boneTranslation(0).y, 1e-5f)
     }
 
+    @Test
+    fun mirrorPreservesUprightBindPoseAndWorldReflectionOnNonIdentityRig() {
+        // Real DCC rigs often orient root/pelvis bones 90 deg from world axes and give L/R limbs opposing bind axes.
+        val rootBindQ = Quat.fromAxisAngle(Vec3f.FORWARD, (PI * 0.5).toFloat())
+        val leftArmBindQ = Quat.fromAxisAngle(Vec3f.UP, 0.4f)
+        val rightArmBindQ = Quat.fromAxisAngle(Vec3f.UP, -0.4f) * Quat.fromAxisAngle(Vec3f.RIGHT, PI.toFloat())
+        val skeleton = Skeleton(
+            bones = listOf(
+                Bone(Vec3f(0f, 1.0f, 0f), rootBindQ, Vec3f.ONE, null, listOf(1, 2), "Hips"),
+                Bone(Vec3f(0f, -0.2f, 0f), leftArmBindQ, Vec3f.ONE, null, listOf(3), "Bip01 L Clavicle"),
+                Bone(Vec3f(0f, 0.2f, 0f), rightArmBindQ, Vec3f.ONE, null, listOf(4), "Bip01 R Clavicle"),
+                Bone(Vec3f(0.3f, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "LeftUpperArm"),
+                Bone(Vec3f(0.3f, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "RightUpperArm"),
+            ),
+            roots = listOf(0),
+        )
+        val times = floatArrayOf(0f, 1f)
+        // Frame 0: pure bind pose; Frame 1: lift left arm up (+Z in world = +90 deg world delta around +Z).
+        val worldLiftQ = Quat.fromAxisAngle(Vec3f.FORWARD, 0.8f)
+        val rootInv = Quat(-rootBindQ.x, -rootBindQ.y, -rootBindQ.z, rootBindQ.w)
+        val posedLeftLocal = rootInv * worldLiftQ * rootBindQ * leftArmBindQ
+        val clip = AnimationClip(
+            name = "raise_left",
+            channels = listOf(
+                AnimationChannel(0, AnimationProperty.Translation, AnimationSampler(times, floatArrayOf(0f, 1.0f, 0f, 0.2f, 1.1f, 0f), 3)),
+                AnimationChannel(0, AnimationProperty.Rotation, AnimationSampler(times, quatSeries(rootBindQ, rootBindQ), 4)),
+                AnimationChannel(1, AnimationProperty.Rotation, AnimationSampler(times, quatSeries(leftArmBindQ, posedLeftLocal), 4)),
+            ),
+        )
+
+        val mirrored = clip.mirror(skeleton, mirrorAxis = Vec3f.RIGHT)
+        val bindMirrored = AnimationPose(skeleton).apply { sample(mirrored, 0f) }
+        // Bind pose must remain exact bind pose (never flipped upside down).
+        assertQuatEquivalent(rootBindQ, bindMirrored.boneRotation(0), 1e-4f)
+        assertQuatEquivalent(rightArmBindQ, bindMirrored.boneRotation(2), 1e-4f)
+        assertEquals(1.0f, bindMirrored.boneTranslation(0).y, 1e-4f)
+
+        // Frame 1: Hips world +X shift mirrors to -X while keeping Y = 1.1.
+        val pose1 = AnimationPose(skeleton).apply { sample(mirrored, 1f) }
+        assertEquals(-0.2f, pose1.boneTranslation(0).x, 1e-4f)
+        assertEquals(1.1f, pose1.boneTranslation(0).y, 1e-4f)
+
+        // Double mirror round-trips identically on non-identity-bind rigs too.
+        val roundTripped = mirrored.mirror(skeleton, mirrorAxis = Vec3f.RIGHT)
+        val rt1 = AnimationPose(skeleton).apply { sample(roundTripped, 1f) }
+        assertQuatEquivalent(rootBindQ, rt1.boneRotation(0), 1e-4f)
+        assertQuatEquivalent(posedLeftLocal, rt1.boneRotation(1), 1e-4f)
+    }
+
     private companion object {
         fun buildHumanoidWithClavicles(): Skeleton = Skeleton(
             bones = listOf(
