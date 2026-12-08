@@ -189,6 +189,12 @@ data class HumanoidLandmarkFrame(
  *   frame so the lowest foot sits cleanly on [groundFloorY] without sinking or floating.
  * @property maxHeadAngleRadians Maximum head rotation relative to the torso in radians, preventing
  *   noisy nose/ear estimates from twisting or pitching the neck past anatomical limits.
+ * @property targetForward Optional world-space horizontal forward vector the target skeleton
+ *   actually faces in its bind pose (for example `Vec3f(0f, 0f, -1f)` for a `-Z`-facing asset).
+ *   When `null`, forward is derived from `(Left - Right) x Up`. Providing [targetForward] lets
+ *   [PoseLandmarkSolver] detect mirrored/left-handed rigs where bone names have `Left` on `+X`
+ *   while the mesh faces `-Z` and canonicalize left/right slot ownership so limbs bend forward and
+ *   all rotations stay proper right-handed `SO(3)` transforms.
  */
 data class LandmarkSolveConfig(
     val minConfidence: Float = 0.25f,
@@ -198,6 +204,7 @@ data class LandmarkSolveConfig(
     val hipTranslationScale: Float = 1f,
     val groundFloorY: Float? = null,
     val maxHeadAngleRadians: Float = DEFAULT_MAX_HEAD_RADIANS,
+    val targetForward: Vec3f? = null,
 )
 
 /**
@@ -229,7 +236,7 @@ class PoseLandmarkSolver(
     private val curRot = FloatArray(boneCount * QUAT_FLOATS)
     private val curScale = FloatArray(boneCount * VEC_FLOATS)
 
-    private val slots = profileMatch.slotToBone
+    private val slots: Map<RigSlot, Int>
     private val bindPelvisBasisInv = Quat(0f, 0f, 0f, 1f)
     private val bindTorsoBasisInv = Quat(0f, 0f, 0f, 1f)
     private val bindPelvisFront = Vec3f(0f, 0f, 1f)
@@ -253,6 +260,7 @@ class PoseLandmarkSolver(
     init {
         val bindPose = AnimationPose(targetSkeleton)
         evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, bindPose, bindPos, bindRot, bindScale)
+        slots = resolveCanonicalSlots(profileMatch.slotToBone)
         initBindAnatomicalBases()
         targetLegLength = measureTargetLegLength()
     }
@@ -710,6 +718,29 @@ class PoseLandmarkSolver(
         IkPoseWorkspace.writeVec(outPose.translation, boneIdx, vX)
     }
 
+    private fun firstBone(rawSlots: Map<RigSlot, Int>, vararg candidates: RigSlot): Int? =
+        candidates.firstNotNullOfOrNull { rawSlots[it] }
+
+    private fun resolveCanonicalSlots(rawSlots: Map<RigSlot, Int>): Map<RigSlot, Int> {
+        val expectedFwd = config.targetForward ?: return rawSlots
+        val lBone = firstBone(rawSlots, RigSlot.LeftUpperLeg, RigSlot.LeftUpperArm)
+        val rBone = firstBone(rawSlots, RigSlot.RightUpperLeg, RigSlot.RightUpperArm)
+        val hipsBone = rawSlots[RigSlot.Hips]
+        val upBone = firstBone(rawSlots, RigSlot.Spine, RigSlot.Chest, RigSlot.Neck, RigSlot.Head)
+        val hasSides = lBone != null && rBone != null
+        val hasSpine = hipsBone != null && upBone != null
+        val derivedFront = Vec3f()
+        val hasValidBasis = hasSides && hasSpine &&
+            buildAnatomicalBasis(bindPosVec(lBone), bindPosVec(rBone), bindPosVec(hipsBone), bindPosVec(upBone), qA, derivedFront)
+        val isMirrored = hasValidBasis &&
+            (derivedFront.x * expectedFwd.x + derivedFront.y * expectedFwd.y + derivedFront.z * expectedFwd.z) < 0f
+        return if (isMirrored) {
+            rawSlots.entries.associate { (slot, boneIdx) -> (LEFT_RIGHT_MIRROR_MAP[slot] ?: slot) to boneIdx }
+        } else {
+            rawSlots
+        }
+    }
+
     private fun initBindAnatomicalBases() {
         initBindPelvisBasis()
         initBindTorsoBasis()
@@ -746,7 +777,18 @@ class PoseLandmarkSolver(
         }
     }
 
-    private fun computeInitialYawAlignment(firstFrame: HumanoidLandmarkFrame): Float {
+    /**
+     * Computes the horizontal yaw rotation (radians around `+Y`) that aligns [firstFrame]'s facing
+     * direction with [targetSkeleton]'s canonical bind-pose front vector.
+     *
+     * [buildClip] applies this automatically when [LandmarkSolveConfig.alignInitialFacingToTarget]
+     * is `true`; real-time callers invoking [solveFrame] directly can compute it once from their
+     * reference frame and pass it as `yawAlignmentRadians`.
+     *
+     * @param firstFrame Reference landmark frame establishing the subject's initial facing direction.
+     * @return Yaw angle in radians around `+Y`, or `0f` if the frame lacks torso/hip landmarks.
+     */
+    fun computeInitialYawAlignment(firstFrame: HumanoidLandmarkFrame): Float {
         val lHip = firstFrame.positions[RigSlot.LeftUpperLeg] ?: firstFrame.positions[RigSlot.LeftUpperArm]
         val rHip = firstFrame.positions[RigSlot.RightUpperLeg] ?: firstFrame.positions[RigSlot.RightUpperArm]
         val up = firstFrame.positions[RigSlot.Neck] ?: firstFrame.positions[RigSlot.Spine] ?: firstFrame.positions[RigSlot.Head]
@@ -1008,6 +1050,21 @@ private fun pairMidpoint(a: Vec3f?, b: Vec3f?): Vec3f? =
 
 private fun lerpVec(a: Vec3f, b: Vec3f, t: Float): Vec3f =
     Vec3f(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+
+private val LEFT_RIGHT_MIRROR_MAP: Map<RigSlot, RigSlot> = mapOf(
+    RigSlot.LeftUpperArm to RigSlot.RightUpperArm,
+    RigSlot.RightUpperArm to RigSlot.LeftUpperArm,
+    RigSlot.LeftLowerArm to RigSlot.RightLowerArm,
+    RigSlot.RightLowerArm to RigSlot.LeftLowerArm,
+    RigSlot.LeftHand to RigSlot.RightHand,
+    RigSlot.RightHand to RigSlot.LeftHand,
+    RigSlot.LeftUpperLeg to RigSlot.RightUpperLeg,
+    RigSlot.RightUpperLeg to RigSlot.LeftUpperLeg,
+    RigSlot.LeftLowerLeg to RigSlot.RightLowerLeg,
+    RigSlot.RightLowerLeg to RigSlot.LeftLowerLeg,
+    RigSlot.LeftFoot to RigSlot.RightFoot,
+    RigSlot.RightFoot to RigSlot.LeftFoot,
+)
 
 private const val NO_BONE = -1
 private const val VEC_FLOATS = 3

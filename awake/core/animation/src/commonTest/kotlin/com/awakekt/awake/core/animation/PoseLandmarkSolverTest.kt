@@ -245,6 +245,55 @@ class PoseLandmarkSolverTest {
         }
     }
 
+    @Test
+    fun solvesForwardKneeAndArmMotionOnMirroredNegativeZFacingRig() {
+        // Legacy left-handed rig exported to right-handed space: bones named "Left*" sit at +X
+        // while the mesh and knees actually face -Z (negative dot against (Left - Right) x Up).
+        val mirroredRig = buildHumanoidRig(facingSign = 1f, scale = 1f)
+        val solver = PoseLandmarkSolver(
+            targetSkeleton = mirroredRig,
+            config = LandmarkSolveConfig(
+                smoothingAlpha = 1f,
+                targetForward = Vec3f(0f, 0f, -1f),
+            ),
+        )
+        // MediaPipe frame: subject faces +Z, reaches both hands forward (+Z) and bends knees forward (+Z).
+        val mp = FloatArray(33 * 3)
+        fun setPt(idx: Int, x: Float, yUp: Float, z: Float) {
+            mp[idx * 3] = x
+            mp[idx * 3 + 1] = -yUp
+            mp[idx * 3 + 2] = z
+        }
+        setPt(0, 0f, 1.66f, 0.10f)
+        setPt(7, 0.08f, 1.66f, 0.0f)
+        setPt(8, -0.08f, 1.66f, 0.0f)
+        setPt(11, 0.20f, 1.48f, 0f)
+        setPt(12, -0.20f, 1.48f, 0f)
+        setPt(13, 0.20f, 1.32f, 0.22f)
+        setPt(14, -0.20f, 1.32f, 0.22f)
+        setPt(15, 0.20f, 1.32f, 0.46f)
+        setPt(16, -0.20f, 1.32f, 0.46f)
+        setPt(23, 0.12f, 0.92f, 0f)
+        setPt(24, -0.12f, 0.92f, 0f)
+        setPt(25, 0.12f, 0.48f, 0.28f)
+        setPt(26, -0.12f, 0.48f, 0.28f)
+        setPt(27, 0.12f, 0.0f, 0f)
+        setPt(28, -0.12f, 0.0f, 0f)
+        val frame = HumanoidLandmarkFrame.fromMediaPipeWorldLandmarks(mp, timestampSeconds = 0f, flipY = true)
+
+        val clip = solver.buildClip(listOf(frame), clipName = "mirrored_forward_check")
+        val pose = AnimationPose(mirroredRig)
+        pose.sample(clip, 0f)
+
+        // Both knees (bones 11 and 14) and both hands (bones 6 and 9) must move toward -Z (the rig's true front)!
+        val kneeAZ = boneWorldPos(mirroredRig, pose, 11).z
+        val kneeBZ = boneWorldPos(mirroredRig, pose, 14).z
+        val handAZ = boneWorldPos(mirroredRig, pose, 6).z
+        val handBZ = boneWorldPos(mirroredRig, pose, 9).z
+        assertTrue(kneeAZ < -0.15f && kneeBZ < -0.15f, "Expected knees to bend forward (-Z), got kneeAZ=$kneeAZ kneeBZ=$kneeBZ")
+        assertTrue(handAZ < -0.30f && handBZ < -0.30f, "Expected hands to reach forward (-Z), got handAZ=$handAZ handBZ=$handBZ")
+    }
+
     private companion object {
         fun buildHumanoidRig(facingSign: Float, scale: Float): Skeleton {
             // Left is +X when facing +Z, and -X when facing -Z (right-handed anatomical symmetry).
