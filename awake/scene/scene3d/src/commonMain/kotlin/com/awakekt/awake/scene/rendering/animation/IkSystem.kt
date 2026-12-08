@@ -39,10 +39,11 @@ class IkSystem : System {
 
             val neededFloats = rig.skin.joints.size * MATRIX_FLOATS
             val existing = skinnedPose.jointPalette
+            val mode = skinnedPose.skinningMode
             skinnedPose.jointPalette = if (existing.size >= neededFloats) {
-                rig.workingPose.jointPalette(rig.skin, existing)
+                rig.workingPose.jointPalette(rig.skin, existing, mode)
             } else {
-                rig.workingPose.jointPalette(rig.skin)
+                rig.workingPose.jointPalette(rig.skin, mode)
             }
         }
     }

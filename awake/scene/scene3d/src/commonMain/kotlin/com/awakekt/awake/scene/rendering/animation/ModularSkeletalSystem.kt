@@ -6,6 +6,8 @@
 package com.awakekt.awake.scene.rendering.animation
 
 import com.awakekt.awake.core.animation.AnimationPlayer
+import com.awakekt.awake.core.animation.DualQuaternionSkinning
+import com.awakekt.awake.core.animation.SkinningMode
 import com.awakekt.awake.ecs.Entity
 import com.awakekt.awake.ecs.Family2System
 import com.awakekt.awake.ecs.World
@@ -157,13 +159,16 @@ class ModularSkeletalSystem(private val hasRenderer: Boolean) : Family2System<Mo
             return
         }
         val palette = skinnedPose.jointPalette
+        val mode = skinnedPose.skinningMode
         val fits = palette.size == skin.joints.size * MATRIX_FLOATS
-        val pose = if (fits) player.updateIfChanged(delta) ?: return else player.update(delta)
+        val modeMatches = fits &&
+            (mode == SkinningMode.DualQuaternion) == DualQuaternionSkinning.isDualQuaternionMatrixSlot(palette, 0)
+        val pose = if (fits && modeMatches) player.updateIfChanged(delta) ?: return else player.update(delta)
         // In place when the palette fits: a new one per character per frame is garbage that lives a frame.
         skinnedPose.jointPalette = if (fits) {
-            pose.jointPalette(skin, palette)
+            pose.jointPalette(skin, palette, mode)
         } else {
-            pose.jointPalette(skin)
+            pose.jointPalette(skin, mode)
         }
     }
 

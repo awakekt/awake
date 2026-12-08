@@ -556,8 +556,10 @@ public final class com/awakekt/awake/scene/rendering/animation/SkinnedPose {
 	public final fun getJointPalette ()[F
 	public final fun getJointPosition (ILcom/awakekt/awake/core/math/Vec3f;)Lcom/awakekt/awake/core/math/Vec3f;
 	public static synthetic fun getJointPosition$default (Lcom/awakekt/awake/scene/rendering/animation/SkinnedPose;ILcom/awakekt/awake/core/math/Vec3f;ILjava/lang/Object;)Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getSkinningMode ()Lcom/awakekt/awake/core/animation/SkinningMode;
 	public fun hashCode ()I
 	public final fun setJointPalette ([F)V
+	public final fun setSkinningMode (Lcom/awakekt/awake/core/animation/SkinningMode;)V
 	public fun toString ()Ljava/lang/String;
 }
 

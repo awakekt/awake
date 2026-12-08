@@ -325,13 +325,9 @@ private fun skinnedSimpleLitTextured(
         val inNormal = ins.input(VertexSemantic.Normal)
         val joints = ins.input(VertexSemantic.JointIndices)
         val weights = ins.input(VertexSemantic.JointWeights)
-        val skinMatrix = let(
-            "skinMatrix",
-            weights.x * uniformPalette[joints.x] + weights.y * uniformPalette[joints.y] +
-                weights.z * uniformPalette[joints.z] + weights.w * uniformPalette[joints.w],
-        )
-        val position = let("skinnedPosition", skinMatrix * vec4(inPosition, 1f.lit))
-        val outNormal = let("skinnedNormal", skinMatrix * vec4(inNormal, 0f.lit))
+        val deformed = skinVertex(inPosition, inNormal, joints, weights) { slot -> uniformPalette[slot] }
+        val position = deformed.position
+        val outNormal = deformed.normal
         val world = let("worldPosition", model * position)
         out.position set (viewProjection * world)
         normal set (model * outNormal).xyz

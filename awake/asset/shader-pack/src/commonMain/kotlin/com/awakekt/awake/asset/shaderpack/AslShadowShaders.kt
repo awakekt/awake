@@ -243,14 +243,11 @@ private fun litShadow(
         if (skinned) {
             val joints = ins.input(VertexSemantic.JointIndices)
             val weights = ins.input(VertexSemantic.JointWeights)
-            fun palette(slot: AslExpr): AslExpr = jointPalettes!!.element(instance!!, slot)
-            val skinMatrix = let(
-                "skinMatrix",
-                weights.x * palette(joints.x) + weights.y * palette(joints.y) +
-                    weights.z * palette(joints.z) + weights.w * palette(joints.w),
-            )
-            localPosition = let("skinnedPosition", (skinMatrix * vec4(inPosition, 1f.lit)).xyz)
-            localNormal = let("skinnedNormal", (skinMatrix * vec4(inNormal, 0f.lit)).xyz)
+            val deformed = skinVertex(inPosition, inNormal, joints, weights) { slot ->
+                jointPalettes!!.element(instance!!, slot)
+            }
+            localPosition = deformed.position.xyz
+            localNormal = deformed.normal.xyz
             joint!!.jointColor set jointWeightsColor(joints, weights)
         } else {
             localPosition = inPosition

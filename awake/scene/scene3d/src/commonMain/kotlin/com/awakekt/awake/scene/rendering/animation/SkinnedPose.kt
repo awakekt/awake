@@ -5,6 +5,8 @@
  */
 package com.awakekt.awake.scene.rendering.animation
 
+import com.awakekt.awake.core.animation.DualQuaternionSkinning
+import com.awakekt.awake.core.animation.SkinningMode
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.scene.rendering.RenderSystem3D
@@ -21,6 +23,14 @@ import com.awakekt.awake.scene.rendering.mesh.MeshRenderer
 data class SkinnedPose(
     var jointPalette: FloatArray,
 ) {
+    /**
+     * Skinning deformation mode used when [AnimationSystem], [ModularSkeletalSystem], or
+     * [IkSystem] writes [jointPalette]. Defaults to [SkinningMode.Linear] for backwards
+     * compatibility; set to [SkinningMode.DualQuaternion] to preserve shoulder, elbow, wrist, and
+     * knee volume without matrix-averaging pinch.
+     */
+    var skinningMode: SkinningMode = SkinningMode.Linear
+
     /** Whether a renderer drew a mesh with this pose since [AnimationSystem] last ran. */
     internal var drawn = false
 
@@ -66,7 +76,11 @@ data class SkinnedPose(
     fun getJointMatrix(jointIndex: Int, out: Mat4): Mat4 {
         val offset = jointIndex * 16
         if (offset + 16 <= jointPalette.size) {
-            jointPalette.copyInto(out.data, destinationOffset = 0, startIndex = offset, endIndex = offset + 16)
+            if (DualQuaternionSkinning.isDualQuaternionMatrixSlot(jointPalette, offset)) {
+                DualQuaternionSkinning.decodeMatrixSlotToMatrix(jointPalette, offset, out.data, 0)
+            } else {
+                jointPalette.copyInto(out.data, destinationOffset = 0, startIndex = offset, endIndex = offset + 16)
+            }
         }
         return out
     }
