@@ -277,6 +277,7 @@ class PoseLandmarkSolver(
         landmarkLegLength: Float? = null,
     ) {
         outPose.resetToBindPose()
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
         val yawQuat = buildYawQuat(yawAlignmentRadians)
 
         val lHip = alignedPoint(frame, RigSlot.LeftUpperLeg, yawQuat)

@@ -203,6 +203,48 @@ class PoseLandmarkSolverTest {
         )
     }
 
+    @Test
+    fun neutralFramePreservesBindPoseWhenHipsHasRotatedRootAncestors() {
+        // Real glTF/3dsMax/Blender rigs wrap Hips under rotated Armature/RootNode ancestors!
+        val base = buildHumanoidRig(facingSign = 1f, scale = 1f)
+        val rootRot = Quat(0.70710677f, 0f, 0f, 0.70710677f) // +90 deg X
+        val wrapperRot = Quat(-0.5f, 0.5f, -0.5f, 0.5f) // -120 deg diagonal
+        val hipsCompRot = Quat(-0.5f, -0.5f, 0.5f, 0.5f) // compensates wrapper + root so Hips is upright
+        val shiftedBones = ArrayList<Bone>(base.bones.size + 2)
+        shiftedBones += Bone(Vec3f.ZERO, rootRot, Vec3f.ONE, null, listOf(1), "Armature")
+        shiftedBones += Bone(Vec3f.ZERO, wrapperRot, Vec3f.ONE, null, listOf(2), "RootWrapper")
+        for ((idx, b) in base.bones.withIndex()) {
+            val shiftedChildren = b.children.map { it + 2 }
+            shiftedBones += if (idx == 0) {
+                b.copy(rotation = hipsCompRot, children = shiftedChildren)
+            } else {
+                b.copy(children = shiftedChildren)
+            }
+        }
+        val wrappedRig = Skeleton(shiftedBones, roots = listOf(0))
+        val match = wrappedRig.matchProfile(RigProfile.Humanoid)
+        val solver = PoseLandmarkSolver(wrappedRig, match)
+
+        // Feed exact bind-pose world positions as landmarks -> every bone should stay at bind pose!
+        val bindPose = AnimationPose(wrappedRig)
+        val positions = match.slotToBone.mapValues { (_, boneIdx) -> boneWorldPos(wrappedRig, bindPose, boneIdx) }
+        val neutralFrame = HumanoidLandmarkFrame(timestampSeconds = 0f, positions = positions)
+        val outPose = AnimationPose(wrappedRig)
+        solver.solveFrame(neutralFrame, outPose)
+
+        val hipsBone = match.slotToBone[RigSlot.Hips]!!
+        val spineBone = match.slotToBone[RigSlot.Spine]!!
+        val headBone = match.slotToBone[RigSlot.Head]!!
+        for (boneIdx in listOf(hipsBone, spineBone, headBone)) {
+            val expected = wrappedRig.bones[boneIdx].rotation
+            val actual = outPose.boneRotation(boneIdx)
+            val dot = kotlin.math.abs(
+                expected.x * actual.x + expected.y * actual.y + expected.z * actual.z + expected.w * actual.w,
+            )
+            assertTrue(dot > 0.999f, "Bone $boneIdx (${wrappedRig.bones[boneIdx].name}) drifted from bind: dot=$dot expected=$expected actual=$actual")
+        }
+    }
+
     private companion object {
         fun buildHumanoidRig(facingSign: Float, scale: Float): Skeleton {
             // Left is +X when facing +Z, and -X when facing -Z (right-handed anatomical symmetry).
