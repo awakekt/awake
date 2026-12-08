@@ -48,8 +48,14 @@ class DualQuaternionSceneSystemTest {
                     sampler = com.awakekt.awake.core.animation.AnimationSampler(
                         times = floatArrayOf(0f, 1f),
                         values = floatArrayOf(
-                            0f, 0f, 0f, 1f,
-                            0f, sin((PI * 0.4).toFloat()), 0f, cos((PI * 0.4).toFloat()),
+                            0f,
+                            0f,
+                            0f,
+                            1f,
+                            0f,
+                            sin((PI * 0.4).toFloat()),
+                            0f,
+                            cos((PI * 0.4).toFloat()),
                         ),
                         componentsPerKeyframe = 4,
                     ),
