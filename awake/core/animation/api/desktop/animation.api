@@ -114,6 +114,25 @@ public final class com/awakekt/awake/core/animation/AnimationRetargetKt {
 	public static final fun retarget (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skeleton;)Lcom/awakekt/awake/core/animation/AnimationClip;
 }
 
+public final class com/awakekt/awake/core/animation/AnimationRetargeter {
+	public static final field Companion Lcom/awakekt/awake/core/animation/AnimationRetargeter$Companion;
+	public fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RetargetMapping;Lcom/awakekt/awake/core/animation/RetargetConfig;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RetargetMapping;Lcom/awakekt/awake/core/animation/RetargetConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getConfig ()Lcom/awakekt/awake/core/animation/RetargetConfig;
+	public final fun getMapping ()Lcom/awakekt/awake/core/animation/RetargetMapping;
+	public final fun getResolvedTranslationScale ()F
+	public final fun getSourceSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun getTargetSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun retargetClip (Lcom/awakekt/awake/core/animation/AnimationClip;FLjava/lang/String;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun retargetClip$default (Lcom/awakekt/awake/core/animation/AnimationRetargeter;Lcom/awakekt/awake/core/animation/AnimationClip;FLjava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public final fun retargetPose (Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/animation/AnimationPose;)V
+}
+
+public final class com/awakekt/awake/core/animation/AnimationRetargeter$Companion {
+	public final fun fromProfile (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RigProfile;Lcom/awakekt/awake/core/animation/RetargetConfig;)Lcom/awakekt/awake/core/animation/AnimationRetargeter;
+	public static synthetic fun fromProfile$default (Lcom/awakekt/awake/core/animation/AnimationRetargeter$Companion;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RigProfile;Lcom/awakekt/awake/core/animation/RetargetConfig;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationRetargeter;
+}
+
 public final class com/awakekt/awake/core/animation/AnimationSampler {
 	public fun <init> ([F[FI)V
 	public final fun component1 ()[F
@@ -402,6 +421,32 @@ public final class com/awakekt/awake/core/animation/FreeLocomotionConfig {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/core/animation/HumanoidLandmarkFrame {
+	public static final field Companion Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame$Companion;
+	public fun <init> (FLjava/util/Map;Ljava/util/Map;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)V
+	public synthetic fun <init> (FLjava/util/Map;Ljava/util/Map;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()Ljava/util/Map;
+	public final fun component3 ()Ljava/util/Map;
+	public final fun component4 ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun component5 ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun copy (FLjava/util/Map;Ljava/util/Map;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;FLjava/util/Map;Ljava/util/Map;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConfidences ()Ljava/util/Map;
+	public final fun getHeadForward ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getHeadLeft ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getPositions ()Ljava/util/Map;
+	public final fun getTimestampSeconds ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/HumanoidLandmarkFrame$Companion {
+	public final fun fromMediaPipeWorldLandmarks ([FF[FZZ)Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;
+	public static synthetic fun fromMediaPipeWorldLandmarks$default (Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame$Companion;[FF[FZZILjava/lang/Object;)Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;
+}
+
 public abstract interface class com/awakekt/awake/core/animation/IkJointConstraint {
 }
 
@@ -434,6 +479,33 @@ public final class com/awakekt/awake/core/animation/IkJointConstraint$Hinge : co
 public final class com/awakekt/awake/core/animation/IkJointConstraint$None : com/awakekt/awake/core/animation/IkJointConstraint {
 	public static final field INSTANCE Lcom/awakekt/awake/core/animation/IkJointConstraint$None;
 	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/LandmarkSolveConfig {
+	public fun <init> ()V
+	public fun <init> (FFZZFLjava/lang/Float;FLcom/awakekt/awake/core/math/Vec3f;)V
+	public synthetic fun <init> (FFZZFLjava/lang/Float;FLcom/awakekt/awake/core/math/Vec3f;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()Z
+	public final fun component4 ()Z
+	public final fun component5 ()F
+	public final fun component6 ()Ljava/lang/Float;
+	public final fun component7 ()F
+	public final fun component8 ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun copy (FFZZFLjava/lang/Float;FLcom/awakekt/awake/core/math/Vec3f;)Lcom/awakekt/awake/core/animation/LandmarkSolveConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/LandmarkSolveConfig;FFZZFLjava/lang/Float;FLcom/awakekt/awake/core/math/Vec3f;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/LandmarkSolveConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlignInitialFacingToTarget ()Z
+	public final fun getAutoScaleHipsTranslation ()Z
+	public final fun getGroundFloorY ()Ljava/lang/Float;
+	public final fun getHipTranslationScale ()F
+	public final fun getMaxHeadAngleRadians ()F
+	public final fun getMinConfidence ()F
+	public final fun getSmoothingAlpha ()F
+	public final fun getTargetForward ()Lcom/awakekt/awake/core/math/Vec3f;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -531,6 +603,82 @@ public final class com/awakekt/awake/core/animation/LookAtIkSolver {
 	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
 	public final fun solve (Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;F)V
 	public static synthetic fun solve$default (Lcom/awakekt/awake/core/animation/LookAtIkSolver;Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/PoseLandmarkSolver {
+	public fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RigProfileMatch;Lcom/awakekt/awake/core/animation/LandmarkSolveConfig;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RigProfileMatch;Lcom/awakekt/awake/core/animation/LandmarkSolveConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun buildClip (Ljava/util/List;Ljava/lang/String;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun buildClip$default (Lcom/awakekt/awake/core/animation/PoseLandmarkSolver;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public final fun computeInitialYawAlignment (Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;)F
+	public final fun getConfig ()Lcom/awakekt/awake/core/animation/LandmarkSolveConfig;
+	public final fun getProfileMatch ()Lcom/awakekt/awake/core/animation/RigProfileMatch;
+	public final fun getTargetSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun solveFrame (Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;Lcom/awakekt/awake/core/animation/AnimationPose;FLcom/awakekt/awake/core/math/Vec3f;Ljava/lang/Float;)V
+	public static synthetic fun solveFrame$default (Lcom/awakekt/awake/core/animation/PoseLandmarkSolver;Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;Lcom/awakekt/awake/core/animation/AnimationPose;FLcom/awakekt/awake/core/math/Vec3f;Ljava/lang/Float;ILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/RetargetConfig {
+	public fun <init> ()V
+	public fun <init> (Lcom/awakekt/awake/core/math/Quat;ZZLjava/lang/Float;Z)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/math/Quat;ZZLjava/lang/Float;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/awakekt/awake/core/math/Quat;
+	public final fun component2 ()Z
+	public final fun component3 ()Z
+	public final fun component4 ()Ljava/lang/Float;
+	public final fun component5 ()Z
+	public final fun copy (Lcom/awakekt/awake/core/math/Quat;ZZLjava/lang/Float;Z)Lcom/awakekt/awake/core/animation/RetargetConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/RetargetConfig;Lcom/awakekt/awake/core/math/Quat;ZZLjava/lang/Float;ZILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RetargetConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlignRestLimbDirections ()Z
+	public final fun getPreserveUnmappedTargetBindPose ()Z
+	public final fun getRetargetRootTranslation ()Z
+	public final fun getSourceToTargetRotation ()Lcom/awakekt/awake/core/math/Quat;
+	public final fun getTranslationScale ()Ljava/lang/Float;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/RetargetMapping {
+	public static final field Companion Lcom/awakekt/awake/core/animation/RetargetMapping$Companion;
+	public fun <init> (Ljava/util/Map;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/Map;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/Map;
+	public final fun component2 ()Ljava/lang/Integer;
+	public final fun component3 ()Ljava/lang/Integer;
+	public final fun component4 ()Ljava/util/List;
+	public final fun copy (Ljava/util/Map;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/util/List;)Lcom/awakekt/awake/core/animation/RetargetMapping;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/RetargetMapping;Ljava/util/Map;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/util/List;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RetargetMapping;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHipsSourceBone ()Ljava/lang/Integer;
+	public final fun getHipsTargetBone ()Ljava/lang/Integer;
+	public final fun getRestDirectionPairs ()Ljava/util/List;
+	public final fun getSourceToTargetBone ()Ljava/util/Map;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/RetargetMapping$Companion {
+	public final fun fromProfile (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RigProfile;)Lcom/awakekt/awake/core/animation/RetargetMapping;
+	public static synthetic fun fromProfile$default (Lcom/awakekt/awake/core/animation/RetargetMapping$Companion;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/RigProfile;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RetargetMapping;
+	public final fun fromProfileMatches (Lcom/awakekt/awake/core/animation/RigProfileMatch;Lcom/awakekt/awake/core/animation/RigProfileMatch;)Lcom/awakekt/awake/core/animation/RetargetMapping;
+}
+
+public final class com/awakekt/awake/core/animation/RetargetMapping$RestDirectionPair {
+	public fun <init> (IIII)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy (IIII)Lcom/awakekt/awake/core/animation/RetargetMapping$RestDirectionPair;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/RetargetMapping$RestDirectionPair;IIIIILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RetargetMapping$RestDirectionPair;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSourceBone ()I
+	public final fun getSourceChildBone ()I
+	public final fun getTargetBone ()I
+	public final fun getTargetChildBone ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/awakekt/awake/core/animation/RigAnatomyOrderRule {

@@ -305,6 +305,36 @@ public final class com/awakekt/awake/core/geometry/QuadSimplifierKt {
 	public static synthetic fun simplifyQuads$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZLcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
 }
 
+public final class com/awakekt/awake/core/geometry/SkinWeightTransferConfig {
+	public fun <init> ()V
+	public fun <init> (IIFIFF)V
+	public synthetic fun <init> (IIFIFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()F
+	public final fun component4 ()I
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun copy (IIFIFF)Lcom/awakekt/awake/core/geometry/SkinWeightTransferConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/SkinWeightTransferConfig;IIFIFFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/SkinWeightTransferConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlendNeighbors ()I
+	public final fun getDistanceFalloffPower ()F
+	public final fun getMaxInfluences ()I
+	public final fun getSmoothingIterations ()I
+	public final fun getSmoothingStrength ()F
+	public final fun getWeldTolerance ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/SkinWeightTransferKt {
+	public static final fun smoothSkinWeights (Lcom/awakekt/awake/core/geometry/MeshGeometry;IFF)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static synthetic fun smoothSkinWeights$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;IFFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static final fun transferSkinWeights (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/SkinWeightTransferConfig;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static synthetic fun transferSkinWeights$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/SkinWeightTransferConfig;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+}
+
 public final class com/awakekt/awake/core/geometry/VertexAttribute {
 	public fun <init> (Lcom/awakekt/awake/core/geometry/VertexSemantic;Lcom/awakekt/awake/core/geometry/GpuDataShape;I)V
 	public final fun component1 ()Lcom/awakekt/awake/core/geometry/VertexSemantic;
