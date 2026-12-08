@@ -23,6 +23,7 @@ import com.awakekt.awake.scene.rendering.mesh.LodLevel
 import com.awakekt.awake.scene.rendering.mesh.MeshRenderer
 import com.awakekt.awake.scene.rendering.mesh.SceneMeshRenderer
 import com.awakekt.awake.scene.rendering.mesh.SceneRenderableRequest
+import com.awakekt.awake.scene.rendering.mesh.isDetailPinned
 import kotlinx.coroutines.CoroutineScope
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -90,35 +91,33 @@ class SceneAssetLibrary(
     private val retainedMeshBudgetBytes: Long = 0,
     private val textureFactories: Map<String, SceneTextureFactory> = emptyMap(),
 ) {
-    private val meshes = linkedMapOf<String, Mesh>()
-    private val materials = linkedMapOf<String, Material>()
-    private val meshHolders = mutableMapOf<String, Int>()
-    private val materialHolders = mutableMapOf<String, Int>()
+    // Bound by the scene session on its frame thread; checks builds there in debug builds.
+    internal val frameThread = FrameThreadGuard()
 
-    /**
-     * Shared GPU materials keyed by resolver content key and active mip-skip, reference-counted by
-     * distinct live material names in [materials] so identical texture sets upload once and stay
-     * alive until the last referencing material name is released.
-     */
-    private val sharedMaterials = linkedMapOf<SharedMaterialKey, Material>()
-    private val sharedMaterialHolders = mutableMapOf<SharedMaterialKey, Int>()
-    private val materialSharedKeys = mutableMapOf<String, SharedMaterialKey>()
+    private val meshes = linkedMapOf<String, Mesh>()
+    private val meshHolders = mutableMapOf<String, Int>()
+    private val materialStore = SceneMaterialStore(
+        materialFactories = materialFactories,
+        dynamicResolvers = dynamicResolvers,
+        frameThread = frameThread,
+        initialMaxRetainedMaterials = defaultRetainedMaterialLimit(retainedMeshBudgetBytes),
+    )
 
     /** Released meshes kept for reuse, eldest first -- `LinkedHashMap` iteration order IS the
      * eviction order, so re-inserting on release is what makes this least-recently-released. */
     private val retainedMeshes = linkedMapOf<String, Mesh>()
 
-    /**
-     * Released GPU materials kept for reuse when [retainedMeshBudgetBytes] is positive, keyed by
-     * [NamedMaterialKey] or [SharedMaterialKey] in least-recently-released order. Bounded by
-     * [maxRetainedMaterials], cleared on [trimMemory] and [dispose].
-     */
-    private val retainedMaterials = linkedMapOf<Any, Material>()
-    internal var maxRetainedMaterials: Int = defaultRetainedMaterialLimit(retainedMeshBudgetBytes)
-    private var lastTextureMipSkip: Int = 0
+    internal var maxRetainedMaterials: Int
+        get() = materialStore.pool.maxRetainedMaterials
+        set(value) {
+            materialStore.pool.maxRetainedMaterials = value
+        }
 
-    // How many times [resolve] took holds for each request, so [releaseRenderable] gives back exactly those.
-    private val resolvedRequests = mutableMapOf<SceneRenderableRequest, Int>()
+    // Exact mip-skip holds [resolve] took for each request, so [releaseRenderable] gives back exactly those.
+    private val resolvedRequests = mutableMapOf<SceneRenderableRequest, ResolvedRequestHolds>()
+    private var resolvedRequestsRevision = 0
+    private val detailPinMaterials = SceneDetailPinMaterials(this)
+    private var sessionScope: CoroutineScope? = null
 
     // The first part of each model, under each parent, to get levels: its other parts follow it.
     private val levelLeaders = mutableMapOf<Pair<Entity, String>, Entity>()
@@ -160,9 +159,6 @@ class SceneAssetLibrary(
 
     // The open prewarms; see [prewarm].
     internal val prewarms = ScenePrewarmQueue(this)
-
-    // Bound by the scene session on its frame thread; checks builds there in debug builds.
-    internal val frameThread = FrameThreadGuard()
 
     /**
      * Supplies decoded image data registered under [name]; the sprite render batch caches and owns its
@@ -339,51 +335,24 @@ class SceneAssetLibrary(
      * whose shared GPU material is already live or retained at [mipSkip], or one its resolver has
      * nothing to load for.
      */
-    internal fun loadMaterial(name: String, scope: CoroutineScope, mipSkip: () -> Int = { 0 }): SceneMeshLoad? {
-        val resolver = resolverForMaterialLoad(name) ?: return null
-        val hasShared = (sharedMaterials.isNotEmpty() || retainedMaterials.isNotEmpty()) &&
-            resolver.sharedMaterialKey(name)?.let { key ->
-                val activeMipSkip = mipSkip()
-                lastTextureMipSkip = activeMipSkip
-                val sharedKey = SharedMaterialKey(key, activeMipSkip)
-                sharedKey in sharedMaterials || sharedKey in retainedMaterials
-            } == true
-        return if (hasShared) null else resolver.loadMaterial(name, scope)
-    }
+    internal fun loadMaterial(name: String, scope: CoroutineScope, mipSkip: () -> Int = { 0 }): SceneMeshLoad? =
+        materialStore.loadMaterial(name, scope, mipSkip())
 
     /** Zero-allocation overload for [ScenePrewarmQueue], reading mip-skip lazily from [runtime]. */
     internal fun loadMaterial(name: String, scope: CoroutineScope, runtime: SceneAppLifecycleRuntime): SceneMeshLoad? {
-        val resolver = resolverForMaterialLoad(name) ?: return null
-        val hasShared = (sharedMaterials.isNotEmpty() || retainedMaterials.isNotEmpty()) &&
-            resolver.sharedMaterialKey(name)?.let { key ->
-                val activeMipSkip = runtime.renderer.textureMipSkip
-                lastTextureMipSkip = activeMipSkip
-                val sharedKey = SharedMaterialKey(key, activeMipSkip)
-                sharedKey in sharedMaterials || sharedKey in retainedMaterials
-            } == true
-        return if (hasShared) null else resolver.loadMaterial(name, scope)
-    }
-
-    private fun resolverForMaterialLoad(name: String): SceneAssetResolver? {
-        val isHeld = name in materialFactories || name in materials
-        val isRetained = retainedMaterials.isNotEmpty() && NamedMaterialKey(name) in retainedMaterials
-        if (isHeld || isRetained) return null
-        var found: SceneAssetResolver? = null
-        for (i in 0 until dynamicResolvers.size) {
-            val resolver = dynamicResolvers[i]
-            if (resolver.canResolveMaterial(name)) {
-                found = resolver
-                break
-            }
-        }
-        return found
+        val activeMipSkip = runtime.activeTextureMipSkip()
+        materialStore.lastTextureMipSkip = activeMipSkip
+        return materialStore.loadMaterial(name, scope, activeMipSkip)
     }
 
     /** Whether [key] draws through a renderer factory of its own, so it holds nothing to prewarm. */
     internal fun hasCustomRenderer(key: SceneRenderableKey): Boolean = key in rendererFactories
 
     /** Gives each resolver the session's scope, where it runs what it loads off the frame. */
-    internal fun attach(sessionScope: CoroutineScope) = dynamicResolvers.forEach { it.attach(sessionScope) }
+    internal fun attach(sessionScope: CoroutineScope) {
+        this.sessionScope = sessionScope
+        dynamicResolvers.forEach { it.attach(sessionScope) }
+    }
 
     /** Has [uploads] let go of what it made from a texture each time [forgetTexture] or [forgetTextures] forgets it. */
     internal fun addTextureUploads(uploads: SceneTextureUploads) {
@@ -416,64 +385,22 @@ class SceneAssetLibrary(
     /** The name a live [mesh] was built under, or null when this library didn't build it. */
     fun meshName(mesh: Mesh): String? = meshes.entries.firstOrNull { it.value === mesh }?.key
 
-    /** Builds [name] on first use and takes a reference to it; see [releaseMaterial]. */
+    /** Builds [name] on first use at the renderer's active `textureMipSkip` and takes a reference to it; see [releaseMaterial]. */
     fun requireMaterial(runtime: SceneAppLifecycleRuntime, name: String): Material {
-        frameThread.check("SceneAssetLibrary.requireMaterial")
-        val revived = if (retainedMaterials.isNotEmpty()) retainedMaterials.remove(NamedMaterialKey(name)) else null
-        val material = revived?.also {
-            materials[name] = it
-        } ?: materials.getOrPut(name) { resolveMaterial(runtime, name) }
-        materialHolders[name] = (materialHolders[name] ?: 0) + 1
-        return material
+        val mipSkip = runtime.activeTextureMipSkip()
+        materialStore.lastTextureMipSkip = mipSkip
+        return materialStore.requireMaterial(runtime, name, mipSkip)
     }
 
-    private fun resolveMaterial(runtime: SceneAppLifecycleRuntime, name: String): Material {
-        materialFactories[name]?.let { return it(runtime) }
-        for (i in 0 until dynamicResolvers.size) {
-            resolveMaterialFromResolver(dynamicResolvers[i], runtime, name)?.let { return it }
-        }
-        error("No scene material named '$name' is registered or could be resolved by installed plugins.")
-    }
+    /**
+     * Builds [name] on first use at [mipSkip] (clamped to valid mip-skip levels) and takes a
+     * reference to it. Callers that pass an explicit [mipSkip] release with the matching
+     * [releaseMaterial] overload.
+     */
+    fun requireMaterial(runtime: SceneAppLifecycleRuntime, name: String, mipSkip: Int): Material =
+        materialStore.requireMaterial(runtime, name, mipSkip)
 
-    private fun resolveMaterialFromResolver(
-        resolver: SceneAssetResolver,
-        runtime: SceneAppLifecycleRuntime,
-        name: String,
-    ): Material? {
-        if (!resolver.canResolveMaterial(name)) return null
-        val contentKey = resolver.sharedMaterialKey(name)
-        val existing = contentKey?.let { key ->
-            val mipSkip = runtime.renderer.textureMipSkip
-            lastTextureMipSkip = mipSkip
-            val sharedKey = SharedMaterialKey(key, mipSkip)
-            sharedMaterials[sharedKey]?.also {
-                sharedMaterialHolders[sharedKey] = (sharedMaterialHolders[sharedKey] ?: 0) + 1
-                materialSharedKeys[name] = sharedKey
-                resolver.onMaterialReused(name)
-            } ?: retainedMaterials.remove(sharedKey)?.also { revived ->
-                sharedMaterials[sharedKey] = revived
-                sharedMaterialHolders[sharedKey] = 1
-                materialSharedKeys[name] = sharedKey
-                resolver.onMaterialReused(name)
-            }
-        }
-        return existing ?: resolver.createMaterial(runtime, name)?.also { resolved ->
-            // Re-query after creation so a fallback upload (e.g. plain white after a decode error)
-            // is never cached under the original content key.
-            val createdContentKey = resolver.sharedMaterialKey(name)
-            if (createdContentKey != null) {
-                val mipSkip = runtime.renderer.textureMipSkip
-                lastTextureMipSkip = mipSkip
-                val createdKey = SharedMaterialKey(createdContentKey, mipSkip)
-                retainedMaterials.remove(createdKey)?.destroy()
-                if (createdKey !in sharedMaterials) {
-                    sharedMaterials[createdKey] = resolved
-                    sharedMaterialHolders[createdKey] = 1
-                    materialSharedKeys[name] = createdKey
-                }
-            }
-        }
-    }
+    internal fun addMaterialHold(name: String, mipSkip: Int) = materialStore.addMaterialHold(name, mipSkip)
 
     /**
      * Drops one reference to [name], destroying the mesh when the last holder lets go.
@@ -542,7 +469,7 @@ class SceneAssetLibrary(
      */
     fun trimMemory() {
         trimRetainedMeshes(0L)
-        trimRetainedMaterials(0)
+        materialStore.pool.trimRetained(0)
         dynamicResolvers.forEach { it.trimMemory() }
         audioClips?.trimMemory()
         particleImages?.trimMemory()
@@ -551,23 +478,10 @@ class SceneAssetLibrary(
     /** Whether [name] is released but still kept for reuse. */
     fun isMeshRetained(name: String): Boolean = name in retainedMeshes
 
-    internal fun retainedMaterialCount(): Int = retainedMaterials.size
+    internal fun retainedMaterialCount(): Int = materialStore.pool.retainedCount
 
-    internal fun isMaterialRetained(name: String): Boolean {
-        if (retainedMaterials.isEmpty()) return false
-        var retained = NamedMaterialKey(name) in retainedMaterials
-        if (!retained) {
-            for (i in 0 until dynamicResolvers.size) {
-                val resolver = dynamicResolvers[i]
-                val key = if (resolver.canResolveMaterial(name)) resolver.sharedMaterialKey(name) else null
-                if (key != null && SharedMaterialKey(key, lastTextureMipSkip) in retainedMaterials) {
-                    retained = true
-                    break
-                }
-            }
-        }
-        return retained
-    }
+    internal fun isMaterialRetained(name: String, mipSkip: Int = materialStore.lastTextureMipSkip): Boolean =
+        materialStore.pool.isRetained(name, mipSkip)
 
     /**
      * Whether mesh [name] is built now, held by a renderer or retained, so a renderer can take it with
@@ -579,73 +493,48 @@ class SceneAssetLibrary(
      * Whether material [name] is built now, held by a renderer or retained for reuse, so a renderer
      * can take it with nothing read first.
      */
-    fun isMaterialBuilt(name: String): Boolean = name in materials || isMaterialRetained(name)
+    fun isMaterialBuilt(name: String): Boolean = materialStore.isBuilt(name)
+
+    /** Whether material [name] is built or retained at [mipSkip]. */
+    fun isMaterialBuilt(name: String, mipSkip: Int): Boolean = materialStore.isBuilt(name, mipSkip)
 
     /**
-     * Drops one reference to [name], releasing the underlying GPU material when no material name
+     * Whether [request]'s material is already built, shared, or retained at the mip-skip [resolve]
+     * will use for [request] (`0` when detail-pinned, otherwise the renderer's `textureMipSkip`).
+     */
+    fun isMaterialBuiltFor(runtime: SceneAppLifecycleRuntime, request: SceneRenderableRequest): Boolean =
+        materialStore.isBuiltOrShared(request.meshRenderer.material, targetMaterialMipSkip(runtime, request))
+
+    /** Target mip-skip [resolve] uses for [request]: `0` for detail-pinned entities, else the renderer's `textureMipSkip`. */
+    internal fun targetMaterialMipSkip(runtime: SceneAppLifecycleRuntime, request: SceneRenderableRequest): Int {
+        val rendererMipSkip = runtime.activeTextureMipSkip()
+        materialStore.lastTextureMipSkip = rendererMipSkip
+        val pinned = rendererMipSkip > 0 && runtime.session.hasWorld && runtime.world.isAlive(request.entity) &&
+            runtime.world.isDetailPinned(request.entity)
+        return if (pinned) 0 else rendererMipSkip
+    }
+
+    /**
+     * Drops one reference to [name], releasing the underlying GPU material when no material entry
      * still holds it (see [SceneAssetResolver.sharedMaterialKey]). When [retainedMeshBudgetBytes]
      * is positive, the released material is retained in the bounded LRU cache for reuse across cell
      * seams rather than immediately destroyed.
      *
      * @return true when this call released the last holder of the underlying GPU material.
      */
-    fun releaseMaterial(name: String): Boolean {
-        val count = checkNotNull(materialHolders[name]) {
-            "Released '$name', which nothing is holding. An unbalanced release is how a live GPU " +
-                "resource gets destroyed while something still draws it."
-        }
-        if (count > 1) {
-            materialHolders[name] = count - 1
-            return false
-        }
-        materialHolders.remove(name)
-        val material = materials.remove(name)
-        return material != null && releaseUnderlyingMaterial(name, material)
-    }
+    fun releaseMaterial(name: String): Boolean = materialStore.releaseMaterial(name)
 
-    private fun releaseUnderlyingMaterial(name: String, material: Material): Boolean {
-        val sharedKey = materialSharedKeys.remove(name)
-        val releasedLastHolder = if (sharedKey == null) {
-            true
-        } else {
-            val sharedCount = sharedMaterialHolders[sharedKey] ?: 0
-            if (sharedCount > 1) {
-                sharedMaterialHolders[sharedKey] = sharedCount - 1
-                false
-            } else {
-                sharedMaterialHolders.remove(sharedKey)
-                sharedMaterials.remove(sharedKey)
-                true
-            }
-        }
-        if (!releasedLastHolder) return false
-        if (maxRetainedMaterials > 0) {
-            retainMaterial(sharedKey ?: NamedMaterialKey(name), material)
-        } else {
-            material.destroy()
-        }
-        return true
-    }
-
-    private fun retainMaterial(key: Any, material: Material) {
-        retainedMaterials.remove(key)?.destroy()
-        retainedMaterials[key] = material
-        trimRetainedMaterials(maxRetainedMaterials)
-    }
-
-    private fun trimRetainedMaterials(targetCount: Int) {
-        val cap = targetCount.coerceAtLeast(0)
-        while (retainedMaterials.size > cap && retainedMaterials.isNotEmpty()) {
-            val eldest = retainedMaterials.keys.first()
-            retainedMaterials.remove(eldest)?.destroy()
-        }
-    }
+    /** Drops one reference to [name] at [mipSkip]; see [requireMaterial]. */
+    fun releaseMaterial(name: String, mipSkip: Int): Boolean = materialStore.releaseMaterial(name, mipSkip)
 
     /** How many holders [name] has, for a test or a diagnostic. Zero when it is not loaded. */
     fun meshHolderCount(name: String): Int = meshHolders[name] ?: 0
 
-    /** [meshHolderCount] for materials. */
-    fun materialHolderCount(name: String): Int = materialHolders[name] ?: 0
+    /** [meshHolderCount] for materials across all mip-skip variants. */
+    fun materialHolderCount(name: String): Int = materialStore.holderCount(name)
+
+    /** [meshHolderCount] for [name] at [mipSkip]. */
+    fun materialHolderCount(name: String, mipSkip: Int): Int = materialStore.holderCount(name, mipSkip)
 
     private fun <T> release(
         name: String,
@@ -686,14 +575,26 @@ class SceneAssetLibrary(
             return runtime.customRenderer()
         }
         val mesh = requireMesh(runtime, key.mesh)
+        val pinned = runtime.session.hasWorld && runtime.world.isAlive(request.entity) &&
+            runtime.world.isDetailPinned(request.entity)
+        val rendererMipSkip = runtime.activeTextureMipSkip()
+        materialStore.lastTextureMipSkip = rendererMipSkip
+        val targetMipSkip = if (pinned) 0 else rendererMipSkip
         var material: Material? = null
         try {
-            material = requireMaterial(runtime, key.material)
+            material = requireMaterial(runtime, key.material, targetMipSkip)
         } finally {
             // A material that fails to build leaves nothing holding the mesh it was paired with.
             if (material == null) releaseMesh(key.mesh)
         }
-        resolvedRequests[request] = (resolvedRequests[request] ?: 0) + 1
+        val existingHold = resolvedRequests[request]
+        if (existingHold != null) {
+            existingHold.add(targetMipSkip)
+        } else {
+            resolvedRequests[request] = ResolvedRequestHolds(targetMipSkip)
+        }
+        resolvedRequestsRevision++
+        detailPinMaterials.noteResolved(request, pinned, targetMipSkip, rendererMipSkip)
         attachLevels(runtime, request, mesh, checkNotNull(material))
         return MeshRenderer(
             mesh = mesh,
@@ -711,17 +612,31 @@ class SceneAssetLibrary(
     }
 
     /**
+     * Synchronizes resolved renderables whose [com.awakekt.awake.scene.rendering.mesh.DetailPin]
+     * state changed at runtime, upgrading newly pinned entities to full-resolution (`mipSkip = 0`)
+     * materials and downgrading previously upgraded entities once their pin is removed.
+     */
+    internal fun syncDetailPinMaterials(runtime: SceneAppLifecycleRuntime) {
+        detailPinMaterials.sync(runtime, sessionScope, resolvedRequests, resolvedRequestsRevision)
+    }
+
+    /**
      * Gives back the mesh and material holds [resolve] took for [request], so a scene that unloads
      * frees what it drew. A request [resolve] never built, or built through a custom renderer
      * factory, holds nothing and is ignored.
      */
     fun releaseRenderable(request: SceneRenderableRequest) {
-        val count = resolvedRequests[request] ?: return
-        if (count > 1) resolvedRequests[request] = count - 1 else resolvedRequests.remove(request)
+        val holds = resolvedRequests[request] ?: return
+        val releasedMipSkip = holds.removeLast()
+        if (holds.isEmpty) {
+            resolvedRequests.remove(request)
+            detailPinMaterials.onRelease(request)
+        }
+        resolvedRequestsRevision++
         releaseMesh(request.meshRenderer.mesh)
         levelsOf(request.meshRenderer.mesh)?.meshes?.forEach(::releaseMesh)
         levelLeaders.values.removeAll { it == request.entity }
-        releaseMaterial(request.meshRenderer.material)
+        releaseMaterial(request.meshRenderer.material, releasedMipSkip)
     }
 
     internal fun levelsOf(mesh: String): SceneMeshLevels? =
@@ -773,26 +688,20 @@ class SceneAssetLibrary(
      * double-destroy it. Every open [ScenePrewarm] stops, and its [ScenePrewarm.await] throws.
      */
     fun dispose() {
-        // Before the caches clear, so no prewarm releases what this destroys.
+        // Before the caches clear, so no prewarm or refresh releases what this destroys.
         prewarms.dispose()
+        detailPinMaterials.dispose()
+        sessionScope = null
         meshes.values.forEach { mesh -> mesh.destroy() }
         retainedMeshes.values.forEach { mesh -> mesh.destroy() }
-        for ((name, material) in materials) {
-            if (name !in materialSharedKeys) material.destroy()
-        }
-        sharedMaterials.values.forEach { material -> material.destroy() }
-        retainedMaterials.values.forEach { material -> material.destroy() }
+        materialStore.dispose()
         meshes.clear()
         retainedMeshes.clear()
         retainedBytes = 0
-        materials.clear()
-        sharedMaterials.clear()
-        retainedMaterials.clear()
-        sharedMaterialHolders.clear()
-        materialSharedKeys.clear()
         meshHolders.clear()
-        materialHolders.clear()
         resolvedRequests.clear()
+        resolvedRequestsRevision = 0
+        levelLeaders.clear()
     }
 
     /** Device-scaled retained-mesh budget recommendations for streamed scenes. */
@@ -835,12 +744,6 @@ class SceneAssetLibrary(
         }
     }
 }
-
-/** Immutable cache key for a shared GPU material: content digest key plus upload mip-skip. */
-private data class SharedMaterialKey(val key: String, val mipSkip: Int)
-
-/** Immutable cache key for a non-shared GPU material retained by exact name. */
-private data class NamedMaterialKey(val name: String)
 
 /** Textures asked to be forgotten, by name, or all of them; replaced whole, never changed in place. */
 private class ForgetRequests(val names: Set<String>, val all: Boolean)

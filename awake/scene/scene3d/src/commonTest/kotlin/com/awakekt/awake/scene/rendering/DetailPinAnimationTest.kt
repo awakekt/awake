@@ -19,6 +19,7 @@ import com.awakekt.awake.core.math.Quat
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.ecs.Entity
 import com.awakekt.awake.ecs.World
+import com.awakekt.awake.scene.core.transform.Transform
 import com.awakekt.awake.scene.rendering.animation.AnimationSystem
 import com.awakekt.awake.scene.rendering.animation.AnimationUpdateRate
 import com.awakekt.awake.scene.rendering.animation.Animator
@@ -58,6 +59,19 @@ class DetailPinAnimationTest {
         val poses = posesOver(world, listOf(character, mount), frames = 30)
 
         assertEquals(30, poses.getValue(mount))
+    }
+
+    @Test
+    fun aTransformChildOfAPinnedEntityIsPosedEveryFrame() {
+        val world = World()
+        val player = world.create().also {
+            world.add(it, Transform())
+            world.add(it, DetailPin)
+        }
+        val body = skinned(world).also { world.add(it, Transform(parent = player)) }
+        val poses = posesOver(world, listOf(body), frames = 30)
+
+        assertEquals(30, poses.getValue(body))
     }
 
     @Test

@@ -81,6 +81,22 @@ class DetailPinDrawTest {
         assertEquals(FAR_LEVEL, level(loose), "a disabled attachment carries no pin")
     }
 
+    @Test
+    fun aTransformChildOfAPinnedEntityIsPinned() {
+        camera()
+        val player = world.create().also {
+            world.add(it, Transform())
+            world.add(it, DetailPin)
+        }
+        val bodyRoot = world.create().also { world.add(it, Transform(parent = player)) }
+        val hat = model(z = FAR).also { world.get<Transform>(it)!!.parent = bodyRoot }
+        val other = model(z = FAR, x = 2f)
+        system.update(world, DELTA)
+
+        assertEquals(0, level(hat), "transform child of a pinned hierarchy draws level 0")
+        assertEquals(FAR_LEVEL, level(other), "unpinned sibling draws far level")
+    }
+
     private fun level(entity: Entity): Int = group(entity).activeLevel
 
     private fun group(entity: Entity): LodGroup = requireNotNull(world.get<LodGroup>(entity))

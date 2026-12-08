@@ -188,8 +188,9 @@ internal class ScenePrewarmQueue(private val library: SceneAssetLibrary) {
         var uploaded = 0L
         try {
             uploaded += hold(prewarm, key.mesh)
-            library.requireMaterial(prewarm.runtime, key.material)
-            prewarm.heldMaterials += key.material
+            val mipSkip = prewarm.runtime.activeTextureMipSkip()
+            library.requireMaterial(prewarm.runtime, key.material, mipSkip)
+            prewarm.heldMaterials += key.material to mipSkip
             val levels = library.levelsOf(key.mesh)?.meshes
             if (levels != null) {
                 for (i in 0 until levels.size) uploaded += hold(prewarm, levels[i])

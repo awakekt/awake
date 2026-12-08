@@ -19,6 +19,8 @@ import com.awakekt.awake.render.texture.PbrTextureSet
 import com.awakekt.awake.render.texture.RenderTarget
 import com.awakekt.awake.render.texture.TextureAsset
 import com.awakekt.awake.scene.authoring.scene
+import com.awakekt.awake.scene.core.transform.Transform
+import com.awakekt.awake.scene.rendering.mesh.DetailPin
 import com.awakekt.awake.scene.rendering.mesh.SceneMeshRenderer
 import com.awakekt.awake.scene.rendering.mesh.SceneRenderableRequest
 import com.awakekt.awake.scene.runtime.SceneAppLifecycleRuntime
@@ -227,7 +229,61 @@ class GltfTextureDeduplicationTest {
         assertNull(resolver.sharedMaterialKey(materialName), "forget() clears cached content keys for the model")
     }
 
-    private class TrackedMaterial(val uniformFloatCount: Int, private val onDestroy: () -> Unit) : Material {
+    @Test
+    fun detailPinnedGlbReloadsAtMipSkipZeroAfterUnpinnedReleaseAfterUpload() = runTest {
+        val png = solidPng(0xFF33AAFF.toInt())
+        val hatPath = "assets/armour/sailor-hat.glb"
+        val resolver = preloadedReleasableResolver(mapOf(hatPath to texturedGlb(png, roughness = 0.5f, doubleSided = false)))
+        val renderer = TrackingRenderer().apply { textureMipSkip = 2 }
+        val game = app { scene("pin-mipskip") { assets { resolver(resolver) } } }
+        game.ready(renderer)
+        val runtime = game.requireService<SceneAppLifecycleRuntime>()
+        val library = runtime.requireAssetLibrary()
+        val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val matName = resolver.materialName(hatPath)
+            val crowd = runtime.world.create().also { runtime.world.add(it, Transform()) }
+            val player = runtime.world.create().also {
+                runtime.world.add(it, Transform())
+                runtime.world.add(it, DetailPin)
+            }
+            val playerHat = runtime.world.create().also { runtime.world.add(it, Transform(parent = player)) }
+            val crowdReq = SceneRenderableRequest(crowd, SceneMeshRenderer(hatPath, matName))
+            val playerReq = SceneRenderableRequest(playerHat, SceneMeshRenderer(hatPath, matName))
+
+            // Crowd entity uploads at mipSkip=2 and drops releasable CPU image bytes.
+            val crowdRender = library.resolve(runtime, crowdReq)
+            assertEquals(2, (crowdRender.material as TrackedMaterial).mipSkip)
+            assertTrue(resolver.isMaterialLetGo(matName), "CPU image bytes dropped after unpinned upload")
+            assertFalse(library.isMaterialBuiltFor(runtime, playerReq), "pinned child requires mipSkip=0 reload")
+
+            // Reloading the GLB off-thread restores CPU image bytes so the pinned child uploads at mipSkip=0.
+            val reload = assertNotNull(resolver.loadMaterial(matName, background))
+            while (!reload.poll()) yield()
+            reload.close()
+            assertNull(reload.failure)
+
+            val playerRender = library.resolve(runtime, playerReq)
+            assertEquals(0, (playerRender.material as TrackedMaterial).mipSkip, "pinned child uploaded at full resolution")
+            assertEquals(2, renderer.textureMipSkip, "global textureMipSkip restored to 2")
+            assertNotSame(crowdRender.material, playerRender.material)
+            assertTrue(resolver.isMaterialLetGo(matName), "CPU image bytes dropped again after pinned upload")
+
+            library.releaseRenderable(crowdReq)
+            library.releaseRenderable(playerReq)
+            assertEquals(0, renderer.liveMaterials)
+            assertTrue(renderer.createdMaterials.all { it.destroyCount == 1 })
+        } finally {
+            background.cancel()
+            game.dispose()
+        }
+    }
+
+    private class TrackedMaterial(
+        val uniformFloatCount: Int,
+        val mipSkip: Int,
+        private val onDestroy: () -> Unit,
+    ) : Material {
         var destroyCount = 0
             private set
 
@@ -242,6 +298,7 @@ class GltfTextureDeduplicationTest {
     private class TrackingRenderer :
         NoopRenderer(),
         GpuDrawPreparationSource {
+        override var textureMipSkip: Int = 0
         override val gpuDrawPreparer = GpuDrawPreparer { _, _, _ -> null }
         val createdMaterials = mutableListOf<TrackedMaterial>()
         var liveMaterials = 0
@@ -254,7 +311,7 @@ class GltfTextureDeduplicationTest {
             pbrTextures: PbrTextureSet?,
         ): Material {
             liveMaterials++
-            return TrackedMaterial(uniformFloatCount) { liveMaterials-- }.also { createdMaterials += it }
+            return TrackedMaterial(uniformFloatCount, textureMipSkip) { liveMaterials-- }.also { createdMaterials += it }
         }
     }
 

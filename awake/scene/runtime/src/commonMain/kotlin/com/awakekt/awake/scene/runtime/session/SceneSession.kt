@@ -46,6 +46,8 @@ class SceneSession internal constructor(
     lateinit var world: World
         private set
 
+    internal val hasWorld: Boolean get() = ::world.isInitialized
+
     /**
      * The [SceneManager] coordinating scene lifecycle and hierarchy loading in this session.
      */
@@ -57,7 +59,9 @@ class SceneSession internal constructor(
     internal val bridges = SceneBridgeList()
     private val memoryPressureWatcher = MemoryPressure.watch()
     private var assetLibrary: SceneAssetLibrary? = null
-    private var activeRenderer: Renderer? = null
+    internal var activeRenderer: Renderer? = null
+        private set
+    private var activeRuntime: SceneAppLifecycleRuntime? = null
 
     private var scope: CoroutineScope? = null
     private var sceneContainer: Container? = null
@@ -114,6 +118,7 @@ class SceneSession internal constructor(
     internal suspend fun ready(runtime: SceneAppLifecycleRuntime) {
         becameReady = true
         activeRenderer = runtime.renderer
+        activeRuntime = runtime
         schedule.initialize(runtime)
         spec.scenePopulationBlock(runtime)
         spec.onReadyBlock(runtime)
@@ -137,6 +142,7 @@ class SceneSession internal constructor(
         assetLibrary?.applyRequestedForgets()
         // Before the frame's systems, so a prewarm that became ready lets this frame's spawns draw at once.
         assetLibrary?.runPrewarms()
+        activeRuntime?.let { runtime -> assetLibrary?.syncDetailPinMaterials(runtime) }
         bridges.beforeAdvance(world, delta)
         schedule.advance(world, delta, fixedUpdate)
         bridges.afterAdvance(world, delta)
@@ -159,6 +165,7 @@ class SceneSession internal constructor(
         embeddedScenes = null
         memoryPressureWatcher.close()
         activeRenderer = null
+        activeRuntime = null
         sceneManager.close()
         assetLibrary?.dispose()
         assetLibrary = null

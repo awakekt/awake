@@ -37,7 +37,11 @@ class DetailPinAllocationTest {
             val entity = group(world, x = index.toFloat())
             when (index % 3) {
                 0 -> world.add(entity, DetailPin)
-                1 -> world.add(entity, SocketAttachmentComponent(targetEntity = leaders.last()))
+                1 -> if (index % 2 == 0) {
+                    world.add(entity, SocketAttachmentComponent(targetEntity = leaders.last()))
+                } else {
+                    world.get<Transform>(entity)!!.parent = leaders.last()
+                }
             }
             leaders += entity
         }

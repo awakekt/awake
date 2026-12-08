@@ -1375,6 +1375,7 @@ public final class com/awakekt/awake/scene/rendering/mesh/DetailPinBinding : com
 
 public final class com/awakekt/awake/scene/rendering/mesh/DetailPinKt {
 	public static final field MAX_ATTACHMENT_DEPTH I
+	public static final fun isDetailPinned-Fr3QF18 (Lcom/awakekt/awake/ecs/World;J)Z
 }
 
 public final class com/awakekt/awake/scene/rendering/mesh/DitherFade {
