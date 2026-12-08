@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-09
+
+### Added
+
+- **Character animation post-processing, zero-allocation twist-bone solving, mocap foot-lock cleanup, skin-weight mirroring, and UV transfer in `:awake:core:animation` and `:awake:core:geometry`.** Added `MeshGeometry.auditSkinWeightSymmetry` / `MeshGeometry.mirrorSkinWeights` for left/right skin-weight diagnostics and spatial-grid repair, `MeshGeometry.transferUvs` for normal-weighted seam-preserving UV and smooth-normal projection onto remeshed or Catmull-Clark subdivided geometry, `AnimationClip` post-processing utilities (`trim`, `makeLoopable`, `mirror`, and `extractRootMotion`), zero-allocation `swingTwistDecompose` + `TwistBoneSolver` for axial roll distribution, and `AnimationClip.pinPlantedFeet` for Two-Bone IK mocap foot-skate cleanup.
+- Added volume-preserving Dual-Quaternion Skinning (`SkinningMode`, `DualQuaternionSkinning`, zero-allocation `AnimationPose.dualQuaternionPalette` / `jointPalette(skin, mode)`, wave-uniform GPU ASL vertex skinning across all skinned/instanced/shadow-depth shaders on Vulkan and WebGPU, and `SkinnedPose.skinningMode` scene integration) plus topology-detected clavicle follow-through and smoothstep-clamped upper-limb twist in `PoseLandmarkSolver`.
+- **Cross-skeleton animation retargeting, 3D pose-landmark clip reconstruction, and skin-weight transfer in `:awake:core:animation` and `:awake:core:geometry`.** Added zero-allocation `AnimationRetargeter` (bind-pose-invariant slot retargeting with automatic T-pose/A-pose limb alignment, axis rotation, scaled hips translation, and clip baking), `PoseLandmarkSolver` + `HumanoidLandmarkFrame` (including a 33-point MediaPipe world-landmark adapter for converting 3D video pose tracks directly into smooth, floor-grounded `AnimationClip`s on any humanoid skeleton), and `MeshGeometry.transferSkinWeights` / `MeshGeometry.smoothSkinWeights` (spatial-grid barycentric surface weight transfer with automatic skinned `VertexFormat` upgrade and UV-seam-safe Laplacian weight smoothing).
+- **Shared `wasmJs` `ArrayBuffer <-> ByteArray` 32-bit word-copy helpers in `:awake:core:io`.** Exposed public `ArrayBuffer.copyToByteArray()` and `ByteArray.toArrayBuffer()` using 32-bit `Int32Array` bulk transfers with `Int8Array` tail handling, deduplicated internal copies in `:awake:project` and `:awake:project:transport-browser`, and added `wasmJsTest` round-trip coverage across empty, unaligned, aligned, signed-byte, and multi-megabyte buffers.
+
+### Fixed
+
+- Fixed `AnimationClip.mirror` to reflect translations and rotations through each bone's bind-pose world basis so rigs with non-identity bind rotations stay upright and mirror anatomically across the target plane.
+
 ## [0.92.0] - 2026-12-08
 
 ### Added

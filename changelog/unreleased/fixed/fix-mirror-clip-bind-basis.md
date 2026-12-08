@@ -1,1 +1,0 @@
-- Fixed `AnimationClip.mirror` to reflect translations and rotations through each bone's bind-pose world basis so rigs with non-identity bind rotations stay upright and mirror anatomically across the target plane.
