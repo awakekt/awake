@@ -12,6 +12,7 @@ A lightweight, zero-overhead Kotlin Multiplatform state management library for A
 | :--- | :--- | :--- | :--- | :--- |
 | **`Store<S>`** | Lightweight reactive state holder | **Zustand** (`create((set) => ...)`) / **Pinia** | **StateHolder** (plain class with `StateFlow`) | Dialogs, inspector panels, toggles, form fields, UI preferences |
 | **`ReducerStore<S, I, E>`** | Unidirectional Data Flow (UDF) contract | **Redux Toolkit** (`createSlice` + actions) / **Elm Architecture** (TEA) | **MVI** (Orbit MVI / Ballast) / **UDF Contract** | Scene editing, undo/redo, file save/load, background workflows |
+| **`BitFlags`** | Zero-allocation 32-bit flag set (`@JvmInline value class`) | Bitmask helper | Primitive `Int` flag set with enum-ordinal extensions | ECS status flags, loot/category filters, protocol bitmasks, save migrations |
 
 ---
 

@@ -1,3 +1,35 @@
+public final class com/awakekt/awake/core/state/BitFlags {
+	public static final field Companion Lcom/awakekt/awake/core/state/BitFlags$Companion;
+	public static final synthetic fun box-impl (I)Lcom/awakekt/awake/core/state/BitFlags;
+	public static final fun clamp-Xh8Yb3Y (II)I
+	public static final fun clear-Xh8Yb3Y (II)I
+	public static fun constructor-impl (I)I
+	public static synthetic fun constructor-impl$default (IILkotlin/jvm/internal/DefaultConstructorMarker;)I
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (ILjava/lang/Object;)Z
+	public static final fun equals-impl0 (II)Z
+	public static final fun getCount-impl (I)I
+	public final fun getRaw ()I
+	public static final fun has-impl (II)Z
+	public static final fun hasAll-impl (II)Z
+	public fun hashCode ()I
+	public static fun hashCode-impl (I)I
+	public static final fun isEmpty-impl (I)Z
+	public static final fun isNotEmpty-impl (I)Z
+	public static final fun set-Xh8Yb3Y (II)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (I)Ljava/lang/String;
+	public static final fun toggle-Xh8Yb3Y (II)I
+	public final synthetic fun unbox-impl ()I
+	public static final fun with-GgtpnmU (IIZ)I
+}
+
+public final class com/awakekt/awake/core/state/BitFlags$Companion {
+	public final fun bitOf (I)I
+	public final fun fullMask (I)I
+	public final fun getEMPTY-UOo69c0 ()I
+}
+
 public final class com/awakekt/awake/core/state/CancellableCatchingKt {
 	public static final fun runCancellableCatching (Lkotlin/jvm/functions/Function0;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
@@ -75,6 +107,15 @@ public abstract interface class com/awakekt/awake/core/state/EffectSource {
 public final class com/awakekt/awake/core/state/EffectSource$DefaultImpls {
 	public static fun drainEffects (Lcom/awakekt/awake/core/state/EffectSource;Lkotlin/jvm/functions/Function1;)V
 	public static fun getHasPendingEffects (Lcom/awakekt/awake/core/state/EffectSource;)Z
+}
+
+public final class com/awakekt/awake/core/state/EnumBitFlagsKt {
+	public static final fun bitOf (Lcom/awakekt/awake/core/state/BitFlags$Companion;Ljava/lang/Enum;)I
+	public static final fun clear-SCeGtZI (ILjava/lang/Enum;)I
+	public static final fun has-SCeGtZI (ILjava/lang/Enum;)Z
+	public static final fun set-SCeGtZI (ILjava/lang/Enum;)I
+	public static final fun toggle-SCeGtZI (ILjava/lang/Enum;)I
+	public static final fun with-82cvHTo (ILjava/lang/Enum;Z)I
 }
 
 public final class com/awakekt/awake/core/state/EventOverflowPolicy : java/lang/Enum {

@@ -1,0 +1,1 @@
+- **Zero-allocation `BitFlags` and `EnumBitFlags` utilities in `:awake:core:state`.** Added `@JvmInline value class BitFlags` and `EnumBitFlags` extensions for allocation-free 32-bit state bitmasks (`has`, `with`, `without`, `toggle`, `hasAll`, `hasAny`, `or`, `and`, `xor`) across KMP targets.
