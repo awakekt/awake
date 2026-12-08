@@ -54,6 +54,10 @@ class AnimationPlayer(
     private val currentPose = AnimationPose(library.skeleton)
     private val outgoingPose = AnimationPose(library.skeleton)
     private val blendedPose = AnimationPose(library.skeleton)
+    private var lastEvaluatedPose: AnimationPose = currentPose
+
+    /** Reusable pose most recently evaluated by [update] or [updateIfChanged] (or bind pose before first update). */
+    val latestPose: AnimationPose get() = lastEvaluatedPose
 
     private var outgoingActive = false
     private var blendElapsedSeconds = 0f
@@ -207,7 +211,10 @@ class AnimationPlayer(
     fun update(deltaSeconds: Float): AnimationPose {
         val blending = outgoingActive
         advance(deltaSeconds)
-        val clip = activeClip ?: return currentPose
+        val clip = activeClip ?: run {
+            lastEvaluatedPose = currentPose
+            return currentPose
+        }
 
         currentPose.resetToBindPose()
         currentPose.sample(clip, elapsedSeconds)
@@ -216,7 +223,9 @@ class AnimationPlayer(
             blendedPose.copyFrom(outgoingPose)
             blendedPose.blend(currentPose, blendElapsedSeconds / blendDurationSeconds)
         }
-        return if (blending) blendedPose else currentPose
+        val result = if (blending) blendedPose else currentPose
+        lastEvaluatedPose = result
+        return result
     }
 
     /**

@@ -71,10 +71,25 @@ NormalizedInt.unsignedShort(0)     // 0f
 glTF export's `BYTE`/`SHORT` vertex accessors — most callers won't need to call this
 directly unless decoding a different quantized format.
 
+## `MeshQuadrangulator`, `QuadSimplifier`, `MeshRemesher`, `MeshRepair`, and `MeshTopologyReport`
+
+- `MeshQuadrangulator` — coplanar triangle-to-quad pairing (`quadrangulate`), diagonal-free
+  `quadWireframeEdges()` for clean wireframe overlays, `toTriangles()`, and Catmull-Clark
+  subdivision (`subdivideCatmullClark`).
+- `QuadSimplifier` (`unsubdivide`, `simplify`, and skin-/attribute-preserving
+  `MeshGeometry.simplifyQuads`) — 2x2 checkerboard un-subdivision (exact inverse of Catmull-Clark)
+  and QEM-scored quad-chord (edge-ring) decimation that preserves clean animation quad loops.
+- `MeshRepair` (`MeshGeometry.recomputeNormals`, `computeTangents`, `fixWinding`, and attribute- &
+  skin-preserving `weld` / `simplify`) — one-call repairs and LOD generation that preserve and
+  re-normalize top-4 GPU `JointIndices`/`JointWeights`.
+- `MeshTopologyReport` (`MeshGeometry.auditTopology`) — detects non-manifold edges, open boundary
+  loops, skinny slivers, high-valence poles, and quad-conversion coverage.
+- `MeshRemesher` — Botsch & Kobbelt isotropic triangle remeshing (edge split, collapse, valence
+  flip, tangential relaxation) with boundary locking.
+
 ## Scope
 
-Position-only mesh simplification in v1 — no UV-seam/attribute-discontinuity awareness (an
-edge across a hard UV seam collapses the same as any other edge). No topology algorithms
-beyond edge collapse (no retopology/remeshing — see the project's own mesh-optimization
-planning notes for why that's explicitly out of scope). See `MeshSimplifier`'s own doc
-comment for the exact upgrade paths flagged in the code.
+Portable runtime and asset-time geometry processing: validation, welding, QEM simplification,
+normal/tangent/winding repair, tri-to-quad pairing, Catmull-Clark subdivision, topology auditing,
+and isotropic triangle remeshing. Heavy offline sculpted-mesh field-aligned quad retopology belongs
+to DCC tools or editor plugins.

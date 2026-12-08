@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "fk-vs-ik",
+  "nodes": [
+    {
+      "name": "camera",
+      "components": [
+        {
+          "component": "camera",
+          "eye": { "x": 0.0, "y": 3.3, "z": 10.8 },
+          "center": { "x": 0.0, "y": 3.0, "z": 0.0 },
+          "fovYDegrees": 45.0,
+          "near": 0.1,
+          "far": 100.0,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "name": "sun",
+      "components": [
+        {
+          "component": "light",
+          "type": "Directional",
+          "direction": { "x": 0.45, "y": 0.78, "z": 0.44 },
+          "color": { "x": 1.0, "y": 0.98, "z": 0.94 },
+          "intensity": 1.0,
+          "shadowsEnabled": true
+        }
+      ]
+    },
+    {
+      "name": "ground",
+      "components": [
+        { "component": "mesh_renderer", "mesh": "ground", "material": "lit-shadow", "cullMode": "Back" },
+        { "component": "pbr_material", "metallic": 0.0, "roughness": 0.9 }
+      ]
+    },
+    {
+      "name": "fk-rig",
+      "transform": { "position": { "x": -1.75, "y": 0.0, "z": 0.0 } },
+      "components": [
+        { "component": "mesh_renderer", "mesh": "fk-ik-tube", "material": "fk-ik-material" }
+      ]
+    },
+    {
+      "name": "ik-rig",
+      "transform": { "position": { "x": 1.75, "y": 0.0, "z": 0.0 } },
+      "components": [
+        { "component": "mesh_renderer", "mesh": "fk-ik-tube", "material": "fk-ik-material" }
+      ]
+    }
+  ]
+}

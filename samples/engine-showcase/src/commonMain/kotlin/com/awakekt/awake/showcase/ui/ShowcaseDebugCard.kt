@@ -88,6 +88,18 @@ internal object ShowcaseDebugTags {
     const val PROP_IMPULSE = "showcase-debug-prop-impulse"
     const val PROP_RESET = "showcase-debug-prop-reset"
     const val CAMERA_MODE = "showcase-debug-camera-mode"
+    const val FK_IK_SOLVER = "showcase-debug-fk-ik-solver"
+    const val FK_IK_MESH = "showcase-debug-fk-ik-mesh"
+    const val FK_IK_MOTION = "showcase-debug-fk-ik-motion"
+    const val FK_IK_STRETCH = "showcase-debug-fk-ik-stretch"
+    const val FK_IK_SHADING = "showcase-debug-fk-ik-shading"
+    const val FK_IK_AUDIT = "showcase-debug-fk-ik-audit"
+    const val FK_IK_PLAY = "showcase-debug-fk-ik-play"
+    const val FK_IK_PHASE = "showcase-debug-fk-ik-phase"
+    const val FK_IK_EDGES = "showcase-debug-fk-ik-edges"
+    const val FK_IK_QUAD_WIRE = "showcase-debug-fk-ik-quad-wire"
+    const val FK_IK_GUIDES = "showcase-debug-fk-ik-guides"
+    const val FK_IK_SKELETONS = "showcase-debug-fk-ik-skeletons"
 }
 
 /**
