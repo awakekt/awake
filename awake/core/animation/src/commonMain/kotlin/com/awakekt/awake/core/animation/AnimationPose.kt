@@ -26,11 +26,12 @@ import kotlin.math.sqrt
  *
  * @param skeleton Target skeleton hierarchy defining bone indices and bind poses.
  */
+@Suppress("TooManyFunctions") // Binary-compatible overloads for jointPalette and setBoneTransform plus TRS accessors.
 class AnimationPose(private val skeleton: Skeleton) {
     private val bones = skeleton.bones
-    private val translation = FloatArray(bones.size * VEC)
-    private val rotation = FloatArray(bones.size * QUAT)
-    private val scale = FloatArray(bones.size * VEC)
+    internal val translation = FloatArray(bones.size * VEC)
+    internal val rotation = FloatArray(bones.size * QUAT)
+    internal val scale = FloatArray(bones.size * VEC)
 
     /** Each bone's global transform while [jointPalette] builds, 16 column-major floats a bone. */
     private val globals = FloatArray(bones.size * MATRIX)
@@ -39,6 +40,11 @@ class AnimationPose(private val skeleton: Skeleton) {
     private val localTranslation = Vec3f()
     private val localRotation = Quat()
     private val localScale = Vec3f()
+    private val scratchBaseRot = Quat()
+    private val scratchRefRot = Quat()
+    private val scratchAddRot = Quat()
+    private val scratchDeltaRot = Quat()
+    private val scratchOutRot = Quat()
 
     init {
         resetToBindPose()
@@ -78,6 +84,15 @@ class AnimationPose(private val skeleton: Skeleton) {
         Quat(rotation[bone * QUAT], rotation[bone * QUAT + 1], rotation[bone * QUAT + 2], rotation[bone * QUAT + 3])
 
     /**
+     * Returns a copy of this bone's current local scale; see [boneTranslation].
+     *
+     * @param bone Index of the bone within the skeleton.
+     * @return Local scale vector for the specified bone.
+     */
+    fun boneScale(bone: Int): Vec3f =
+        Vec3f(scale[bone * VEC], scale[bone * VEC + 1], scale[bone * VEC + 2])
+
+    /**
      * Overwrites one bone's local translation and rotation, leaving its scale alone.
      *
      * The seam for a pose driven by something other than a clip -- a ragdoll, an IK solver, a
@@ -92,6 +107,33 @@ class AnimationPose(private val skeleton: Skeleton) {
     fun setBoneTransform(bone: Int, translation: Vec3f, rotation: Quat) {
         writeVec(this.translation, bone, translation)
         writeQuat(this.rotation, bone, rotation)
+    }
+
+    /**
+     * Overwrites one bone's local translation, rotation, and scale.
+     *
+     * Used by stretchy or volume-preserving procedural drivers such as [SplineIkSolver] that need
+     * to control per-bone scale alongside position and orientation.
+     *
+     * @param bone Index of the target bone.
+     * @param translation New local translation vector.
+     * @param rotation New local rotation quaternion.
+     * @param scale New local scale vector.
+     */
+    fun setBoneTransform(bone: Int, translation: Vec3f, rotation: Quat, scale: Vec3f) {
+        writeVec(this.translation, bone, translation)
+        writeQuat(this.rotation, bone, rotation)
+        writeVec(this.scale, bone, scale)
+    }
+
+    /**
+     * Overwrites one bone's local scale, leaving its translation and rotation alone.
+     *
+     * @param bone Index of the target bone.
+     * @param scale New local scale vector.
+     */
+    fun setBoneScale(bone: Int, scale: Vec3f) {
+        writeVec(this.scale, bone, scale)
     }
 
     /**
@@ -146,6 +188,95 @@ class AnimationPose(private val skeleton: Skeleton) {
         for (bone in bones.indices) {
             nlerpInPlace(rotation, bone * QUAT, other.rotation, bone * QUAT, weight)
         }
+    }
+
+    /**
+     * Blends this pose toward [other] per bone using `weight * mask.weightOf(bone)`.
+     *
+     * Zero-allocation partial-body blending: bones masked to `0f` remain untouched while bones
+     * masked to `1f` adopt [other] by [weight].
+     *
+     * @param other Overlay pose (for example, an upper-body attack or wave clip).
+     * @param mask Per-bone blend weights matching this pose's skeleton size.
+     * @param weight Global layer weight in `0f..1f`.
+     */
+    fun blendMasked(other: AnimationPose, mask: BoneMask, weight: Float = 1f) {
+        require(other.bones.size == bones.size) { "Pose skeleton mismatch: ${other.bones.size} vs ${bones.size}." }
+        require(mask.boneCount == bones.size) { "BoneMask size (${mask.boneCount}) must match skeleton (${bones.size})." }
+        val clamped = weight.coerceIn(0f, 1f)
+        if (clamped <= 0f) return
+        for (bone in bones.indices) {
+            val w = clamped * mask.weights[bone]
+            if (w <= 0f) continue
+            val vBase = bone * VEC
+            for (k in 0 until VEC) {
+                translation[vBase + k] += (other.translation[vBase + k] - translation[vBase + k]) * w
+                scale[vBase + k] += (other.scale[vBase + k] - scale[vBase + k]) * w
+            }
+            nlerpInPlace(rotation, bone * QUAT, other.rotation, bone * QUAT, w)
+        }
+    }
+
+    /**
+     * Layers the delta from [referencePose] to [additivePose] on top of this pose, scaled by
+     * [weight] and optional [mask].
+     *
+     * Ideal for breathing cycles, hit-flinches, recoil, and torso-lean offsets layered cleanly on
+     * top of locomotion without overwriting base animations. Allocates nothing.
+     *
+     * @param additivePose Target pose encoding the additive motion.
+     * @param referencePose Neutral reference pose subtracted from [additivePose] (often bind pose or frame 0).
+     * @param weight Global additive strength in `0f..1f`.
+     * @param mask Optional per-bone mask restricting which bones receive the additive delta.
+     */
+    fun blendAdditive(
+        additivePose: AnimationPose,
+        referencePose: AnimationPose,
+        weight: Float = 1f,
+        mask: BoneMask? = null,
+    ) {
+        require(additivePose.bones.size == bones.size && referencePose.bones.size == bones.size) {
+            "Additive pose skeleton mismatch."
+        }
+        if (mask != null) {
+            require(mask.boneCount == bones.size) { "BoneMask size (${mask.boneCount}) must match skeleton (${bones.size})." }
+        }
+        val clamped = weight.coerceIn(0f, 1f)
+        if (clamped <= 0f) return
+        for (bone in bones.indices) {
+            val w = clamped * (mask?.weights?.get(bone) ?: 1f)
+            if (w <= 0f) continue
+            val vBase = bone * VEC
+            for (k in 0 until VEC) {
+                translation[vBase + k] += (additivePose.translation[vBase + k] - referencePose.translation[vBase + k]) * w
+                scale[vBase + k] += (additivePose.scale[vBase + k] - referencePose.scale[vBase + k]) * w
+            }
+            applyAdditiveBoneRotation(bone, additivePose, referencePose, w)
+        }
+    }
+
+    private fun applyAdditiveBoneRotation(
+        bone: Int,
+        additivePose: AnimationPose,
+        referencePose: AnimationPose,
+        weight: Float,
+    ) {
+        val qBase = bone * QUAT
+        IkPoseWorkspace.readQuat(rotation, bone, scratchBaseRot)
+        IkPoseWorkspace.readQuat(referencePose.rotation, bone, scratchRefRot)
+        IkPoseWorkspace.readQuat(additivePose.rotation, bone, scratchAddRot)
+        // delta = addRot o refRot^-1 (Awake order: invRef first, then addRot).
+        IkPoseWorkspace.setConjugate(scratchRefRot, scratchOutRot)
+        SplineIkMath.multiplyQuatInto(scratchOutRot, scratchAddRot, scratchDeltaRot)
+        IkPoseWorkspace.canonicalizePositiveW(scratchDeltaRot)
+        IkPoseWorkspace.scaleQuatAngleInPlace(scratchDeltaRot, weight, FULL_TURN_HALF)
+        // newRot = scaledDelta o baseRot.
+        SplineIkMath.multiplyQuatInto(scratchBaseRot, scratchDeltaRot, scratchOutRot)
+        IkPoseWorkspace.normalizeQuatInPlace(scratchOutRot)
+        rotation[qBase] = scratchOutRot.x
+        rotation[qBase + 1] = scratchOutRot.y
+        rotation[qBase + 2] = scratchOutRot.z
+        rotation[qBase + 3] = scratchOutRot.w
     }
 
     /**
@@ -303,3 +434,4 @@ private fun multiply(a: FloatArray, aAt: Int, b: FloatArray, out: FloatArray, ou
 private const val VEC = 3
 private const val QUAT = 4
 private const val MATRIX = 16
+private const val FULL_TURN_HALF = 3.1415927f

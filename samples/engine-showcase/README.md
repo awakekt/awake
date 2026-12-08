@@ -63,6 +63,7 @@ compile; it is refused, a warning is printed, and the current shader keeps drawi
 | `skinned-mesh` | Skinned mesh | Joint palette upload and GPU skinning. |
 | `instanced-cubes` | Instanced cubes | One draw call for a 16x16x4 block of cubes through InstancedMeshRenderer. |
 | `instanced-skinned` | Instanced skinned | Instancing and skinning together, animated per frame. |
+| `fk-vs-ik` | FK vs. IK & Rig Audit | Side-by-side Segmented FK (left) vs. Spline/Ribbon, Two-Bone, FABRIK, and constrained CCD IK (right), with live Skeleton.validate and detectProfile diagnostics. |
 | `nav-chase` | Navigation chase | A cube paths around a terrain ridge it cannot climb; bakeNavGrid reads the slope, no collider says a wall exists. |
 | `particles` | Particles | A CPU emitter driving a quad batch, advanced every frame. |
 | `sprites-2d` | 2D sprites | Animated 2D layers in a virtual viewport. Resize to compare framing; press V to cycle Fit, Extend, Fill, Stretch and Screen. |

@@ -124,6 +124,115 @@ public final class com/awakekt/awake/scene/rendering/animation/CharacterSlot {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/scene/rendering/animation/IkRig {
+	public fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;Z)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getEnabled ()Z
+	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun getSkin ()Lcom/awakekt/awake/core/animation/Skin;
+	public final fun getTasks ()Ljava/util/List;
+	public final fun getWorkingPose ()Lcom/awakekt/awake/core/animation/AnimationPose;
+	public final fun setEnabled (Z)V
+}
+
+public final class com/awakekt/awake/scene/rendering/animation/IkSystem : com/awakekt/awake/ecs/System {
+	public fun <init> ()V
+	public fun update (Lcom/awakekt/awake/ecs/World;F)V
+}
+
+public abstract interface class com/awakekt/awake/scene/rendering/animation/IkTask {
+	public abstract fun getEnabled ()Z
+	public abstract fun getWeight ()F
+	public abstract fun setEnabled (Z)V
+	public abstract fun setWeight (F)V
+}
+
+public final class com/awakekt/awake/scene/rendering/animation/IkTask$Ccd : com/awakekt/awake/scene/rendering/animation/IkTask {
+	public fun <init> (Lcom/awakekt/awake/core/animation/CcdIkSolver;Lcom/awakekt/awake/core/math/Vec3f;FZ)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/CcdIkSolver;Lcom/awakekt/awake/core/math/Vec3f;FZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getEnabled ()Z
+	public final fun getSolver ()Lcom/awakekt/awake/core/animation/CcdIkSolver;
+	public final fun getTargetPosition ()Lcom/awakekt/awake/core/math/Vec3f;
+	public fun getWeight ()F
+	public fun setEnabled (Z)V
+	public fun setWeight (F)V
+}
+
+public final class com/awakekt/awake/scene/rendering/animation/IkTask$Fabrik : com/awakekt/awake/scene/rendering/animation/IkTask {
+	public fun <init> (Lcom/awakekt/awake/core/animation/FabrikIkSolver;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FZ)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/FabrikIkSolver;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getEnabled ()Z
+	public final fun getPoleTarget ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getSolver ()Lcom/awakekt/awake/core/animation/FabrikIkSolver;
+	public final fun getTargetPosition ()Lcom/awakekt/awake/core/math/Vec3f;
+	public fun getWeight ()F
+	public fun setEnabled (Z)V
+	public final fun setPoleTarget (Lcom/awakekt/awake/core/math/Vec3f;)V
+	public fun setWeight (F)V
+}
+
+public final class com/awakekt/awake/scene/rendering/animation/IkTask$FootPlacement : com/awakekt/awake/scene/rendering/animation/IkTask {
+	public fun <init> (Lcom/awakekt/awake/core/animation/FootPlacementSolver;Lcom/awakekt/awake/core/animation/FootTarget;Lcom/awakekt/awake/core/animation/FootTarget;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FZ)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/FootPlacementSolver;Lcom/awakekt/awake/core/animation/FootTarget;Lcom/awakekt/awake/core/animation/FootTarget;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getEnabled ()Z
+	public final fun getLeftPole ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getLeftTarget ()Lcom/awakekt/awake/core/animation/FootTarget;
+	public final fun getRightPole ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getRightTarget ()Lcom/awakekt/awake/core/animation/FootTarget;
+	public final fun getSolver ()Lcom/awakekt/awake/core/animation/FootPlacementSolver;
+	public fun getWeight ()F
+	public fun setEnabled (Z)V
+	public final fun setLeftPole (Lcom/awakekt/awake/core/math/Vec3f;)V
+	public final fun setRightPole (Lcom/awakekt/awake/core/math/Vec3f;)V
+	public fun setWeight (F)V
+}
+
+public final class com/awakekt/awake/scene/rendering/animation/IkTask$LookAt : com/awakekt/awake/scene/rendering/animation/IkTask {
+	public fun <init> (Lcom/awakekt/awake/core/animation/LookAtIkSolver;Lcom/awakekt/awake/core/math/Vec3f;FZ)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/LookAtIkSolver;Lcom/awakekt/awake/core/math/Vec3f;FZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getEnabled ()Z
+	public final fun getSolver ()Lcom/awakekt/awake/core/animation/LookAtIkSolver;
+	public final fun getTargetPosition ()Lcom/awakekt/awake/core/math/Vec3f;
+	public fun getWeight ()F
+	public fun setEnabled (Z)V
+	public fun setWeight (F)V
+}
+
+public final class com/awakekt/awake/scene/rendering/animation/IkTask$Spline : com/awakekt/awake/scene/rendering/animation/IkTask {
+	public fun <init> (Lcom/awakekt/awake/core/animation/SplineIkSolver;Ljava/util/List;Lcom/awakekt/awake/core/math/Vec3f;FF[FFZ)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/SplineIkSolver;Ljava/util/List;Lcom/awakekt/awake/core/math/Vec3f;FF[FFZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getControlPoints ()Ljava/util/List;
+	public final fun getControlTwists ()[F
+	public fun getEnabled ()Z
+	public final fun getEndTwistRadians ()F
+	public final fun getRootUp ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getSolver ()Lcom/awakekt/awake/core/animation/SplineIkSolver;
+	public final fun getStartTwistRadians ()F
+	public fun getWeight ()F
+	public final fun setControlTwists ([F)V
+	public fun setEnabled (Z)V
+	public final fun setEndTwistRadians (F)V
+	public final fun setStartTwistRadians (F)V
+	public fun setWeight (F)V
+}
+
+public final class com/awakekt/awake/scene/rendering/animation/IkTask$TwoBone : com/awakekt/awake/scene/rendering/animation/IkTask {
+	public fun <init> (Lcom/awakekt/awake/core/animation/TwoBoneIkSolver;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Quat;FFZ)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/TwoBoneIkSolver;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Quat;FFZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getEnabled ()Z
+	public final fun getPoleTarget ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getSoftLimit ()F
+	public final fun getSolver ()Lcom/awakekt/awake/core/animation/TwoBoneIkSolver;
+	public final fun getTargetPosition ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getTargetRotation ()Lcom/awakekt/awake/core/math/Quat;
+	public fun getWeight ()F
+	public fun setEnabled (Z)V
+	public final fun setPoleTarget (Lcom/awakekt/awake/core/math/Vec3f;)V
+	public final fun setSoftLimit (F)V
+	public final fun setTargetRotation (Lcom/awakekt/awake/core/math/Quat;)V
+	public fun setWeight (F)V
+}
+
 public final class com/awakekt/awake/scene/rendering/animation/KeyframeAnimation {
 	public fun <init> (Lcom/awakekt/awake/scene/rendering/animation/SceneKeyframeAnimation;)V
 	public final fun getTime ()F

@@ -21,11 +21,14 @@ import com.awakekt.awake.scene.authoring.infrastructure.playerInputSystem
 import com.awakekt.awake.scene.authoring.scene
 import com.awakekt.awake.scene.particles.TransformPlacement
 import com.awakekt.awake.scene.rendering.animation.AnimationSystem
+import com.awakekt.awake.scene.rendering.debug.WorldDebugSettings
+import com.awakekt.awake.scene.rendering.debug.debugVisualizationLines
 import com.awakekt.awake.scene.runtime.SceneAppLifecycleRuntime
 import com.awakekt.awake.scene.runtime.SceneContent
 import com.awakekt.awake.scene.runtime.defaultInfrastructureSystems
 import com.awakekt.awake.showcase.examples.CharacterExampleDriver
 import com.awakekt.awake.showcase.examples.EcsStressExampleDriver
+import com.awakekt.awake.showcase.examples.FkVsIkExampleDriver
 import com.awakekt.awake.showcase.examples.ManyFollowersExampleDriver
 import com.awakekt.awake.showcase.examples.Runtime2dExampleDriver
 import com.awakekt.awake.showcase.examples.ShowcasePhysics
@@ -97,7 +100,9 @@ internal fun engineShowcaseModule(
             playerInputSystem()
             if (options.perfLog) frameSystem("perf-log") { ShowcasePerfLog(this) { selection.current } }
             infrastructureSystems {
-                defaultInfrastructureSystems() + ShowcaseFramebufferCaptureSystem(this, framebufferDebugger)
+                defaultInfrastructureSystems() +
+                    ShowcaseExtraDebugLinesSystem(renderer) +
+                    ShowcaseFramebufferCaptureSystem(this, framebufferDebugger)
             }
             onReady {
                 activeRuntime = this
@@ -152,3 +157,32 @@ private fun disposeShowcaseResources(
 }
 
 internal const val DEFAULT_SHOWCASE_ID = "point-lights"
+
+/**
+ * Merges showcase-specific debug lines (such as [FkVsIkExampleDriver]'s spline, handles, twist
+ * ticks, and rig skeletons) with [debugVisualizationLines] in one [Renderer.drawDebugLines] call
+ * so neither overwrites the other.
+ */
+private class ShowcaseExtraDebugLinesSystem(
+    private val renderer: Renderer,
+) : System {
+    private var drewExtra = false
+
+    override fun update(world: World, delta: Float) {
+        val extra = FkVsIkExampleDriver.debugOverlayLines()
+        if (extra.isEmpty()) {
+            if (drewExtra) {
+                val settings = world.family<WorldDebugSettings>().components().firstOrNull()
+                renderer.drawDebugLines(
+                    if (settings != null) debugVisualizationLines(world, renderer, settings) else emptyList(),
+                )
+                drewExtra = false
+            }
+            return
+        }
+        val settings = world.family<WorldDebugSettings>().components().firstOrNull()
+        val base = if (settings != null) debugVisualizationLines(world, renderer, settings) else emptyList()
+        renderer.drawDebugLines(if (base.isEmpty()) extra else base + extra)
+        drewExtra = true
+    }
+}

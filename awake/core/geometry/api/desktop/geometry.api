@@ -127,6 +127,81 @@ public final class com/awakekt/awake/core/geometry/MeshProblemKt {
 	public static synthetic fun validate$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FILjava/lang/Object;)Ljava/util/List;
 }
 
+public final class com/awakekt/awake/core/geometry/MeshQuadrangulator {
+	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/MeshQuadrangulator;
+	public final fun quadrangulate (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public final fun quadrangulate ([F[ILcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public static synthetic fun quadrangulate$default (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator;Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public static synthetic fun quadrangulate$default (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator;[F[ILcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public final fun subdivideCatmullClark (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+}
+
+public final class com/awakekt/awake/core/geometry/MeshQuadrangulator$Config {
+	public fun <init> ()V
+	public fun <init> (FFZ)V
+	public synthetic fun <init> (FFZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()Z
+	public final fun copy (FFZ)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;FFZILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxDihedralAngleRadians ()F
+	public final fun getMinCornerDot ()F
+	public final fun getRespectAttributeSeams ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh {
+	public fun <init> ([F[I[I)V
+	public final fun component1 ()[F
+	public final fun component2 ()[I
+	public final fun component3 ()[I
+	public final fun copy ([F[I[I)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;[F[I[IILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPositions ()[F
+	public final fun getQuadCount ()I
+	public final fun getQuadCoverage ()F
+	public final fun getQuads ()[I
+	public final fun getRemainingTriangleCount ()I
+	public final fun getRemainingTriangles ()[I
+	public fun hashCode ()I
+	public final fun quadWireframeEdges ()[I
+	public fun toString ()Ljava/lang/String;
+	public final fun toTriangles ()[I
+}
+
+public final class com/awakekt/awake/core/geometry/MeshRemesher {
+	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/MeshRemesher;
+	public final fun remesh ([F[IFIZ)Lcom/awakekt/awake/core/geometry/MeshRemesher$Result;
+	public static synthetic fun remesh$default (Lcom/awakekt/awake/core/geometry/MeshRemesher;[F[IFIZILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshRemesher$Result;
+}
+
+public final class com/awakekt/awake/core/geometry/MeshRemesher$Result {
+	public fun <init> ([F[I)V
+	public final fun component1 ()[F
+	public final fun component2 ()[I
+	public final fun copy ([F[I)Lcom/awakekt/awake/core/geometry/MeshRemesher$Result;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/MeshRemesher$Result;[F[IILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshRemesher$Result;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIndices ()[I
+	public final fun getPositions ()[F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/MeshRepairKt {
+	public static final fun computeTangents (Lcom/awakekt/awake/core/geometry/MeshGeometry;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static final fun fixWinding (Lcom/awakekt/awake/core/geometry/MeshGeometry;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static final fun recomputeNormals (Lcom/awakekt/awake/core/geometry/MeshGeometry;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static final fun simplify (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZ)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static synthetic fun simplify$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static final fun weld (Lcom/awakekt/awake/core/geometry/MeshGeometry;F)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static synthetic fun weld$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+}
+
 public final class com/awakekt/awake/core/geometry/MeshSimplifier {
 	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/MeshSimplifier;
 	public final fun simplify ([F[IFZ)Lcom/awakekt/awake/core/geometry/MeshSimplifier$Result;
@@ -148,12 +223,86 @@ public final class com/awakekt/awake/core/geometry/MeshSimplifier$Result {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/core/geometry/MeshTopologyReport {
+	public static final field Companion Lcom/awakekt/awake/core/geometry/MeshTopologyReport$Companion;
+	public static final field DEFAULT_SLIVER_ASPECT_RATIO F
+	public static final field HIGH_VALENCE_LIMIT I
+	public fun <init> (IIIIIIF)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun component6 ()I
+	public final fun component7 ()F
+	public final fun copy (IIIIIIF)Lcom/awakekt/awake/core/geometry/MeshTopologyReport;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/MeshTopologyReport;IIIIIIFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshTopologyReport;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHighValencePoleCount ()I
+	public final fun getNonManifoldEdgeCount ()I
+	public final fun getOpenBoundaryEdgeCount ()I
+	public final fun getQuadCoverage ()F
+	public final fun getSliverTriangleCount ()I
+	public final fun getTriangleCount ()I
+	public final fun getVertexCount ()I
+	public fun hashCode ()I
+	public final fun isClosedManifold ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/MeshTopologyReport$Companion {
+}
+
+public final class com/awakekt/awake/core/geometry/MeshTopologyReportKt {
+	public static final fun auditTopology (Lcom/awakekt/awake/core/geometry/MeshGeometry;F)Lcom/awakekt/awake/core/geometry/MeshTopologyReport;
+	public static synthetic fun auditTopology$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshTopologyReport;
+}
+
 public final class com/awakekt/awake/core/geometry/NormalizedInt {
 	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/NormalizedInt;
 	public final fun signedByte (I)F
 	public final fun signedShort (I)F
 	public final fun unsignedByte (I)F
 	public final fun unsignedShort (I)F
+}
+
+public final class com/awakekt/awake/core/geometry/QuadSimplifiedGeometry {
+	public fun <init> (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;)V
+	public final fun component1 ()Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public final fun component2 ()Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public final fun copy (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getGeometry ()Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public final fun getQuadMesh ()Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/QuadSimplifier {
+	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/QuadSimplifier;
+	public final fun simplify (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;FZ)Lcom/awakekt/awake/core/geometry/QuadSimplifier$Result;
+	public static synthetic fun simplify$default (Lcom/awakekt/awake/core/geometry/QuadSimplifier;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;FZILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifier$Result;
+	public final fun unsubdivide (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;I)Lcom/awakekt/awake/core/geometry/QuadSimplifier$Result;
+	public static synthetic fun unsubdivide$default (Lcom/awakekt/awake/core/geometry/QuadSimplifier;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;IILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifier$Result;
+}
+
+public final class com/awakekt/awake/core/geometry/QuadSimplifier$Result {
+	public fun <init> (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;[I)V
+	public final fun component1 ()Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public final fun component2 ()[I
+	public final fun copy (Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;[I)Lcom/awakekt/awake/core/geometry/QuadSimplifier$Result;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/QuadSimplifier$Result;Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;[IILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifier$Result;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getQuadMesh ()Lcom/awakekt/awake/core/geometry/MeshQuadrangulator$QuadMesh;
+	public final fun getVertexRemap ()[I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/QuadSimplifierKt {
+	public static final fun simplifyQuads (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZLcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
+	public static synthetic fun simplifyQuads$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZLcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
 }
 
 public final class com/awakekt/awake/core/geometry/VertexAttribute {

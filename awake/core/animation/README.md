@@ -24,6 +24,20 @@ implementation(project(":awake:core:animation"))
 - `LocomotionConfig`, `FreeLocomotionConfig`, and `LocomotionPlayer` — position-driven grounded/airborne
   and 3D free-motion locomotion clips, crossfades and optional speed-matched playback. No ECS, scene
   or renderer is needed.
+- `SplineIkSolver`, `SplineIkConfig`, `BoneAxis`, and `SplineStretchMode` — zero-allocation Spline
+  and Ribbon IK over hierarchical chains or flat sibling deform joints, using centripetal Catmull-Rom
+  arc-length tables, rotation-minimizing (Bishop) parallel transport, linear or per-control twist,
+  and length-preserving, stretch-to-fit, or volume-preserving squash-and-stretch modes.
+- `TwoBoneIkSolver`, `FabrikIkSolver` (`FabrikIkConfig`), `CcdIkSolver` (`CcdIkConfig`,
+  `IkJointConstraint`), `LookAtIkSolver` (`LookAtIkConfig`), and `FootPlacementSolver`
+  (`FootPlacementConfig`, `FootTarget`) — zero-allocation limb, chain, aim, and bipedal
+  ground-adaptation IK solvers.
+- `BoneMask` and `AnimationPose.blendMasked` / `blendAdditive` — zero-allocation partial-body
+  masking and additive pose layering on top of locomotion.
+- `Skeleton.validate`, `validateSkinWeights`, `RigProblem`, `RigValidationConfig`, `RigProfile`
+  (`Humanoid`, `Quadruped`, `Avian`, `SplineChain`, `matchProfile`, `detectProfile`), and `RigHealer`
+  (`normalizeSkinWeights`, `pruneSkinWeights`, `recomputeInverseBindMatrices`, `compactUnusedJoints`)
+  — asset-time rig diagnostics and one-call auto-repair.
 
 ## Usage
 

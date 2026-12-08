@@ -12,6 +12,7 @@ import com.awakekt.awake.scene.runtime.SceneAppLifecycleRuntime
 import com.awakekt.awake.scene.runtime.SceneContent
 import com.awakekt.awake.showcase.examples.CharacterExampleDriver
 import com.awakekt.awake.showcase.examples.EcsStressExampleDriver
+import com.awakekt.awake.showcase.examples.FkVsIkExampleDriver
 import com.awakekt.awake.showcase.examples.GltfViewerAssets
 import com.awakekt.awake.showcase.examples.InstancedCubesExampleDriver
 import com.awakekt.awake.showcase.examples.InstancedSkinnedExampleDriver
@@ -27,6 +28,7 @@ import com.awakekt.awake.showcase.examples.Sprites2dExampleDriver
 import com.awakekt.awake.showcase.examples.TerrainPhysicsExampleDriver
 import com.awakekt.awake.showcase.terrain.TerrainExampleAsset
 import com.awakekt.awake.showcase.ui.EcsStressControls
+import com.awakekt.awake.showcase.ui.FkVsIkControls
 import com.awakekt.awake.showcase.ui.LocalizationControls
 import com.awakekt.awake.showcase.ui.ManyFollowersControls
 import com.awakekt.awake.showcase.ui.SpatialAudioControls
@@ -132,6 +134,16 @@ val EngineShowcases = listOf(
         summary = "Instancing and skinning together, animated per frame.",
         driver = { delta -> InstancedSkinnedExampleDriver.advance(this, delta) },
         onActivated = { instance, runtime -> InstancedSkinnedExampleDriver.attach(instance, runtime) },
+    ),
+    EngineShowcase(
+        id = "fk-vs-ik",
+        title = "FK vs. IK & Rig Audit",
+        scenePath = "assets/examples/fk-vs-ik.scene.json",
+        summary = "Side-by-side Segmented FK (left) vs. Spline/Ribbon, Two-Bone, FABRIK, and constrained CCD IK (right), with live Skeleton.validate and detectProfile diagnostics.",
+        driver = { delta -> FkVsIkExampleDriver.advance(this, delta) },
+        onActivated = { instance, runtime -> FkVsIkExampleDriver.attach(instance, runtime) },
+        onDeactivated = { runtime -> FkVsIkExampleDriver.detach(runtime.world) },
+        controls = { FkVsIkControls() },
     ),
     EngineShowcase(
         id = "nav-chase",
@@ -243,6 +255,12 @@ fun SceneAssetsDsl.registerEngineShowcaseAssets() {
     material("skinned-material") { SkinnedExampleDriver.createMaterial(this) }
     mesh("instanced-skinned-mesh") { InstancedSkinnedExampleDriver.createMesh(this) }
     material("instanced-skinned-material") { InstancedSkinnedExampleDriver.createMaterial(this) }
+    mesh("fk-ik-tube") { FkVsIkExampleDriver.createTubeMesh(this) }
+    mesh("fk-ik-tube-lod") { FkVsIkExampleDriver.createTubeLodMesh(this) }
+    mesh("fk-ik-tube-quad-lod") { FkVsIkExampleDriver.createTubeQuadLodMesh(this) }
+    mesh("fk-ik-ribbon") { FkVsIkExampleDriver.createRibbonMesh(this) }
+    mesh("fk-ik-biped") { FkVsIkExampleDriver.createBipedMesh(this) }
+    material("fk-ik-material") { FkVsIkExampleDriver.createMaterial(this) }
     mesh("particle-quad") { ParticleEmitterExampleDriver.createMesh(this) }
     material("particle") { ParticleEmitterExampleDriver.createMaterial(this) }
     material("particle-flicker") { ParticleEmitterExampleDriver.createFlickerMaterial(this) }
