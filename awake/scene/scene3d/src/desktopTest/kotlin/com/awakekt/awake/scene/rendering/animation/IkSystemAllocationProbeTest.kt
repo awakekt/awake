@@ -19,10 +19,9 @@ import com.awakekt.awake.core.math.Quat
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.math.inverse
 import com.awakekt.awake.ecs.World
-import com.sun.management.ThreadMXBean
-import java.lang.management.ManagementFactory
+import com.awakekt.awake.testing.allocation.assertAllocatesNothing
+import com.awakekt.awake.testing.allocation.readAllocation
 import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /**
  * [IkSystem] evaluates every enabled [IkRig] task and rewrites [SkinnedPose.jointPalette] in place,
@@ -69,12 +68,10 @@ class IkSystemAllocationProbeTest {
 
         repeat(WARMUP_FRAMES) { system.update(world, STEP) }
 
-        val quietest = (1..WINDOWS).minOf {
-            val start = allocated()
-            repeat(MEASURED_FRAMES) { system.update(world, STEP) }
-            allocated() - start
-        }
-        assertEquals(0L, quietest / MEASURED_FRAMES, "IkSystem bytes allocated per frame")
+        assertAllocatesNothing(
+            readAllocation(MEASURED_FRAMES) { repeat(MEASURED_FRAMES) { system.update(world, STEP) } },
+            "IkSystem steady-state update",
+        )
     }
 
     private fun buildBipedSkeleton(): Skeleton = Skeleton(
@@ -107,14 +104,10 @@ class IkSystemAllocationProbeTest {
         return Skin(joints, joints.map { requireNotNull(globals[it].inverse()) })
     }
 
-    private val threadBean = ManagementFactory.getThreadMXBean() as ThreadMXBean
-    private fun allocated(): Long = threadBean.currentThreadAllocatedBytes
-
     private companion object {
         const val CHARACTERS = 16
         const val STEP = 1f / 60f
         const val WARMUP_FRAMES = 300
         const val MEASURED_FRAMES = 600
-        const val WINDOWS = 4
     }
 }
