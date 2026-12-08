@@ -12,6 +12,7 @@ import com.awakekt.awake.render.command.GpuDebugView
 import com.awakekt.awake.render.command.GpuDrawRequest
 import com.awakekt.awake.render.command.GpuShadowCascadeData
 import com.awakekt.awake.render.passes.instancedUniformFloats
+import com.awakekt.awake.render.passes.resolvedDrawSortKey
 import com.awakekt.awake.render.passes.uniformFloats
 import com.awakekt.awake.render.passes.uniforms.drawBlockFloats
 import com.awakekt.awake.render.passes.uniforms.planDrawBlockFloats
@@ -32,77 +33,13 @@ import com.awakekt.awake.vulkan.models.VkViewport
 import com.awakekt.awake.vulkan.pipeline.RenderPipeline
 import com.awakekt.awake.vulkan.pipeline.UNKNOWN_DRAW_BLOCK
 import com.awakekt.awake.vulkan.pipeline.VulkanMaterialBinding
-import kotlin.collections.getOrNull
 import kotlin.math.ceil
-import kotlin.text.get
 import com.awakekt.awake.render.material.Material as RenderMaterial
 import com.awakekt.awake.render.mesh.Mesh as RenderMesh
 import com.awakekt.awake.vulkan.renderer.Renderer as VulkanRenderer
 
 /** Generic Vulkan draw preparation and typed feature-facing frame helpers. Whole-frame packet
  * execution is owned by [RendererGpuPassExecutor]. */
-
-/** Renders one frame: waits for this frame-in-flight slot, acquires a swapchain image,
- * prepares each source draw's MVP matrix (model combined with the packet view/projection)
- * into a concrete material uniform slot, records and submits a command buffer that draws
- * every call in order, then presents. Mutable per-frame resources (material uniforms,
- * debug-line uniforms/buffers, and UI dynamic meshes/descriptors) are indexed by the same
- * frame slot, so this path only waits that slot's fence rather than stalling the entire
- * device after every submit.
- *
- * Frame acquisition itself
- * is [acquireSwapchainImage] ([RendererSwapchainAcquire.kt]), split into its own file to
- * keep both detekt's method-length limit and this file's function-count limit. */
-internal fun VulkanRenderer.prepareGpuDraws(
-    frameIndex: Int,
-    viewProjection: Mat4,
-    cameraPosition: Vec3f,
-    cameraForward: Vec3f = Vec3f(0f, 0f, -1f),
-    draws: List<GpuDrawRequest>,
-    isTransparent: Boolean,
-    materialUsage: MutableMap<RenderMaterial, Int> = mutableMapOf(),
-    lightUniforms: FloatArray,
-    shadowCascades: GpuShadowCascadeData? = null,
-    fogColor: Color = Color.Black,
-    fogDensity: Float = 0f,
-): List<PreparedDrawCall> {
-    var instancedIndex = 0
-    var skinnedInstancedIndex = 0
-    var alphaInstancedIndex = 0
-    var frameInstancedIndex = 0
-    return buildList(draws.size) {
-        for (cmd in draws) {
-            val instancedKind = cmd.instancedDrawKind()
-            val hasColors = !cmd.instanceColors.isNullOrEmpty()
-            val hasFrames = !cmd.instanceFrames.isNullOrEmpty()
-            prepareGpuDraw(
-                cmd = cmd,
-                frameIndex = frameIndex,
-                instancedIndex = instancedIndex,
-                skinnedInstancedIndex = skinnedInstancedIndex,
-                alphaInstancedIndex = alphaInstancedIndex,
-                frameInstancedIndex = frameInstancedIndex,
-                isTransparent = isTransparent,
-                materialUsage = materialUsage,
-                viewProjection = viewProjection,
-                cameraPosition = cameraPosition,
-                cameraForward = cameraForward,
-                lightUniforms = lightUniforms,
-                shadowCascades = shadowCascades,
-                fogColor = fogColor,
-                fogDensity = fogDensity,
-            )?.let {
-                add(it)
-                if (instancedKind != null) {
-                    instancedIndex++
-                    if (instancedKind == InstancedDrawKind.Skinned) skinnedInstancedIndex++
-                    if (instancedKind != InstancedDrawKind.Skinned && hasColors) alphaInstancedIndex++
-                    if (instancedKind == InstancedDrawKind.Particle && hasFrames) frameInstancedIndex++
-                }
-            }
-        }
-    }
-}
 
 @Suppress("LongParameterList")
 internal fun VulkanRenderer.prepareGpuDraw(
@@ -167,7 +104,7 @@ internal fun VulkanRenderer.prepareGpuDraw(
                 frameIndex = frameIndex,
                 uniformSlotIndex = uniformSlotIndex,
                 materialBinding = binding,
-                depthSortKey = cmd.sortKeyFor(isTransparent, cameraPosition),
+                depthSortKey = cmd.resolvedDrawSortKey(isTransparent, cameraPosition),
                 sortOrder = cmd.sortOrder,
                 sortLayer = cmd.sortLayer,
             )
@@ -239,7 +176,7 @@ private fun VulkanRenderer.prepareInstancedGpuDraw(
         jointPaletteBuffer = palettes,
         instanceColorBuffer = colors,
         instanceFrameBuffer = frames,
-        depthSortKey = cmd.sortKeyFor(isTransparent, cameraPosition),
+        depthSortKey = cmd.resolvedDrawSortKey(isTransparent, cameraPosition),
         sortOrder = cmd.sortOrder,
         sortLayer = cmd.sortLayer,
     )
@@ -295,28 +232,30 @@ private fun Material.writeBlock(
             viewProjection = viewProjection,
             lightPayload = lightUniforms,
             cameraEye = cameraPosition,
-            cameraForward = cameraForward,
             shadowCascades = shadowCascades,
             fogColor = fogColor,
             fogDensity = fogDensity,
+            materialUniformFloatCount = uniformFloatCount,
+            cameraForward = cameraForward,
             debugView = debugView,
             exposure = exposure,
-            materialUniformFloatCount = uniformFloatCount,
             alphaToCoverageEnabled = coverage,
+            writers = graphicsDevice.drawBlockWriters,
         )
     } else {
         cmd.uniformFloats(
             materialUniformFloatCount = uniformFloatCount,
             viewProjection = viewProjection,
             cameraEye = cameraPosition,
-            cameraForward = cameraForward,
             lightPayload = lightUniforms,
             shadowCascades = shadowCascades,
             fogColor = fogColor,
             fogDensity = fogDensity,
+            cameraForward = cameraForward,
             debugView = debugView,
             exposure = exposure,
             alphaToCoverageEnabled = coverage,
+            writers = graphicsDevice.drawBlockWriters,
         )
     }
     return stageUniformBuffer(frameIndex, slotIndex, whole, dirtyBlocks, frameBlock)

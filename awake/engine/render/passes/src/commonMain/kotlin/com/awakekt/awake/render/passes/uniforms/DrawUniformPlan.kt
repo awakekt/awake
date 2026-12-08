@@ -54,11 +54,10 @@ fun drawUniformPlan(
     format == VertexFormat.PositionRgbaUv && materialUniformFloatCount == TrailUniformLayout.total -> DrawUniformPlan.Trail
 
     // Exact, and first: the textured block is larger than lit_shadow's, so "at least" cannot tell them apart.
-    format == VertexFormat.PositionNormalColorUv && materialUniformFloatCount in PBR_TEXTURED_TOTALS ->
+    format == VertexFormat.PositionNormalColorUv && isTexturedPbrTotal(materialUniformFloatCount) ->
         DrawUniformPlan.TexturedPbr
 
-    materialUniformFloatCount >= MaterialUniformLayouts.LitShadow.total &&
-        format in LIT_SHADOW_FORMATS ->
+    materialUniformFloatCount >= MaterialUniformLayouts.LitShadow.total && isLitShadowFormat(format) ->
         DrawUniformPlan.LitShadow
 
     format.isSkinned ->
@@ -67,6 +66,8 @@ fun drawUniformPlan(
     else -> DrawUniformPlan.Lit
 }
 
-/** Built once: these checks run per draw per frame. */
-private val LIT_SHADOW_FORMATS = setOf(VertexFormat.PositionNormalColor, VertexFormat.PositionNormalColorUv)
-private val PBR_TEXTURED_TOTALS = setOf(MaterialUniformLayouts.PbrTextured.total, MaterialUniformLayouts.PbrTexturedDraw.total)
+private fun isTexturedPbrTotal(floats: Int): Boolean =
+    floats == MaterialUniformLayouts.PbrTextured.total || floats == MaterialUniformLayouts.PbrTexturedDraw.total
+
+private fun isLitShadowFormat(format: VertexFormat): Boolean =
+    format == VertexFormat.PositionNormalColor || format == VertexFormat.PositionNormalColorUv

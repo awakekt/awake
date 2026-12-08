@@ -37,7 +37,7 @@ fun gpuLitShadowUniforms(
     cameraEye = cameraEye,
     fogColor = fogColor,
     fogDensity = fogDensity,
-    cameraForward = Vec3f(0f, 0f, -1f),
+    cameraForward = DEFAULT_CAMERA_FORWARD,
 )
 
 /**
@@ -62,10 +62,56 @@ fun gpuLitShadowUniforms(
     cameraForward: Vec3f,
     debugView: GpuDebugView = GpuDebugView.Off,
     exposure: Float = 1f,
+): FloatArray = packGpuLitShadowUniforms(
+    transform = transform,
+    extraUniformFloats = extraUniformFloats,
+    vertexAnimation = vertexAnimation,
+    timeSeconds = timeSeconds,
+    mvp = mvp,
+    lightPayload = lightPayload,
+    cascades = cascades,
+    cameraEye = cameraEye,
+    fogColor = fogColor,
+    fogDensity = fogDensity,
+    cameraForward = cameraForward,
+    debugView = debugView,
+    exposure = exposure,
+    into = null,
+)
+
+/**
+ * Packs the lit-shadow block into [into] when supplied (allocating nothing per draw), or into a
+ * fresh [FloatArray] otherwise (#1742).
+ */
+@Suppress("LongParameterList")
+internal fun packGpuLitShadowUniforms(
+    transform: Mat4,
+    extraUniformFloats: FloatArray,
+    vertexAnimation: Vec3f,
+    timeSeconds: Float,
+    mvp: Mat4,
+    lightPayload: FloatArray,
+    cascades: ShadowCascadeUniforms,
+    cameraEye: Vec3f,
+    fogColor: Color,
+    fogDensity: Float,
+    cameraForward: Vec3f,
+    debugView: GpuDebugView,
+    exposure: Float,
+    into: FloatArray?,
 ): FloatArray {
-    val out = LitShadowFrameFields
-        .shared(lightPayload, cascades, cameraEye, fogColor, fogDensity, cameraForward, debugView, exposure)
-        .copyOf()
+    val shared = LitShadowFrameFields.shared(
+        lightPayload = lightPayload,
+        cascades = cascades,
+        cameraEye = cameraEye,
+        fogColor = fogColor,
+        fogDensity = fogDensity,
+        cameraForward = cameraForward,
+        debugView = debugView,
+        exposure = exposure,
+    )
+    val out = into ?: FloatArray(shared.size)
+    out.putFloats(0, shared)
     out.putFloats(MVP_AT, mvp.data)
     out.putFloats(MODEL_AT, transform.data)
     out[ANIMATION_AT] = vertexAnimation.x
@@ -92,39 +138,86 @@ internal fun packLitShadowBlock(
     cameraForward: Vec3f,
     debugView: GpuDebugView,
     exposure: Float,
+): FloatArray = packLitShadowBlockInto(
+    writer = UniformWriter(MaterialUniformLayouts.LitShadow),
+    lightScratch = FloatArray(MaterialUniformLayouts.SceneLight.total),
+    materialScratch = FloatArray(MaterialUniformLayouts.PbrMaterial.total),
+    cascadeMatrices = FloatArray(UniformFields.CascadeViewProjections.floats),
+    cascadeDepthScales = FloatArray(UniformFields.CascadeDepthScales.floats),
+    transform = transform,
+    extraUniformFloats = extraUniformFloats,
+    vertexAnimation = vertexAnimation,
+    timeSeconds = timeSeconds,
+    mvp = mvp,
+    lightPayload = lightPayload,
+    cascades = cascades,
+    cameraEye = cameraEye,
+    fogColor = fogColor,
+    fogDensity = fogDensity,
+    cameraForward = cameraForward,
+    debugView = debugView,
+    exposure = exposure,
+)
+
+@Suppress("LongParameterList")
+private fun packLitShadowBlockInto(
+    writer: UniformWriter,
+    lightScratch: FloatArray,
+    materialScratch: FloatArray,
+    cascadeMatrices: FloatArray,
+    cascadeDepthScales: FloatArray,
+    transform: Mat4,
+    extraUniformFloats: FloatArray,
+    vertexAnimation: Vec3f,
+    timeSeconds: Float,
+    mvp: Mat4,
+    lightPayload: FloatArray,
+    cascades: ShadowCascadeUniforms,
+    cameraEye: Vec3f,
+    fogColor: Color,
+    fogDensity: Float,
+    cameraForward: Vec3f,
+    debugView: GpuDebugView,
+    exposure: Float,
 ): FloatArray {
-    val lightLayout = MaterialUniformLayouts.SceneLight
-    val light = lightPayload.copyOf(lightLayout.total)
-    val material = pbrMaterialFloats(extraUniformFloats)
-    return UniformWriter(MaterialUniformLayouts.LitShadow)
+    val light = paddedLightPayload(lightPayload, lightScratch)
+    copyPbrMaterialPayloadInto(extraUniformFloats, materialScratch, 0)
+    return writer.reset()
         .put(mvp.data, UniformFields.Mvp)
         .put(
             light,
-            lightLayout.offsetOf(UniformFields.LightDirection),
+            LIGHT_DIRECTION_AT,
             UniformFields.LightDirection,
             UniformFields.LightColor,
         )
         .put(
             light,
-            lightLayout.offsetOf(UniformFields.PointLightPositions),
+            LIGHT_POINT_POSITIONS_AT,
             UniformFields.PointLightPositions,
-        )
-        .put(
-            light,
-            lightLayout.offsetOf(UniformFields.PointLightColors),
             UniformFields.PointLightColors,
         )
-        .put(cascades.matrixFloats(), UniformFields.CascadeViewProjections)
-        .put(cascades.depthScaleFloats(), UniformFields.CascadeDepthScales)
+        .put(fillCascadeMatrices(cascades, cascadeMatrices), UniformFields.CascadeViewProjections)
+        .put(fillCascadeDepthScales(cascades, cascadeDepthScales), UniformFields.CascadeDepthScales)
         .put(transform.data, UniformFields.Model)
         .put(UniformFields.VertexAnimation, vertexAnimation, vertexAnimationClock(vertexAnimation, timeSeconds))
-        .put(cameraPositionFloats(cameraEye), UniformFields.CameraPosition)
+        .put(UniformFields.CameraPosition, cameraEye)
         .put(UniformFields.CameraForward, cameraForward, cascades.countAndFade)
-        .put(material, UniformFields.Material)
-        .put(fogUniformFloats(fogColor, fogDensity), UniformFields.FogColor)
+        .put(materialScratch, UniformFields.Material)
+        .put(UniformFields.FogColor, fogColor.r, fogColor.g, fogColor.b, fogDensity)
         .putDebugView(debugView, cameraForward)
         .put(UniformFields.Exposure, exposure, 0f, 0f, 0f)
         .build()
+}
+
+private fun paddedLightPayload(lightPayload: FloatArray, scratch: FloatArray): FloatArray {
+    if (lightPayload.size >= scratch.size) return lightPayload
+    var i = 0
+    while (i < lightPayload.size) {
+        scratch[i] = lightPayload[i]
+        i += 1
+    }
+    scratch.fill(0f, lightPayload.size, scratch.size)
+    return scratch
 }
 
 /**
@@ -143,6 +236,11 @@ private object LitShadowFrameFields {
     private var fogDensity = 0f
     private var debugView: GpuDebugView? = null
     private var exposure = 0f
+    private val writer = UniformWriter(MaterialUniformLayouts.LitShadow)
+    private val lightScratch = FloatArray(MaterialUniformLayouts.SceneLight.total)
+    private val materialScratch = FloatArray(MaterialUniformLayouts.PbrMaterial.total)
+    private val cascadeMatrices = FloatArray(UniformFields.CascadeViewProjections.floats)
+    private val cascadeDepthScales = FloatArray(UniformFields.CascadeDepthScales.floats)
     private var block = FloatArray(0)
     private val identity = Mat4()
     private val stillAnimation = Vec3f(0f, 0f, 0f)
@@ -169,9 +267,25 @@ private object LitShadowFrameFields {
         ) {
             return block
         }
-        block = packLitShadowBlock(
-            identity, EMPTY_EXTRAS, stillAnimation, 0f, identity,
-            lightPayload, cascades, cameraEye, fogColor, fogDensity, cameraForward, debugView, exposure,
+        block = packLitShadowBlockInto(
+            writer = writer,
+            lightScratch = lightScratch,
+            materialScratch = materialScratch,
+            cascadeMatrices = cascadeMatrices,
+            cascadeDepthScales = cascadeDepthScales,
+            transform = identity,
+            extraUniformFloats = EMPTY_EXTRAS,
+            vertexAnimation = stillAnimation,
+            timeSeconds = 0f,
+            mvp = identity,
+            lightPayload = lightPayload,
+            cascades = cascades,
+            cameraEye = cameraEye,
+            fogColor = fogColor,
+            fogDensity = fogDensity,
+            cameraForward = cameraForward,
+            debugView = debugView,
+            exposure = exposure,
         )
         light = lightPayload
         this.cascades = cascades
@@ -185,9 +299,12 @@ private object LitShadowFrameFields {
     }
 }
 
+private val DEFAULT_CAMERA_FORWARD = Vec3f(0f, 0f, -1f)
 private val EMPTY_EXTRAS = FloatArray(0)
 private const val VEC4_W = 3
 private val MVP_AT = MaterialUniformLayouts.LitShadow.offsetOf(UniformFields.Mvp)
 private val MODEL_AT = MaterialUniformLayouts.LitShadow.offsetOf(UniformFields.Model)
 private val ANIMATION_AT = MaterialUniformLayouts.LitShadow.offsetOf(UniformFields.VertexAnimation)
 private val MATERIAL_AT = MaterialUniformLayouts.LitShadow.offsetOf(UniformFields.Material)
+private val LIGHT_DIRECTION_AT = MaterialUniformLayouts.SceneLight.offsetOf(UniformFields.LightDirection)
+private val LIGHT_POINT_POSITIONS_AT = MaterialUniformLayouts.SceneLight.offsetOf(UniformFields.PointLightPositions)

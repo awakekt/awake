@@ -147,10 +147,12 @@ public final class com/awakekt/awake/render/passes/DrawUniformInputs {
 public final class com/awakekt/awake/render/passes/DrawUniformPackingKt {
 	public static final fun instancedUniformFloats (Lcom/awakekt/awake/render/command/GpuDrawRequest;Lcom/awakekt/awake/render/pipeline/InstancedDrawKind;Lcom/awakekt/awake/core/math/Mat4;[FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FI)[F
 	public static final fun instancedUniformFloats (Lcom/awakekt/awake/render/command/GpuDrawRequest;Lcom/awakekt/awake/render/pipeline/InstancedDrawKind;Lcom/awakekt/awake/core/math/Mat4;[FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FILcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuDebugView;FZ)[F
+	public static final fun instancedUniformFloats (Lcom/awakekt/awake/render/command/GpuDrawRequest;Lcom/awakekt/awake/render/pipeline/InstancedDrawKind;Lcom/awakekt/awake/core/math/Mat4;[FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FILcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuDebugView;FZLcom/awakekt/awake/render/passes/uniforms/DrawBlockWriters;)[F
 	public static synthetic fun instancedUniformFloats$default (Lcom/awakekt/awake/render/command/GpuDrawRequest;Lcom/awakekt/awake/render/pipeline/InstancedDrawKind;Lcom/awakekt/awake/core/math/Mat4;[FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FIILjava/lang/Object;)[F
 	public static synthetic fun instancedUniformFloats$default (Lcom/awakekt/awake/render/command/GpuDrawRequest;Lcom/awakekt/awake/render/pipeline/InstancedDrawKind;Lcom/awakekt/awake/core/math/Mat4;[FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FILcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuDebugView;FZILjava/lang/Object;)[F
 	public static final fun uniformFloats (Lcom/awakekt/awake/render/command/GpuDrawRequest;ILcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;[FLcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;F)[F
 	public static final fun uniformFloats (Lcom/awakekt/awake/render/command/GpuDrawRequest;ILcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;[FLcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuDebugView;FZ)[F
+	public static final fun uniformFloats (Lcom/awakekt/awake/render/command/GpuDrawRequest;ILcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;[FLcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuDebugView;FZLcom/awakekt/awake/render/passes/uniforms/DrawBlockWriters;)[F
 	public static synthetic fun uniformFloats$default (Lcom/awakekt/awake/render/command/GpuDrawRequest;ILcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;[FLcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FILjava/lang/Object;)[F
 	public static synthetic fun uniformFloats$default (Lcom/awakekt/awake/render/command/GpuDrawRequest;ILcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;[FLcom/awakekt/awake/render/command/GpuShadowCascadeData;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/render/command/GpuDebugView;FZILjava/lang/Object;)[F
 }
@@ -354,6 +356,32 @@ public final class com/awakekt/awake/render/passes/RenderPassSlot : java/lang/En
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public static fun values ()[Lcom/awakekt/awake/render/passes/RenderPassSlot;
+}
+
+public final class com/awakekt/awake/render/passes/ResolvedDrawCache {
+	public static final field Companion Lcom/awakekt/awake/render/passes/ResolvedDrawCache$Companion;
+	public static final field EDGE I
+	public static final field INSTANCED I
+	public static final field SINGLE I
+	public fun <init> ()V
+	public fun <init> (Lkotlin/jvm/functions/Function2;)V
+	public final fun clear ()V
+	public final fun getBuilt ()J
+	public final fun getReused ()J
+	public final fun resolve (IIILcom/awakekt/awake/render/command/PreparedDraw;)Lcom/awakekt/awake/render/command/GpuResolvedDraw;
+	public final fun resolve (IIILcom/awakekt/awake/render/command/PreparedDraw;Lcom/awakekt/awake/render/pipeline/DepthRenderKey;)Lcom/awakekt/awake/render/command/GpuResolvedDraw;
+	public final fun resolve (IIILcom/awakekt/awake/render/command/PreparedDraw;Lcom/awakekt/awake/render/pipeline/DepthRenderKey;FLcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/MaterialBinding;Lcom/awakekt/awake/render/command/MaterialBinding;)Lcom/awakekt/awake/render/command/GpuResolvedDraw;
+	public final fun resolve (IILcom/awakekt/awake/render/command/PreparedDraw;)Lcom/awakekt/awake/render/command/GpuResolvedDraw;
+	public final fun resolve (IILcom/awakekt/awake/render/command/PreparedDraw;Lcom/awakekt/awake/render/pipeline/DepthRenderKey;)Lcom/awakekt/awake/render/command/GpuResolvedDraw;
+	public final fun resolve (IILcom/awakekt/awake/render/command/PreparedDraw;Lcom/awakekt/awake/render/pipeline/DepthRenderKey;FLcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/MaterialBinding;Lcom/awakekt/awake/render/command/MaterialBinding;)Lcom/awakekt/awake/render/command/GpuResolvedDraw;
+}
+
+public final class com/awakekt/awake/render/passes/ResolvedDrawCache$Companion {
+	public final fun kindOf (ZZ)I
+}
+
+public final class com/awakekt/awake/render/passes/ResolvedDrawCacheKt {
+	public static final fun resolvedDrawSortKey (Lcom/awakekt/awake/render/command/GpuDrawRequest;ZLcom/awakekt/awake/core/math/Vec3f;)F
 }
 
 public final class com/awakekt/awake/render/passes/SceneDrawStats {

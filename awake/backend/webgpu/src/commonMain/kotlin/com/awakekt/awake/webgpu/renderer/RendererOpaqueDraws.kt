@@ -17,14 +17,15 @@ import com.awakekt.awake.render.command.MaterialBinding
 import com.awakekt.awake.render.command.PipelineHandle
 import com.awakekt.awake.render.command.PreparedDraw
 import com.awakekt.awake.render.mesh.GpuMesh
+import com.awakekt.awake.render.passes.ResolvedDrawCache
 import com.awakekt.awake.render.passes.instancedUniformFloats
+import com.awakekt.awake.render.passes.resolvedDrawSortKey
 import com.awakekt.awake.render.passes.uniformFloats
 import com.awakekt.awake.render.passes.uniforms.drawBlockFloats
 import com.awakekt.awake.render.pipeline.BindingSemantic
 import com.awakekt.awake.render.pipeline.InstancedDrawKind
 import com.awakekt.awake.render.pipeline.ResourceKind
 import com.awakekt.awake.render.pipeline.batchKey
-import com.awakekt.awake.render.pipeline.depthSortKey
 import com.awakekt.awake.render.pipeline.instancedDrawKind
 import com.awakekt.awake.render.pipeline.resolve
 import com.awakekt.awake.render.pipeline.resolveInstanced
@@ -139,7 +140,7 @@ internal fun Renderer.prepareGpuDraw(
             ?.let {
                 bufferPools.sceneDepthBindingFor(pipeline, it)
             },
-        depthSortKey = cmd.sortKeyFor(isTransparent, cameraEye),
+        depthSortKey = cmd.resolvedDrawSortKey(isTransparent, cameraEye),
         sortOrder = cmd.sortOrder,
         sortLayer = cmd.sortLayer,
         batchKey = cmd.batchKey(),
@@ -187,14 +188,15 @@ private fun Renderer.stageDrawBlock(
         materialUniformFloatCount = materialUniformFloatCount,
         viewProjection = viewProjection,
         cameraEye = cameraEye,
-        cameraForward = cameraForward,
         lightPayload = lightUniforms,
         shadowCascades = shadowCascades,
         fogColor = fogColor,
         fogDensity = fogDensity,
+        cameraForward = cameraForward,
         debugView = debugView,
         exposure = exposure,
         alphaToCoverageEnabled = coverage,
+        writers = drawBlockWriters,
     )
     uniformUploads.packedBlocks += 1
     uniformUploads.stageChanged(slot, uniformFloats)
@@ -278,14 +280,15 @@ private fun Renderer.prepareInstancedGpuDraw(
             viewProjection = viewProjection,
             lightPayload = lightUniforms,
             cameraEye = cameraEye,
-            cameraForward = cameraForward,
             shadowCascades = shadowCascades,
             fogColor = fogColor,
             fogDensity = fogDensity,
+            materialUniformFloatCount = materialUniformFloatCount,
+            cameraForward = cameraForward,
             debugView = debugView,
             exposure = exposure,
-            materialUniformFloatCount = materialUniformFloatCount,
             alphaToCoverageEnabled = coverage,
+            writers = drawBlockWriters,
         )
     }
     fun stageFor(slot: UniformSlot) {
@@ -381,7 +384,7 @@ private fun Renderer.prepareInstancedGpuDraw(
         instanceColorBuffer = particleColors,
         instanceFrameBuffer = particleFrames,
         transparent = isTransparent,
-        depthSortKey = cmd.sortKeyFor(isTransparent, cameraEye),
+        depthSortKey = cmd.resolvedDrawSortKey(isTransparent, cameraEye),
         sortOrder = cmd.sortOrder,
         sortLayer = cmd.sortLayer,
         batchKey = cmd.batchKey(),
@@ -506,8 +509,3 @@ internal class WebGpuPreparedDraw : PreparedDraw {
         return this
     }
 }
-
-/** [this] draw's distance to [cameraEye], read only to order transparent draws: an opaque draw's is
- * 0, so a moving camera leaves its packet unchanged (#1555). */
-private fun GpuDrawRequest.sortKeyFor(transparent: Boolean, cameraEye: Vec3f): Float =
-    if (transparent) depthSortKey(cameraEye) else 0f

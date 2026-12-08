@@ -783,21 +783,6 @@ class Renderer internal constructor(
         commandBuffer: Long,
         frameIndex: Int,
         drawCalls: List<PreparedDraw>,
-        cascades: GpuShadowCascadeData?,
-        shadowsEnabled: Boolean,
-    ) {
-        val feature = depthPrePass ?: return
-        if (!shadowsEnabled || cascades == null) {
-            feature.initializeLayers(commandBuffer, renderPipeline.vertexFormat)
-            return
-        }
-        feature.recordCommands(commandBuffer, frameIndex, drawCalls, renderPipeline.vertexFormat, cascades)
-    }
-
-    internal fun recordDepthPrePass(
-        commandBuffer: Long,
-        frameIndex: Int,
-        drawCalls: List<PreparedDraw>,
         subPasses: List<com.awakekt.awake.render.command.GpuSubPass>,
         environment: GpuEnvironmentState,
     ): Boolean {

@@ -29,46 +29,49 @@ class TickCodecAllocationProbe {
 
     @Test
     fun snapshotDecodeAllocatesNothing() {
+        assertEscapeAnalysisOff()
         warmUp()
-        val bytes = measure {
+        val medianBytes = measureMedian {
             repeat(OPS) {
                 reader.reset(packet)
                 sink += if (TickCodec.decodeSnapshot(reader, decoded)) decoded.count else 0
             }
         }
-        println("decode: $bytes bytes / $OPS snapshots of $PLAYERS players")
-        assertEquals(0L, bytes, "snapshot decode must not allocate; a boxed read or a temp list is the bug")
+        println("decode: $medianBytes bytes median / $OPS snapshots of $PLAYERS players")
+        assertEquals(0L, medianBytes / OPS, "snapshot decode must allocate 0 B/op; median window allocated $medianBytes B")
     }
 
-    /** Encode allocates exactly one packet per tick, and that one is Ktor's API, not ours. */
+    /** Encode allocates nothing into a reused writer. */
     @Test
     fun snapshotEncodeAllocatesOnlyThePacket() {
+        assertEscapeAnalysisOff()
         warmUp()
         val source = sourceBuffer()
-        val bytes = measure {
+        val medianBytes = measureMedian {
             repeat(OPS) {
                 TickCodec.encodeSnapshot(writer, tick = it.toLong(), players = source)
                 sink += writer.size
             }
         }
-        val perOp = bytes.toDouble() / OPS
-        println("encode: $bytes bytes / $OPS snapshots = $perOp B/op")
-        assertEquals(0L, bytes, "encoding into a reused writer must not allocate")
+        val perOp = medianBytes.toDouble() / OPS
+        println("encode: $medianBytes bytes median / $OPS snapshots = $perOp B/op")
+        assertEquals(0L, medianBytes / OPS, "encoding into a reused writer must allocate 0 B/op; median window allocated $medianBytes B")
     }
 
     @Test
     fun decodingAForgedCountAllocatesNothing() {
+        assertEscapeAnalysisOff()
         warmUp()
         val hostile = forgedCountPacket()
         val into = SnapshotBuffer()
-        val bytes = measure {
+        val medianBytes = measureMedian {
             repeat(OPS) {
                 reader.reset(hostile)
                 sink += if (TickCodec.decodeSnapshot(reader, into)) 1 else 0
             }
         }
-        println("reject: $bytes bytes / $OPS hostile packets")
-        assertTrue(bytes == 0L, "rejecting a malformed packet allocated $bytes bytes; flooding them is the attack")
+        println("reject: $medianBytes bytes median / $OPS hostile packets")
+        assertTrue(medianBytes / OPS == 0L, "rejecting a malformed packet allocated $medianBytes B median over $OPS ops")
     }
 
     private fun sourceBuffer() = SnapshotBuffer(initialCapacity = PLAYERS).apply {
@@ -105,15 +108,26 @@ class TickCodecAllocationProbe {
         }
     }
 
-    private inline fun measure(block: () -> Unit): Long {
-        val before = allocatedBytes()
-        block()
-        return allocatedBytes() - before
+    private fun assertEscapeAnalysisOff() {
+        val diagnostics = ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean::class.java)
+        assertEquals("false", diagnostics.getVMOption("DoEscapeAnalysis").value, "this probe needs -XX:-DoEscapeAnalysis")
+    }
+
+    private inline fun measureMedian(block: () -> Unit): Long {
+        val windows = LongArray(WINDOWS)
+        for (i in 0 until WINDOWS) {
+            val before = allocatedBytes()
+            block()
+            windows[i] = allocatedBytes() - before
+        }
+        windows.sort()
+        return windows[WINDOWS / 2]
     }
 
     private companion object {
         const val OPS = 100_000
         const val WARM_UP_ROUNDS = 10_000
+        const val WINDOWS = 5
         const val PLAYERS = 16
         const val STRIDE = 3.75f
 

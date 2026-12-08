@@ -413,7 +413,7 @@ class SceneFrameUniforms(
 ) {
     /** Retains the original constructor for callers without explicit camera-forward metadata. */
     constructor(light: SceneLightUniforms, cameraEye: Vec3f, fog: FloatArray) :
-        this(light, cameraEye, fog, Vec3f(0f, 0f, -1f))
+        this(light, cameraEye, fog, DEFAULT_CAMERA_FORWARD)
 }
 
 /**
@@ -441,7 +441,7 @@ fun texturedUniforms(
     .let(frame.light::writeTo)
     .putCascades(GpuShadowCascadeData.UNSHADOWED)
     .putStillModel(drawCall.model)
-    .put(cameraPositionFloats(frame.cameraEye), UniformFields.CameraPosition)
+    .put(UniformFields.CameraPosition, frame.cameraEye)
     .putTexturedMaterialPayload(pbrTexturedMaterialFloats(drawCall))
     .put(frame.fog, UniformFields.FogColor)
     .putDebugView(GpuDebugView.Off, frame.cameraForward)
@@ -466,24 +466,65 @@ fun texturedUniforms(
     fogDensity: Float,
     alphaCutoff: Float = 0f,
     debugView: GpuDebugView = GpuDebugView.Off,
-    cameraForward: Vec3f = Vec3f(0f, 0f, -1f),
+    cameraForward: Vec3f = DEFAULT_CAMERA_FORWARD,
     timeSeconds: Float = 0f,
     shadowCascades: GpuShadowCascadeData = GpuShadowCascadeData.UNSHADOWED,
     exposure: Float = 1f,
     additive: Boolean = false,
-): FloatArray = UniformWriter(MaterialUniformLayouts.PbrTextured)
+): FloatArray = packTexturedUniforms(
+    mvp = mvp,
+    model = model,
+    lightPayload = lightPayload,
+    extraUniformFloats = extraUniformFloats,
+    cameraEye = cameraEye,
+    fogColor = fogColor,
+    fogDensity = fogDensity,
+    alphaCutoff = alphaCutoff,
+    debugView = debugView,
+    cameraForward = cameraForward,
+    timeSeconds = timeSeconds,
+    shadowCascades = shadowCascades,
+    exposure = exposure,
+    additive = additive,
+    writers = null,
+)
+
+/**
+ * Packs the textured PBR whole block, reusing [writers]' writer, cascade buffers, and material
+ * payload buffer when provided so moving draws allocate nothing on the whole-block path (#1742).
+ */
+@Suppress("LongParameterList")
+internal fun packTexturedUniforms(
+    mvp: Mat4,
+    model: Mat4,
+    lightPayload: FloatArray,
+    extraUniformFloats: FloatArray,
+    cameraEye: Vec3f,
+    fogColor: Color,
+    fogDensity: Float,
+    alphaCutoff: Float,
+    debugView: GpuDebugView,
+    cameraForward: Vec3f,
+    timeSeconds: Float,
+    shadowCascades: GpuShadowCascadeData,
+    exposure: Float,
+    additive: Boolean,
+    writers: DrawBlockWriters?,
+): FloatArray = (writers?.pbrTexturedWhole?.reset() ?: UniformWriter(MaterialUniformLayouts.PbrTextured))
     .put(mvp.data, UniformFields.Mvp)
     .put(lightPayload, 0, UniformFields.LightDirection, UniformFields.LightColor)
     .put(
         lightPayload,
-        MaterialUniformLayouts.SceneLight.offsetOf(UniformFields.PointLightPositions),
+        SCENE_LIGHT_POINTS_AT,
         UniformFields.PointLightPositions,
         UniformFields.PointLightColors,
     )
-    .putCascades(shadowCascades)
+    .putCascades(shadowCascades, writers)
     .putStillModel(model)
     .put(UniformFields.CameraPosition, cameraEye)
-    .putTexturedMaterialPayload(texturedMaterialPayload(extraUniformFloats, alphaCutoff, additive, timeSeconds))
+    .putTexturedMaterialPayload(
+        texturedMaterialPayload(extraUniformFloats, alphaCutoff, additive, timeSeconds, into = writers?.texturedPayload),
+    )
     .put(UniformFields.FogColor, fogColor.r, fogColor.g, fogColor.b, fogDensity)
     .putDebugView(debugView, cameraForward)
     .putCameraForward(cameraForward, shadowCascades)
@@ -496,15 +537,47 @@ internal fun UniformWriter.putTexturedMaterialPayload(payload: FloatArray): Unif
     .put(payload, TEXTURED_EMISSIVE_AT, UniformFields.EmissiveFactor, UniformFields.TextureFrames)
     .put(payload, TEXTURED_SCROLL_AT, UniformFields.TextureScroll)
 
-/** The sun's cascades. */
-private fun UniformWriter.putCascades(cascades: GpuShadowCascadeData): UniformWriter = this
-    .put(cascades.matrixFloats(), UniformFields.CascadeViewProjections)
-    .put(cascades.depthScaleFloats(), UniformFields.CascadeDepthScales)
+/** Fills [destination] with [cascades]' padded view-projection matrices, allocating nothing. */
+internal fun fillCascadeMatrices(cascades: GpuShadowCascadeData, destination: FloatArray): FloatArray {
+    val field = UniformFields.CascadeViewProjections
+    val last = cascades.count - 1
+    for (index in 0 until com.awakekt.awake.render.renderer.MAX_SHADOW_CASCADES) {
+        field.writeMat4Element(destination, index, cascades.viewProjections[minOf(index, last)])
+    }
+    return destination
+}
+
+/** Fills [destination] with [cascades]' padded depth-scale vectors, allocating nothing. */
+internal fun fillCascadeDepthScales(cascades: GpuShadowCascadeData, destination: FloatArray): FloatArray {
+    val field = UniformFields.CascadeDepthScales
+    val last = cascades.count - 1
+    for (index in 0 until com.awakekt.awake.render.renderer.MAX_SHADOW_CASCADES) {
+        val cascade = minOf(index, last)
+        field.writeVec4Element(
+            destination = destination,
+            index = index,
+            x = cascades.depthScales[cascade],
+            y = cascades.worldExtents[cascade],
+            z = cascades.splitDistances[cascade],
+            w = cascades.blendStartDistances[cascade],
+        )
+    }
+    return destination
+}
+
+/** The sun's cascades, packed into [writers]' scratch buffers when provided. */
+private fun UniformWriter.putCascades(cascades: GpuShadowCascadeData, writers: DrawBlockWriters? = null): UniformWriter {
+    val matrices = if (writers != null) fillCascadeMatrices(cascades, writers.cascadeMatrices) else cascades.matrixFloats()
+    val scales = if (writers != null) fillCascadeDepthScales(cascades, writers.cascadeDepthScales) else cascades.depthScaleFloats()
+    return this
+        .put(matrices, UniformFields.CascadeViewProjections)
+        .put(scales, UniformFields.CascadeDepthScales)
+}
 
 /** [model] with no vertex animation: the textured shader draws the mesh still, so its shadow is still too. */
 private fun UniformWriter.putStillModel(model: Mat4): UniformWriter = this
     .put(model.data, UniformFields.Model)
-    .put(UniformFields.VertexAnimation, Vec3f.ZERO, 0f)
+    .put(UniformFields.VertexAnimation, 0f, 0f, 0f, 0f)
 
 /** `cameraForward.w` is the cascade count, 0 when nothing casts. */
 private fun UniformWriter.putCameraForward(cameraForward: Vec3f, cascades: GpuShadowCascadeData): UniformWriter =
@@ -518,8 +591,22 @@ fun litUniforms(
     lightPayload: FloatArray,
     extraUniformFloats: FloatArray,
     usePbrFactors: Boolean,
+): FloatArray = packLitUniforms(mvp, lightPayload, extraUniformFloats, usePbrFactors, writers = null)
+
+/** Packs the untextured lit block into [writers] when provided, allocating nothing per draw (#1742). */
+internal fun packLitUniforms(
+    mvp: Mat4,
+    lightPayload: FloatArray,
+    extraUniformFloats: FloatArray,
+    usePbrFactors: Boolean,
+    writers: DrawBlockWriters?,
 ): FloatArray {
-    val writer = UniformWriter(if (usePbrFactors) MaterialUniformLayouts.Lit else MaterialUniformLayouts.Primary)
+    val writer = if (usePbrFactors) {
+        writers?.litWhole?.reset() ?: UniformWriter(MaterialUniformLayouts.Lit)
+    } else {
+        writers?.primaryWhole?.reset() ?: UniformWriter(MaterialUniformLayouts.Primary)
+    }
+    writer
         .put(mvp.data, UniformFields.Mvp)
         .put(lightPayload, UniformFields.LightDirection, UniformFields.LightColor)
     if (usePbrFactors) {
@@ -531,7 +618,7 @@ fun litUniforms(
 private fun UniformWriter.putPbrFactors(values: FloatArray): UniformWriter {
     val layout = MaterialUniformLayouts.PbrMaterial
     if (values.size >= layout.total) {
-        return put(values, layout.offsetOf(UniformFields.PbrFactors), UniformFields.PbrFactors)
+        return put(values, PBR_FACTORS_AT, UniformFields.PbrFactors)
     }
     return put(UniformFields.PbrFactors, DEFAULT_METALLIC, DEFAULT_ROUGHNESS, 0f, 0f)
 }
@@ -567,10 +654,14 @@ fun litShadowUniforms(
     .put(cascades.depthScaleFloats(), UniformFields.CascadeDepthScales)
     .put(drawCall.model.data, UniformFields.Model)
     .put(UniformFields.VertexAnimation, drawCall.vertexAnimation, vertexAnimationClock(drawCall.vertexAnimation, drawCall.timeSeconds))
-    .put(cameraPositionFloats(frame.cameraEye), UniformFields.CameraPosition)
+    .put(UniformFields.CameraPosition, frame.cameraEye)
     .put(UniformFields.CameraForward, frame.cameraForward, cascades.countAndFade)
     .put(pbrMaterialFloats(drawCall), UniformFields.Material)
     .put(frame.fog, UniformFields.FogColor)
     .putDebugView(GpuDebugView.Off, frame.cameraForward)
     .put(UniformFields.Exposure, frame.exposure, 0f, 0f, 0f)
     .build()
+
+private val DEFAULT_CAMERA_FORWARD = Vec3f(0f, 0f, -1f)
+private val SCENE_LIGHT_POINTS_AT = MaterialUniformLayouts.SceneLight.offsetOf(UniformFields.PointLightPositions)
+private val PBR_FACTORS_AT = MaterialUniformLayouts.PbrMaterial.offsetOf(UniformFields.PbrFactors)
