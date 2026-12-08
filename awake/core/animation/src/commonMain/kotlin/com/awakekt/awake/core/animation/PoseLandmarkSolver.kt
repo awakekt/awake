@@ -21,16 +21,24 @@ import kotlin.math.sqrt
  * @property positions World-space 3D landmark positions indexed by semantic [RigSlot].
  * @property confidences Optional per-slot visibility/confidence scores in `0..1`. Absent entries
  *   default to `1f`.
+ * @property headLeft Optional unit vector pointing toward the subject's anatomical left ear in
+ *   landmark world space (derived from ear landmarks when available).
+ * @property headForward Optional unit vector pointing out of the subject's face in landmark world
+ *   space (orthogonalized from nose and ear landmarks when available).
  */
 data class HumanoidLandmarkFrame(
     val timestampSeconds: Float,
     val positions: Map<RigSlot, Vec3f>,
     val confidences: Map<RigSlot, Float> = emptyMap(),
+    val headLeft: Vec3f? = null,
+    val headForward: Vec3f? = null,
 ) {
     /** Factory adapters for standard 3D pose-estimator output formats. */
     companion object {
         private const val MP_COUNT = 33
         private const val MP_NOSE = 0
+        private const val MP_LEFT_EAR = 7
+        private const val MP_RIGHT_EAR = 8
         private const val MP_LEFT_SHOULDER = 11
         private const val MP_RIGHT_SHOULDER = 12
         private const val MP_LEFT_ELBOW = 13
@@ -81,17 +89,38 @@ data class HumanoidLandmarkFrame(
             val rHip = pt(MP_RIGHT_HIP)
             val lShoulder = pt(MP_LEFT_SHOULDER)
             val rShoulder = pt(MP_RIGHT_SHOULDER)
+            val nose = pt(MP_NOSE)
+            val lEar = pt(MP_LEFT_EAR)
+            val rEar = pt(MP_RIGHT_EAR)
             val hips = midpoint(lHip, rHip)
             val neck = midpoint(lShoulder, rShoulder)
             val spine = lerpVec(hips, neck, SPINE_LERP)
             val chest = lerpVec(hips, neck, CHEST_LERP)
+
+            // When MediaPipe ear landmarks are present, center Head between the ears (directly above
+            // the neck) and derive a full 3D head orientation from (LeftEar - RightEar) and (Nose - EarMid).
+            val earSpan = Vec3f()
+            val hasEars = IkPoseWorkspace.normalizeDelta(rEar, lEar, earSpan) > MIN_SEG_LEN
+            val headCenter = if (hasEars) midpoint(lEar, rEar) else nose
+            val headLeftVec = if (hasEars) earSpan else null
+            val headForwardVec = if (hasEars) {
+                val noseDelta = Vec3f()
+                if (IkPoseWorkspace.normalizeDelta(headCenter, nose, noseDelta) > MIN_SEG_LEN) {
+                    val orthoFwd = Vec3f()
+                    if (IkPoseWorkspace.projectPerpendicularUnit(noseDelta, earSpan, orthoFwd)) orthoFwd else null
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
 
             val map = linkedMapOf(
                 RigSlot.Hips to hips,
                 RigSlot.Spine to spine,
                 RigSlot.Chest to chest,
                 RigSlot.Neck to neck,
-                RigSlot.Head to pt(MP_NOSE),
+                RigSlot.Head to headCenter,
                 RigSlot.LeftUpperArm to lShoulder,
                 RigSlot.LeftLowerArm to pt(MP_LEFT_ELBOW),
                 RigSlot.LeftHand to pt(MP_LEFT_WRIST),
@@ -105,30 +134,39 @@ data class HumanoidLandmarkFrame(
                 RigSlot.RightLowerLeg to pt(MP_RIGHT_KNEE),
                 RigSlot.RightFoot to pt(MP_RIGHT_ANKLE),
             )
-            val conf = if (visibilities != null) {
-                linkedMapOf(
-                    RigSlot.Hips to minOf(vis(MP_LEFT_HIP), vis(MP_RIGHT_HIP)),
-                    RigSlot.Spine to minOf(vis(MP_LEFT_HIP), vis(MP_RIGHT_HIP), vis(MP_LEFT_SHOULDER), vis(MP_RIGHT_SHOULDER)),
-                    RigSlot.Chest to minOf(vis(MP_LEFT_SHOULDER), vis(MP_RIGHT_SHOULDER)),
-                    RigSlot.Neck to minOf(vis(MP_LEFT_SHOULDER), vis(MP_RIGHT_SHOULDER)),
-                    RigSlot.Head to vis(MP_NOSE),
-                    RigSlot.LeftUpperArm to vis(MP_LEFT_SHOULDER),
-                    RigSlot.LeftLowerArm to vis(MP_LEFT_ELBOW),
-                    RigSlot.LeftHand to vis(MP_LEFT_WRIST),
-                    RigSlot.RightUpperArm to vis(MP_RIGHT_SHOULDER),
-                    RigSlot.RightLowerArm to vis(MP_RIGHT_ELBOW),
-                    RigSlot.RightHand to vis(MP_RIGHT_WRIST),
-                    RigSlot.LeftUpperLeg to vis(MP_LEFT_HIP),
-                    RigSlot.LeftLowerLeg to vis(MP_LEFT_KNEE),
-                    RigSlot.LeftFoot to vis(MP_LEFT_ANKLE),
-                    RigSlot.RightUpperLeg to vis(MP_RIGHT_HIP),
-                    RigSlot.RightLowerLeg to vis(MP_RIGHT_KNEE),
-                    RigSlot.RightFoot to vis(MP_RIGHT_ANKLE),
-                )
-            } else {
-                emptyMap()
-            }
-            return HumanoidLandmarkFrame(timestampSeconds, map, conf)
+            return HumanoidLandmarkFrame(
+                timestampSeconds = timestampSeconds,
+                positions = map,
+                confidences = buildMediaPipeConfidences(visibilities),
+                headLeft = headLeftVec,
+                headForward = headForwardVec,
+            )
+        }
+
+        private fun buildMediaPipeConfidences(visibilities: FloatArray?): Map<RigSlot, Float> {
+            if (visibilities == null) return emptyMap()
+            fun vis(idx: Int): Float = visibilities.getOrNull(idx) ?: 1f
+            val hipsVis = minOf(vis(MP_LEFT_HIP), vis(MP_RIGHT_HIP))
+            val shVis = minOf(vis(MP_LEFT_SHOULDER), vis(MP_RIGHT_SHOULDER))
+            return linkedMapOf(
+                RigSlot.Hips to hipsVis,
+                RigSlot.Spine to minOf(hipsVis, shVis),
+                RigSlot.Chest to shVis,
+                RigSlot.Neck to shVis,
+                RigSlot.Head to vis(MP_NOSE),
+                RigSlot.LeftUpperArm to vis(MP_LEFT_SHOULDER),
+                RigSlot.LeftLowerArm to vis(MP_LEFT_ELBOW),
+                RigSlot.LeftHand to vis(MP_LEFT_WRIST),
+                RigSlot.RightUpperArm to vis(MP_RIGHT_SHOULDER),
+                RigSlot.RightLowerArm to vis(MP_RIGHT_ELBOW),
+                RigSlot.RightHand to vis(MP_RIGHT_WRIST),
+                RigSlot.LeftUpperLeg to vis(MP_LEFT_HIP),
+                RigSlot.LeftLowerLeg to vis(MP_LEFT_KNEE),
+                RigSlot.LeftFoot to vis(MP_LEFT_ANKLE),
+                RigSlot.RightUpperLeg to vis(MP_RIGHT_HIP),
+                RigSlot.RightLowerLeg to vis(MP_RIGHT_KNEE),
+                RigSlot.RightFoot to vis(MP_RIGHT_ANKLE),
+            )
         }
     }
 }
@@ -149,6 +187,8 @@ data class HumanoidLandmarkFrame(
  *   hips in place for in-place locomotion/emote clips).
  * @property groundFloorY Optional Y floor height; when set, shifts the solved hips vertically per
  *   frame so the lowest foot sits cleanly on [groundFloorY] without sinking or floating.
+ * @property maxHeadAngleRadians Maximum head rotation relative to the torso in radians, preventing
+ *   noisy nose/ear estimates from twisting or pitching the neck past anatomical limits.
  */
 data class LandmarkSolveConfig(
     val minConfidence: Float = 0.25f,
@@ -157,6 +197,7 @@ data class LandmarkSolveConfig(
     val autoScaleHipsTranslation: Boolean = true,
     val hipTranslationScale: Float = 1f,
     val groundFloorY: Float? = null,
+    val maxHeadAngleRadians: Float = DEFAULT_MAX_HEAD_RADIANS,
 )
 
 /**
@@ -211,7 +252,7 @@ class PoseLandmarkSolver(
 
     init {
         val bindPose = AnimationPose(targetSkeleton)
-        evaluateGlobals(bindPose, bindPos, bindRot, bindScale)
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, bindPose, bindPos, bindRot, bindScale)
         initBindAnatomicalBases()
         targetLegLength = measureTargetLegLength()
     }
@@ -244,8 +285,7 @@ class PoseLandmarkSolver(
         val rShoulder = alignedPoint(frame, RigSlot.RightUpperArm, yawQuat)
         val hipsPt = alignedPoint(frame, RigSlot.Hips, yawQuat) ?: pairMidpoint(lHip, rHip)
         val neckPt = alignedPoint(frame, RigSlot.Neck, yawQuat) ?: pairMidpoint(lShoulder, rShoulder)
-        val spinePt = alignedPoint(frame, RigSlot.Spine, yawQuat)
-            ?: if (hipsPt != null && neckPt != null) lerpVec(hipsPt, neckPt, SPINE_LERP) else null
+        val spinePt = alignedPoint(frame, RigSlot.Spine, yawQuat) ?: lerpPair(hipsPt, neckPt, SPINE_LERP)
         val headPt = alignedPoint(frame, RigSlot.Head, yawQuat)
 
         // 1. Pelvis orientation + scaled root translation.
@@ -253,13 +293,42 @@ class PoseLandmarkSolver(
         if (hipsBone != null) {
             solvePelvis(hipsBone, hipsPt, lHip, rHip, spinePt ?: neckPt, referenceHips, landmarkLegLength, outPose)
         }
-        evaluateGlobals(outPose, curPos, curRot, curScale)
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
 
         // 2. Torso (Spine / Chest) + Head orientation.
-        solveTorsoAndHead(lShoulder, rShoulder, spinePt ?: hipsPt, neckPt, headPt, outPose)
-        evaluateGlobals(outPose, curPos, curRot, curScale)
+        solveTorsoAndHead(
+            lShoulder = lShoulder,
+            rShoulder = rShoulder,
+            spinePt = spinePt ?: hipsPt,
+            neckPt = neckPt,
+            headPt = headPt,
+            headLeft = rotateOptional(frame.headLeft, yawQuat),
+            headForward = rotateOptional(frame.headForward, yawQuat),
+            outPose = outPose,
+        )
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
 
         // 3. Arms & legs in topological upper -> lower order.
+        solveAllLimbs(frame, yawQuat, lShoulder, rShoulder, lHip, rHip, outPose)
+
+        // 4. Optional ground floor pinning so feet rest cleanly on groundFloorY.
+        val floorY = config.groundFloorY
+        if (floorY != null && hipsBone != null) {
+            applyFloorClamp(hipsBone, floorY, outPose)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun solveAllLimbs(
+        frame: HumanoidLandmarkFrame,
+        yawQuat: Quat,
+        lShoulder: Vec3f?,
+        rShoulder: Vec3f?,
+        lHip: Vec3f?,
+        rHip: Vec3f?,
+        outPose: AnimationPose,
+    ) {
+        val armPole = Vec3f(-bindTorsoFront.x, -bindTorsoFront.y, -bindTorsoFront.z)
         solveArmOrLeg(
             upperSlot = RigSlot.LeftUpperArm,
             lowerSlot = RigSlot.LeftLowerArm,
@@ -267,7 +336,7 @@ class PoseLandmarkSolver(
             pStart = lShoulder,
             pMid = alignedPoint(frame, RigSlot.LeftLowerArm, yawQuat),
             pEnd = alignedPoint(frame, RigSlot.LeftHand, yawQuat),
-            bindPoleHint = Vec3f(-bindTorsoFront.x, -bindTorsoFront.y, -bindTorsoFront.z),
+            bindPoleHint = armPole,
             outPose = outPose,
         )
         solveArmOrLeg(
@@ -277,7 +346,7 @@ class PoseLandmarkSolver(
             pStart = rShoulder,
             pMid = alignedPoint(frame, RigSlot.RightLowerArm, yawQuat),
             pEnd = alignedPoint(frame, RigSlot.RightHand, yawQuat),
-            bindPoleHint = Vec3f(-bindTorsoFront.x, -bindTorsoFront.y, -bindTorsoFront.z),
+            bindPoleHint = armPole,
             outPose = outPose,
         )
         solveArmOrLeg(
@@ -300,12 +369,6 @@ class PoseLandmarkSolver(
             bindPoleHint = bindPelvisFront,
             outPose = outPose,
         )
-
-        // 4. Optional ground floor pinning so feet rest cleanly on groundFloorY.
-        val floorY = config.groundFloorY
-        if (floorY != null && hipsBone != null) {
-            applyFloorClamp(hipsBone, floorY, outPose)
-        }
     }
 
     /**
@@ -350,7 +413,7 @@ class PoseLandmarkSolver(
 
         for (f in 0 until frameCount) {
             solveFrame(frames[f], pose, yawAlign, refHips, landmarkLegLen)
-            recordFrameChannels(pose, activeBones, hipsBone, rotBuffers, hipsTransBuffer, f, alpha)
+            recordSmoothedFrameChannels(pose, activeBones, hipsBone, rotBuffers, hipsTransBuffer, f, alpha, qA, qB, qC)
         }
 
         val channels = ArrayList<AnimationChannel>(activeBones.size + 1)
@@ -371,50 +434,7 @@ class PoseLandmarkSolver(
         return AnimationClip(name = clipName, channels = channels)
     }
 
-    private fun recordFrameChannels(
-        pose: AnimationPose,
-        activeBones: List<Int>,
-        hipsBone: Int?,
-        rotBuffers: Array<FloatArray>,
-        hipsTransBuffer: FloatArray?,
-        frameIdx: Int,
-        alpha: Float,
-    ) {
-        for (i in activeBones.indices) {
-            val bone = activeBones[i]
-            val buf = rotBuffers[i]
-            IkPoseWorkspace.readQuat(pose.rotation, bone, qA)
-            IkPoseWorkspace.normalizeQuatInPlace(qA)
-            if (frameIdx > 0 && alpha < 1f) {
-                IkPoseWorkspace.readQuat(buf, frameIdx - 1, qB)
-                IkPoseWorkspace.slerpInto(qB, qA, alpha, qC)
-                qA.set(qC)
-            }
-            if (frameIdx > 0) {
-                IkPoseWorkspace.readQuat(buf, frameIdx - 1, qB)
-                val dot = qB.x * qA.x + qB.y * qA.y + qB.z * qA.z + qB.w * qA.w
-                if (dot < 0f) IkPoseWorkspace.setQuat(qA, -qA.x, -qA.y, -qA.z, -qA.w)
-            }
-            IkPoseWorkspace.writeQuat(buf, frameIdx, qA)
-        }
-        if (hipsBone != null && hipsTransBuffer != null) {
-            val srcBase = hipsBone * VEC_FLOATS
-            val dstBase = frameIdx * VEC_FLOATS
-            var tx = pose.translation[srcBase]
-            var ty = pose.translation[srcBase + 1]
-            var tz = pose.translation[srcBase + 2]
-            if (frameIdx > 0 && alpha < 1f) {
-                val pBase = (frameIdx - 1) * VEC_FLOATS
-                tx = hipsTransBuffer[pBase] + (tx - hipsTransBuffer[pBase]) * alpha
-                ty = hipsTransBuffer[pBase + 1] + (ty - hipsTransBuffer[pBase + 1]) * alpha
-                tz = hipsTransBuffer[pBase + 2] + (tz - hipsTransBuffer[pBase + 2]) * alpha
-            }
-            hipsTransBuffer[dstBase] = tx
-            hipsTransBuffer[dstBase + 1] = ty
-            hipsTransBuffer[dstBase + 2] = tz
-        }
-    }
-
+    @Suppress("LongParameterList")
     private fun solvePelvis(
         hipsBone: Int,
         hipsPt: Vec3f?,
@@ -425,82 +445,135 @@ class PoseLandmarkSolver(
         landmarkLegLength: Float?,
         outPose: AnimationPose,
     ) {
-        if (lHip != null && rHip != null && upPt != null && hipsPt != null) {
-            if (buildAnatomicalBasis(lHip, rHip, hipsPt, upPt, qA, vZ)) {
-                // delta = curBasis o bindBasis^-1
-                SplineIkMath.multiplyQuatInto(bindPelvisBasisInv, qA, qB)
-                IkPoseWorkspace.readQuat(bindRot, hipsBone, qC)
-                SplineIkMath.multiplyQuatInto(qC, qB, qD)
-                writeTargetGlobalRotation(hipsBone, qD, outPose)
-            }
+        val hasHipsSides = lHip != null && rHip != null
+        val hasVertical = upPt != null && hipsPt != null
+        if (hasHipsSides && hasVertical && buildAnatomicalBasis(lHip, rHip, hipsPt, upPt, qA, vZ)) {
+            SplineIkMath.multiplyQuatInto(bindPelvisBasisInv, qA, qB)
+            IkPoseWorkspace.readQuat(bindRot, hipsBone, qC)
+            SplineIkMath.multiplyQuatInto(qC, qB, qD)
+            writeTargetGlobalRotation(hipsBone, qD, outPose)
         }
-        if (hipsPt != null && refHips != null && config.hipTranslationScale != 0f) {
+        val canTranslate = hipsPt != null && refHips != null && config.hipTranslationScale != 0f
+        if (canTranslate) {
             val autoScale = if (config.autoScaleHipsTranslation && landmarkLegLength != null && landmarkLegLength > MIN_SEG_LEN) {
                 (targetLegLength / landmarkLegLength).coerceIn(MIN_SCALE, MAX_SCALE)
             } else {
                 1f
             }
             val scale = autoScale * config.hipTranslationScale
-            val dx = (hipsPt.x - refHips.x) * scale
-            val dy = (hipsPt.y - refHips.y) * scale
-            val dz = (hipsPt.z - refHips.z) * scale
             IkPoseWorkspace.readVec(bindPos, hipsBone, vA)
-            vB.set(vA.x + dx, vA.y + dy, vA.z + dz)
+            vB.set(
+                vA.x + (hipsPt.x - refHips.x) * scale,
+                vA.y + (hipsPt.y - refHips.y) * scale,
+                vA.z + (hipsPt.z - refHips.z) * scale,
+            )
             writeTargetGlobalTranslation(hipsBone, vB, outPose)
         }
     }
 
+    @Suppress("LongParameterList")
     private fun solveTorsoAndHead(
         lShoulder: Vec3f?,
         rShoulder: Vec3f?,
         spinePt: Vec3f?,
         neckPt: Vec3f?,
         headPt: Vec3f?,
+        headLeft: Vec3f?,
+        headForward: Vec3f?,
         outPose: AnimationPose,
     ) {
+        val torsoDelta = Quat(0f, 0f, 0f, 1f)
+        val hasShoulders = lShoulder != null && rShoulder != null
+        val hasTorsoAxis = spinePt != null && neckPt != null
+        if (hasShoulders && hasTorsoAxis && buildAnatomicalBasis(lShoulder, rShoulder, spinePt, neckPt, qA, vZ)) {
+            SplineIkMath.multiplyQuatInto(bindTorsoBasisInv, qA, torsoDelta)
+            IkPoseWorkspace.normalizeQuatInPlace(torsoDelta)
+            applyTorsoDelta(torsoDelta, outPose)
+        }
+        solveHeadRelativeToTorso(torsoDelta, neckPt, headPt, headLeft, headForward, outPose)
+    }
+
+    private fun applyTorsoDelta(torsoDelta: Quat, outPose: AnimationPose) {
         val spineBone = slots[RigSlot.Spine]
         val chestBone = slots[RigSlot.Chest]
-        if (lShoulder != null && rShoulder != null && spinePt != null && neckPt != null) {
-            if (buildAnatomicalBasis(lShoulder, rShoulder, spinePt, neckPt, qA, vZ)) {
-                SplineIkMath.multiplyQuatInto(bindTorsoBasisInv, qA, qB)
-                if (spineBone != null && chestBone != null) {
-                    // Split torso delta smoothly across lower spine (50%) and upper chest (100%).
-                    IkPoseWorkspace.readQuat(bindRot, spineBone, qC)
-                    IkPoseWorkspace.setQuat(qD, 0f, 0f, 0f, 1f)
-                    IkPoseWorkspace.slerpInto(qD, qB, HALF_TORSO_WEIGHT, qA)
-                    SplineIkMath.multiplyQuatInto(qC, qA, qD)
-                    writeTargetGlobalRotation(spineBone, qD, outPose)
-                    evaluateGlobals(outPose, curPos, curRot, curScale)
+        if (spineBone != null && chestBone != null) {
+            IkPoseWorkspace.readQuat(bindRot, spineBone, qC)
+            IkPoseWorkspace.setQuat(qD, 0f, 0f, 0f, 1f)
+            IkPoseWorkspace.slerpInto(qD, torsoDelta, HALF_TORSO_WEIGHT, qA)
+            SplineIkMath.multiplyQuatInto(qC, qA, qD)
+            writeTargetGlobalRotation(spineBone, qD, outPose)
+            evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
 
-                    IkPoseWorkspace.readQuat(bindRot, chestBone, qC)
-                    SplineIkMath.multiplyQuatInto(qC, qB, qD)
-                    writeTargetGlobalRotation(chestBone, qD, outPose)
-                } else {
-                    val targetBone = spineBone ?: chestBone
-                    if (targetBone != null) {
-                        IkPoseWorkspace.readQuat(bindRot, targetBone, qC)
-                        SplineIkMath.multiplyQuatInto(qC, qB, qD)
-                        writeTargetGlobalRotation(targetBone, qD, outPose)
-                    }
-                }
-            }
+            IkPoseWorkspace.readQuat(bindRot, chestBone, qC)
+            SplineIkMath.multiplyQuatInto(qC, torsoDelta, qD)
+            writeTargetGlobalRotation(chestBone, qD, outPose)
+            return
         }
-        val headBone = slots[RigSlot.Head]
+        val targetBone = spineBone ?: chestBone ?: return
+        IkPoseWorkspace.readQuat(bindRot, targetBone, qC)
+        SplineIkMath.multiplyQuatInto(qC, torsoDelta, qD)
+        writeTargetGlobalRotation(targetBone, qD, outPose)
+    }
+
+    @Suppress("LongParameterList")
+    private fun solveHeadRelativeToTorso(
+        torsoDelta: Quat,
+        neckPt: Vec3f?,
+        headPt: Vec3f?,
+        headLeft: Vec3f?,
+        headForward: Vec3f?,
+        outPose: AnimationPose,
+    ) {
+        val headBone = slots[RigSlot.Head] ?: return
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
+        val solvedFromBasis = headLeft != null && headForward != null &&
+            solveHeadFromBasis(headBone, torsoDelta, headLeft, headForward, outPose)
+        if (!solvedFromBasis && neckPt != null && headPt != null) {
+            solveHeadFromDirection(headBone, torsoDelta, neckPt, headPt, outPose)
+        }
+    }
+
+    private fun solveHeadFromBasis(
+        headBone: Int,
+        torsoDelta: Quat,
+        headLeft: Vec3f,
+        headForward: Vec3f,
+        outPose: AnimationPose,
+    ): Boolean {
+        if (!buildHeadBasis(headLeft, headForward, qA)) return false
+        SplineIkMath.multiplyQuatInto(bindTorsoBasisInv, qA, qB)
+        IkPoseWorkspace.setConjugate(torsoDelta, qParentInv)
+        SplineIkMath.multiplyQuatInto(qParentInv, qB, qC)
+        IkPoseWorkspace.scaleQuatAngleInPlace(qC, 1f, config.maxHeadAngleRadians)
+        SplineIkMath.multiplyQuatInto(torsoDelta, qC, qD)
+        IkPoseWorkspace.readQuat(bindRot, headBone, qB)
+        SplineIkMath.multiplyQuatInto(qB, qD, qC)
+        writeTargetGlobalRotation(headBone, qC, outPose)
+        return true
+    }
+
+    private fun solveHeadFromDirection(
+        headBone: Int,
+        torsoDelta: Quat,
+        neckPt: Vec3f,
+        headPt: Vec3f,
+        outPose: AnimationPose,
+    ) {
         val neckBone = slots[RigSlot.Neck]
-        if (headBone != null && neckPt != null && headPt != null) {
-            evaluateGlobals(outPose, curPos, curRot, curScale)
-            val aimBone = neckBone ?: headBone
-            val refOrigin = if (neckBone != null) bindPosVec(neckBone) else bindPosVec(parentOf[headBone].coerceAtLeast(0))
-            val bindHeadDir = Vec3f()
-            val bindLen = IkPoseWorkspace.normalizeDelta(refOrigin, bindPosVec(headBone), bindHeadDir)
-            val curDir = Vec3f()
-            val curLen = IkPoseWorkspace.normalizeDelta(neckPt, headPt, curDir)
-            if (bindLen > MIN_SEG_LEN && curLen > MIN_SEG_LEN) {
-                SplineIkMath.fromToQuat(bindHeadDir, curDir, bindTorsoFront, qA)
-                IkPoseWorkspace.readQuat(bindRot, aimBone, qB)
-                SplineIkMath.multiplyQuatInto(qB, qA, qC)
-                writeTargetGlobalRotation(aimBone, qC, outPose)
-            }
+        val refOrigin = if (neckBone != null) bindPosVec(neckBone) else bindPosVec(parentOf[headBone].coerceAtLeast(0))
+        val bindHeadDir = Vec3f()
+        val bindLen = IkPoseWorkspace.normalizeDelta(refOrigin, bindPosVec(headBone), bindHeadDir)
+        val curDir = Vec3f()
+        val curLen = IkPoseWorkspace.normalizeDelta(neckPt, headPt, curDir)
+        if (bindLen > MIN_SEG_LEN && curLen > MIN_SEG_LEN) {
+            val torsoHeadDir = Vec3f()
+            SplineIkMath.rotateInto(torsoDelta, bindHeadDir, torsoHeadDir)
+            SplineIkMath.fromToQuat(torsoHeadDir, curDir, bindTorsoFront, qA)
+            IkPoseWorkspace.scaleQuatAngleInPlace(qA, 1f, config.maxHeadAngleRadians)
+            SplineIkMath.multiplyQuatInto(torsoDelta, qA, qD)
+            IkPoseWorkspace.readQuat(bindRot, headBone, qB)
+            SplineIkMath.multiplyQuatInto(qB, qD, qC)
+            writeTargetGlobalRotation(headBone, qC, outPose)
         }
     }
 
@@ -515,26 +588,40 @@ class PoseLandmarkSolver(
         bindPoleHint: Vec3f,
         outPose: AnimationPose,
     ) {
-        val upperBone = slots[upperSlot] ?: return
-        val lowerBone = slots[lowerSlot] ?: return
-        val endBone = slots[endSlot] ?: return
-        if (pStart == null || pMid == null) return
+        val upperBone = slots[upperSlot]
+        val lowerBone = slots[lowerSlot]
+        val endBone = slots[endSlot]
+        val hasBones = upperBone != null && lowerBone != null && endBone != null
+        val hasPoints = pStart != null && pMid != null
+        if (!hasBones || !hasPoints) return
 
         val bindUpperDir = Vec3f()
         val bindLowerDir = Vec3f()
         val bindUpperLen = IkPoseWorkspace.normalizeDelta(bindPosVec(upperBone), bindPosVec(lowerBone), bindUpperDir)
         val bindLowerLen = IkPoseWorkspace.normalizeDelta(bindPosVec(lowerBone), bindPosVec(endBone), bindLowerDir)
-        if (bindUpperLen <= MIN_SEG_LEN) return
-
         val desiredUpperDir = Vec3f()
-        if (IkPoseWorkspace.normalizeDelta(pStart, pMid, desiredUpperDir) <= MIN_SEG_LEN) return
+        val desiredUpperLen = IkPoseWorkspace.normalizeDelta(pStart, pMid, desiredUpperDir)
+        if (bindUpperLen <= MIN_SEG_LEN || desiredUpperLen <= MIN_SEG_LEN) return
 
-        // Swing upper limb from bind direction to desired landmark direction.
+        solveUpperLimbBone(upperBone, bindUpperDir, desiredUpperDir, pMid, pEnd, bindPoleHint, outPose)
+        if (pEnd != null && bindLowerLen > MIN_SEG_LEN) {
+            solveLowerLimbBone(upperBone, lowerBone, bindLowerDir, desiredUpperDir, pMid, pEnd, outPose)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun solveUpperLimbBone(
+        upperBone: Int,
+        bindUpperDir: Vec3f,
+        desiredUpperDir: Vec3f,
+        pMid: Vec3f,
+        pEnd: Vec3f?,
+        bindPoleHint: Vec3f,
+        outPose: AnimationPose,
+    ) {
         SplineIkMath.fromToQuat(bindUpperDir, desiredUpperDir, bindPoleHint, qA)
         IkPoseWorkspace.readQuat(bindRot, upperBone, qB)
         SplineIkMath.multiplyQuatInto(qB, qA, qC)
-
-        // Refine axial roll using knee/elbow bend plane when the joint is noticeably bent.
         if (pEnd != null) {
             val desiredLowerDir = Vec3f()
             if (IkPoseWorkspace.normalizeDelta(pMid, pEnd, desiredLowerDir) > MIN_SEG_LEN) {
@@ -542,67 +629,39 @@ class PoseLandmarkSolver(
             }
         }
         writeTargetGlobalRotation(upperBone, qC, outPose)
-        evaluateGlobals(outPose, curPos, curRot, curScale)
-
-        // Lower limb direction relative to upper limb's solved orientation.
-        if (pEnd != null && bindLowerLen > MIN_SEG_LEN) {
-            val desiredLowerDir = Vec3f()
-            if (IkPoseWorkspace.normalizeDelta(pMid, pEnd, desiredLowerDir) <= MIN_SEG_LEN) return
-
-            // Current global delta carried from upperBone: deltaUpper = curRot[upper] o bindRot[upper]^-1.
-            IkPoseWorkspace.readQuat(curRot, upperBone, qA)
-            IkPoseWorkspace.readQuat(bindRot, upperBone, qB)
-            IkPoseWorkspace.setConjugate(qB, qParentInv)
-            SplineIkMath.multiplyQuatInto(qParentInv, qA, qC)
-
-            SplineIkMath.rotateInto(qC, bindLowerDir, vA)
-            SplineIkMath.fromToQuat(vA, desiredLowerDir, desiredUpperDir, qD)
-
-            // desiredLowerGlobal = qD o deltaUpper o bindRot[lower]
-            IkPoseWorkspace.readQuat(bindRot, lowerBone, qB)
-            SplineIkMath.multiplyQuatInto(qB, qC, qA)
-            SplineIkMath.multiplyQuatInto(qA, qD, qB)
-            writeTargetGlobalRotation(lowerBone, qB, outPose)
-            evaluateGlobals(outPose, curPos, curRot, curScale)
-        }
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
     }
 
-    private fun applyLimbBendTwist(
-        bindUpperDir: Vec3f,
+    @Suppress("LongParameterList")
+    private fun solveLowerLimbBone(
+        upperBone: Int,
+        lowerBone: Int,
+        bindLowerDir: Vec3f,
         desiredUpperDir: Vec3f,
-        desiredLowerDir: Vec3f,
-        bindPoleHint: Vec3f,
-        swingQuat: Quat,
-        inOutUpperGlobalRot: Quat,
+        pMid: Vec3f,
+        pEnd: Vec3f,
+        outPose: AnimationPose,
     ) {
-        // Joint peak direction: (dUpper - dLower) projected perpendicular to dUpper points out of the knee/elbow.
-        vA.set(
-            desiredUpperDir.x - desiredLowerDir.x,
-            desiredUpperDir.y - desiredLowerDir.y,
-            desiredUpperDir.z - desiredLowerDir.z,
-        )
-        val hasBend = IkPoseWorkspace.projectPerpendicularUnit(vA, desiredUpperDir, vB, BEND_PLANE_EPS)
-        if (!hasBend) return
+        val desiredLowerDir = Vec3f()
+        if (IkPoseWorkspace.normalizeDelta(pMid, pEnd, desiredLowerDir) <= MIN_SEG_LEN) return
 
-        val hasBindPole = IkPoseWorkspace.projectPerpendicularUnit(bindPoleHint, bindUpperDir, vC)
-        if (!hasBindPole) return
-        SplineIkMath.rotateInto(swingQuat, vC, vX)
-        if (!IkPoseWorkspace.projectPerpendicularUnit(vX, desiredUpperDir, vX)) return
+        IkPoseWorkspace.readQuat(curRot, upperBone, qA)
+        IkPoseWorkspace.readQuat(bindRot, upperBone, qB)
+        IkPoseWorkspace.setConjugate(qB, qParentInv)
+        SplineIkMath.multiplyQuatInto(qParentInv, qA, qC)
 
-        val dot = (vX.x * vB.x + vX.y * vB.y + vX.z * vB.z).coerceIn(-1f, 1f)
-        IkPoseWorkspace.crossInto(vX, vB, vY)
-        val sinVal = vY.x * desiredUpperDir.x + vY.y * desiredUpperDir.y + vY.z * desiredUpperDir.z
-        val twistAngle = atan2(sinVal, dot)
-        val half = twistAngle * 0.5f
-        val s = sin(half)
-        IkPoseWorkspace.setQuat(qD, desiredUpperDir.x * s, desiredUpperDir.y * s, desiredUpperDir.z * s, cos(half))
-        SplineIkMath.multiplyQuatInto(inOutUpperGlobalRot, qD, qB)
-        IkPoseWorkspace.normalizeQuatInPlace(qB)
-        inOutUpperGlobalRot.set(qB)
+        SplineIkMath.rotateInto(qC, bindLowerDir, vA)
+        SplineIkMath.fromToQuat(vA, desiredLowerDir, desiredUpperDir, qD)
+
+        IkPoseWorkspace.readQuat(bindRot, lowerBone, qB)
+        SplineIkMath.multiplyQuatInto(qB, qC, qA)
+        SplineIkMath.multiplyQuatInto(qA, qD, qB)
+        writeTargetGlobalRotation(lowerBone, qB, outPose)
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
     }
 
     private fun applyFloorClamp(hipsBone: Int, floorY: Float, outPose: AnimationPose) {
-        evaluateGlobals(outPose, curPos, curRot, curScale)
+        evaluateSkeletonGlobals(targetSkeleton, parentOf, topoOrder, outPose, curPos, curRot, curScale)
         val lFoot = slots[RigSlot.LeftFoot]
         val rFoot = slots[RigSlot.RightFoot]
         var minFootY = Float.POSITIVE_INFINITY
@@ -651,23 +710,35 @@ class PoseLandmarkSolver(
     }
 
     private fun initBindAnatomicalBases() {
+        initBindPelvisBasis()
+        initBindTorsoBasis()
+    }
+
+    private fun initBindPelvisBasis() {
         val hips = slots[RigSlot.Hips]
         val lHip = slots[RigSlot.LeftUpperLeg]
         val rHip = slots[RigSlot.RightUpperLeg]
         val spine = slots[RigSlot.Spine] ?: slots[RigSlot.Chest] ?: slots[RigSlot.Head]
-        if (hips != null && lHip != null && rHip != null && spine != null) {
-            if (buildAnatomicalBasis(bindPosVec(lHip), bindPosVec(rHip), bindPosVec(hips), bindPosVec(spine), qA, bindPelvisFront)) {
-                IkPoseWorkspace.setConjugate(qA, bindPelvisBasisInv)
-            }
+        val hasSides = lHip != null && rHip != null
+        val hasAxis = hips != null && spine != null
+        if (hasSides && hasAxis &&
+            buildAnatomicalBasis(bindPosVec(lHip), bindPosVec(rHip), bindPosVec(hips), bindPosVec(spine), qA, bindPelvisFront)
+        ) {
+            IkPoseWorkspace.setConjugate(qA, bindPelvisBasisInv)
         }
+    }
+
+    private fun initBindTorsoBasis() {
         val lSh = slots[RigSlot.LeftUpperArm]
         val rSh = slots[RigSlot.RightUpperArm]
         val neck = slots[RigSlot.Neck] ?: slots[RigSlot.Head]
-        val torsoBase = slots[RigSlot.Spine] ?: hips
-        if (lSh != null && rSh != null && torsoBase != null && neck != null) {
-            if (buildAnatomicalBasis(bindPosVec(lSh), bindPosVec(rSh), bindPosVec(torsoBase), bindPosVec(neck), qA, bindTorsoFront)) {
-                IkPoseWorkspace.setConjugate(qA, bindTorsoBasisInv)
-            }
+        val torsoBase = slots[RigSlot.Spine] ?: slots[RigSlot.Hips]
+        val hasSides = lSh != null && rSh != null
+        val hasAxis = torsoBase != null && neck != null
+        if (hasSides && hasAxis &&
+            buildAnatomicalBasis(bindPosVec(lSh), bindPosVec(rSh), bindPosVec(torsoBase), bindPosVec(neck), qA, bindTorsoFront)
+        ) {
+            IkPoseWorkspace.setConjugate(qA, bindTorsoBasisInv)
         } else {
             bindTorsoFront.set(bindPelvisFront)
             bindTorsoBasisInv.set(bindPelvisBasisInv)
@@ -675,15 +746,18 @@ class PoseLandmarkSolver(
     }
 
     private fun computeInitialYawAlignment(firstFrame: HumanoidLandmarkFrame): Float {
-        val lHip = firstFrame.positions[RigSlot.LeftUpperLeg] ?: firstFrame.positions[RigSlot.LeftUpperArm] ?: return 0f
-        val rHip = firstFrame.positions[RigSlot.RightUpperLeg] ?: firstFrame.positions[RigSlot.RightUpperArm] ?: return 0f
+        val lHip = firstFrame.positions[RigSlot.LeftUpperLeg] ?: firstFrame.positions[RigSlot.LeftUpperArm]
+        val rHip = firstFrame.positions[RigSlot.RightUpperLeg] ?: firstFrame.positions[RigSlot.RightUpperArm]
+        val up = firstFrame.positions[RigSlot.Neck] ?: firstFrame.positions[RigSlot.Spine] ?: firstFrame.positions[RigSlot.Head]
+        val hasSides = lHip != null && rHip != null
+        if (!hasSides || up == null) return 0f
         val hips = firstFrame.positions[RigSlot.Hips] ?: midpoint(lHip, rHip)
-        val up = firstFrame.positions[RigSlot.Neck] ?: firstFrame.positions[RigSlot.Spine] ?: firstFrame.positions[RigSlot.Head] ?: return 0f
         val srcFront = Vec3f()
-        if (!buildAnatomicalBasis(lHip, rHip, hips, up, qA, srcFront)) return 0f
-        val srcYaw = atan2(srcFront.x, srcFront.z)
-        val tgtYaw = atan2(bindPelvisFront.x, bindPelvisFront.z)
-        return tgtYaw - srcYaw
+        return if (buildAnatomicalBasis(lHip, rHip, hips, up, qA, srcFront)) {
+            atan2(bindPelvisFront.x, bindPelvisFront.z) - atan2(srcFront.x, srcFront.z)
+        } else {
+            0f
+        }
     }
 
     private fun measureTargetLegLength(): Float {
@@ -698,75 +772,177 @@ class PoseLandmarkSolver(
         return 1f
     }
 
-    private fun measureLandmarkLegLength(frames: List<HumanoidLandmarkFrame>, yawQuat: Quat): Float? {
-        for (frame in frames) {
-            val hip = alignedPoint(frame, RigSlot.LeftUpperLeg, yawQuat) ?: continue
-            val knee = alignedPoint(frame, RigSlot.LeftLowerLeg, yawQuat) ?: continue
-            val ankle = alignedPoint(frame, RigSlot.LeftFoot, yawQuat) ?: continue
-            val len = IkPoseWorkspace.distanceBetween(hip, knee) + IkPoseWorkspace.distanceBetween(knee, ankle)
-            if (len > MIN_SEG_LEN) return len
+    private fun measureLandmarkLegLength(frames: List<HumanoidLandmarkFrame>, yawQuat: Quat): Float? =
+        frames.firstNotNullOfOrNull { frame -> measureFrameLegLength(frame, yawQuat) }
+
+    private fun measureFrameLegLength(frame: HumanoidLandmarkFrame, yawQuat: Quat): Float? {
+        val hip = alignedPoint(frame, RigSlot.LeftUpperLeg, yawQuat)
+        val knee = alignedPoint(frame, RigSlot.LeftLowerLeg, yawQuat)
+        val ankle = alignedPoint(frame, RigSlot.LeftFoot, yawQuat)
+        val hasAll = hip != null && knee != null && ankle != null
+        val len = if (hasAll) {
+            IkPoseWorkspace.distanceBetween(hip, knee) + IkPoseWorkspace.distanceBetween(knee, ankle)
+        } else {
+            0f
         }
-        return null
+        return if (len > MIN_SEG_LEN) len else null
     }
 
     private fun alignedPoint(frame: HumanoidLandmarkFrame, slot: RigSlot, yawQuat: Quat): Vec3f? {
         val conf = frame.confidences[slot] ?: 1f
-        if (conf < config.minConfidence) return null
-        val raw = frame.positions[slot] ?: return null
-        val out = Vec3f()
-        SplineIkMath.rotateInto(yawQuat, raw, out)
-        return out
+        val raw = if (conf >= config.minConfidence) frame.positions[slot] else null
+        return raw?.let { Vec3f().also { out -> SplineIkMath.rotateInto(yawQuat, it, out) } }
     }
 
     private fun bindPosVec(boneIdx: Int): Vec3f =
         Vec3f(bindPos[boneIdx * VEC_FLOATS], bindPos[boneIdx * VEC_FLOATS + 1], bindPos[boneIdx * VEC_FLOATS + 2])
+}
 
-    private fun evaluateGlobals(pose: AnimationPose, outPos: FloatArray, outRot: FloatArray, outScale: FloatArray) {
-        val localPos = Vec3f()
-        val localScale = Vec3f()
-        val localRot = Quat()
-        val pPos = Vec3f()
-        val pScale = Vec3f()
-        val pRot = Quat()
-        val tmpA = Vec3f()
-        val tmpB = Vec3f()
-        val tmpC = Vec3f()
-        val tmpQ = Quat()
+@Suppress("LongParameterList")
+private fun recordSmoothedFrameChannels(
+    pose: AnimationPose,
+    activeBones: List<Int>,
+    hipsBone: Int?,
+    rotBuffers: Array<FloatArray>,
+    hipsTransBuffer: FloatArray?,
+    frameIdx: Int,
+    alpha: Float,
+    qA: Quat,
+    qB: Quat,
+    qC: Quat,
+) {
+    for (i in activeBones.indices) {
+        val bone = activeBones[i]
+        val buf = rotBuffers[i]
+        IkPoseWorkspace.readQuat(pose.rotation, bone, qA)
+        IkPoseWorkspace.normalizeQuatInPlace(qA)
+        if (frameIdx > 0 && alpha < 1f) {
+            IkPoseWorkspace.readQuat(buf, frameIdx - 1, qB)
+            IkPoseWorkspace.slerpInto(qB, qA, alpha, qC)
+            qA.set(qC)
+        }
+        if (frameIdx > 0) {
+            IkPoseWorkspace.readQuat(buf, frameIdx - 1, qB)
+            val dot = qB.x * qA.x + qB.y * qA.y + qB.z * qA.z + qB.w * qA.w
+            if (dot < 0f) IkPoseWorkspace.setQuat(qA, -qA.x, -qA.y, -qA.z, -qA.w)
+        }
+        IkPoseWorkspace.writeQuat(buf, frameIdx, qA)
+    }
+    if (hipsBone != null && hipsTransBuffer != null) {
+        val srcBase = hipsBone * VEC_FLOATS
+        val dstBase = frameIdx * VEC_FLOATS
+        var tx = pose.translation[srcBase]
+        var ty = pose.translation[srcBase + 1]
+        var tz = pose.translation[srcBase + 2]
+        if (frameIdx > 0 && alpha < 1f) {
+            val pBase = (frameIdx - 1) * VEC_FLOATS
+            tx = hipsTransBuffer[pBase] + (tx - hipsTransBuffer[pBase]) * alpha
+            ty = hipsTransBuffer[pBase + 1] + (ty - hipsTransBuffer[pBase + 1]) * alpha
+            tz = hipsTransBuffer[pBase + 2] + (tz - hipsTransBuffer[pBase + 2]) * alpha
+        }
+        hipsTransBuffer[dstBase] = tx
+        hipsTransBuffer[dstBase + 1] = ty
+        hipsTransBuffer[dstBase + 2] = tz
+    }
+}
 
-        for (i in topoOrder.indices) {
-            val boneIdx = topoOrder[i]
-            val baked = targetSkeleton.bones[boneIdx].matrix
-            if (baked != null) {
-                SplineIkMath.decomposeBakedMatrix(baked, localPos, localRot, localScale, tmpA, tmpB, tmpC)
-            } else {
-                val vBase = boneIdx * VEC_FLOATS
-                localPos.set(pose.translation[vBase], pose.translation[vBase + 1], pose.translation[vBase + 2])
-                localScale.set(pose.scale[vBase], pose.scale[vBase + 1], pose.scale[vBase + 2])
-                IkPoseWorkspace.readQuat(pose.rotation, boneIdx, localRot)
-                IkPoseWorkspace.normalizeQuatInPlace(localRot)
-            }
-            val parent = parentOf[boneIdx]
-            if (parent == NO_BONE) {
-                IkPoseWorkspace.writeVec(outPos, boneIdx, localPos)
-                IkPoseWorkspace.writeQuat(outRot, boneIdx, localRot)
-                IkPoseWorkspace.writeVec(outScale, boneIdx, localScale)
-            } else {
-                IkPoseWorkspace.readVec(outPos, parent, pPos)
-                IkPoseWorkspace.readQuat(outRot, parent, pRot)
-                IkPoseWorkspace.readVec(outScale, parent, pScale)
-                tmpA.set(localPos.x * pScale.x, localPos.y * pScale.y, localPos.z * pScale.z)
-                SplineIkMath.rotateInto(pRot, tmpA, tmpB)
-                localPos.set(pPos.x + tmpB.x, pPos.y + tmpB.y, pPos.z + tmpB.z)
-                SplineIkMath.multiplyQuatInto(localRot, pRot, tmpQ)
-                IkPoseWorkspace.normalizeQuatInPlace(tmpQ)
-                localScale.set(pScale.x * localScale.x, pScale.y * localScale.y, pScale.z * localScale.z)
-                IkPoseWorkspace.writeVec(outPos, boneIdx, localPos)
-                IkPoseWorkspace.writeQuat(outRot, boneIdx, tmpQ)
-                IkPoseWorkspace.writeVec(outScale, boneIdx, localScale)
-            }
+@Suppress("LongParameterList")
+private fun applyLimbBendTwist(
+    bindUpperDir: Vec3f,
+    desiredUpperDir: Vec3f,
+    desiredLowerDir: Vec3f,
+    bindPoleHint: Vec3f,
+    swingQuat: Quat,
+    inOutUpperGlobalRot: Quat,
+) {
+    val diff = Vec3f(
+        desiredUpperDir.x - desiredLowerDir.x,
+        desiredUpperDir.y - desiredLowerDir.y,
+        desiredUpperDir.z - desiredLowerDir.z,
+    )
+    val desiredPole = Vec3f()
+    val bindPole = Vec3f()
+    val hasBend = IkPoseWorkspace.projectPerpendicularUnit(diff, desiredUpperDir, desiredPole, BEND_PLANE_EPS)
+    val hasBindPole = hasBend && IkPoseWorkspace.projectPerpendicularUnit(bindPoleHint, bindUpperDir, bindPole)
+    if (!hasBindPole) return
+
+    val curPole = Vec3f()
+    SplineIkMath.rotateInto(swingQuat, bindPole, curPole)
+    if (IkPoseWorkspace.projectPerpendicularUnit(curPole, desiredUpperDir, curPole)) {
+        val dot = (curPole.x * desiredPole.x + curPole.y * desiredPole.y + curPole.z * desiredPole.z).coerceIn(-1f, 1f)
+        val cross = Vec3f()
+        IkPoseWorkspace.crossInto(curPole, desiredPole, cross)
+        val sinVal = cross.x * desiredUpperDir.x + cross.y * desiredUpperDir.y + cross.z * desiredUpperDir.z
+        val half = atan2(sinVal, dot) * 0.5f
+        val s = sin(half)
+        val twist = Quat(desiredUpperDir.x * s, desiredUpperDir.y * s, desiredUpperDir.z * s, cos(half))
+        val out = Quat()
+        SplineIkMath.multiplyQuatInto(inOutUpperGlobalRot, twist, out)
+        IkPoseWorkspace.normalizeQuatInPlace(out)
+        inOutUpperGlobalRot.set(out)
+    }
+}
+
+@Suppress("LongParameterList")
+private fun evaluateSkeletonGlobals(
+    skeleton: Skeleton,
+    parentOf: IntArray,
+    topoOrder: IntArray,
+    pose: AnimationPose,
+    outPos: FloatArray,
+    outRot: FloatArray,
+    outScale: FloatArray,
+) {
+    val localPos = Vec3f()
+    val localScale = Vec3f()
+    val localRot = Quat()
+    val pPos = Vec3f()
+    val pScale = Vec3f()
+    val pRot = Quat()
+    val tmpA = Vec3f()
+    val tmpB = Vec3f()
+    val tmpC = Vec3f()
+    val tmpQ = Quat()
+
+    for (i in topoOrder.indices) {
+        val boneIdx = topoOrder[i]
+        val baked = skeleton.bones[boneIdx].matrix
+        if (baked != null) {
+            SplineIkMath.decomposeBakedMatrix(baked, localPos, localRot, localScale, tmpA, tmpB, tmpC)
+        } else {
+            val vBase = boneIdx * VEC_FLOATS
+            localPos.set(pose.translation[vBase], pose.translation[vBase + 1], pose.translation[vBase + 2])
+            localScale.set(pose.scale[vBase], pose.scale[vBase + 1], pose.scale[vBase + 2])
+            IkPoseWorkspace.readQuat(pose.rotation, boneIdx, localRot)
+            IkPoseWorkspace.normalizeQuatInPlace(localRot)
+        }
+        val parent = parentOf[boneIdx]
+        if (parent == NO_BONE) {
+            IkPoseWorkspace.writeVec(outPos, boneIdx, localPos)
+            IkPoseWorkspace.writeQuat(outRot, boneIdx, localRot)
+            IkPoseWorkspace.writeVec(outScale, boneIdx, localScale)
+        } else {
+            IkPoseWorkspace.readVec(outPos, parent, pPos)
+            IkPoseWorkspace.readQuat(outRot, parent, pRot)
+            IkPoseWorkspace.readVec(outScale, parent, pScale)
+            tmpA.set(localPos.x * pScale.x, localPos.y * pScale.y, localPos.z * pScale.z)
+            SplineIkMath.rotateInto(pRot, tmpA, tmpB)
+            localPos.set(pPos.x + tmpB.x, pPos.y + tmpB.y, pPos.z + tmpB.z)
+            SplineIkMath.multiplyQuatInto(localRot, pRot, tmpQ)
+            IkPoseWorkspace.normalizeQuatInPlace(tmpQ)
+            localScale.set(pScale.x * localScale.x, pScale.y * localScale.y, pScale.z * localScale.z)
+            IkPoseWorkspace.writeVec(outPos, boneIdx, localPos)
+            IkPoseWorkspace.writeQuat(outRot, boneIdx, tmpQ)
+            IkPoseWorkspace.writeVec(outScale, boneIdx, localScale)
         }
     }
 }
+
+private fun rotateOptional(v: Vec3f?, rot: Quat): Vec3f? =
+    v?.let { Vec3f().also { out -> SplineIkMath.rotateInto(rot, it, out) } }
+
+private fun lerpPair(a: Vec3f?, b: Vec3f?, t: Float): Vec3f? =
+    if (a != null && b != null) lerpVec(a, b, t) else null
 
 /**
  * Builds a right-handed orthonormal anatomical basis where `colX` points anatomical left
@@ -784,15 +960,37 @@ private fun buildAnatomicalBasis(
     val colX = Vec3f()
     val upRaw = Vec3f()
     val colY = Vec3f()
-    if (IkPoseWorkspace.normalizeDelta(rightPt, leftPt, colX) <= MIN_SEG_LEN) return false
-    if (IkPoseWorkspace.normalizeDelta(basePt, upPt, upRaw) <= MIN_SEG_LEN) return false
-    if (!IkPoseWorkspace.projectPerpendicularUnit(upRaw, colX, colY)) return false
-    if (IkPoseWorkspace.crossInto(colX, colY, outFront) <= MIN_SEG_LEN) return false
-    val inv = 1f / sqrt(outFront.x * outFront.x + outFront.y * outFront.y + outFront.z * outFront.z)
-    outFront.set(outFront.x * inv, outFront.y * inv, outFront.z * inv)
-    SplineIkMath.quatFromBasis(colX, colY, outFront, outQuat)
-    IkPoseWorkspace.normalizeQuatInPlace(outQuat)
-    return true
+    val hasAxes = IkPoseWorkspace.normalizeDelta(rightPt, leftPt, colX) > MIN_SEG_LEN &&
+        IkPoseWorkspace.normalizeDelta(basePt, upPt, upRaw) > MIN_SEG_LEN
+    val valid = hasAxes &&
+        IkPoseWorkspace.projectPerpendicularUnit(upRaw, colX, colY) &&
+        IkPoseWorkspace.crossInto(colX, colY, outFront) > MIN_SEG_LEN
+    if (valid) {
+        val inv = 1f / sqrt(outFront.x * outFront.x + outFront.y * outFront.y + outFront.z * outFront.z)
+        outFront.set(outFront.x * inv, outFront.y * inv, outFront.z * inv)
+        SplineIkMath.quatFromBasis(colX, colY, outFront, outQuat)
+        IkPoseWorkspace.normalizeQuatInPlace(outQuat)
+    }
+    return valid
+}
+
+private fun buildHeadBasis(headLeft: Vec3f, headForward: Vec3f, outQuat: Quat): Boolean {
+    val colX = Vec3f(headLeft.x, headLeft.y, headLeft.z)
+    val lenX = sqrt(colX.x * colX.x + colX.y * colX.y + colX.z * colX.z)
+    val colZ = Vec3f()
+    val colY = Vec3f()
+    val valid = lenX > MIN_SEG_LEN && run {
+        colX.set(colX.x / lenX, colX.y / lenX, colX.z / lenX)
+        IkPoseWorkspace.projectPerpendicularUnit(headForward, colX, colZ) &&
+            IkPoseWorkspace.crossInto(colZ, colX, colY) > MIN_SEG_LEN
+    }
+    if (valid) {
+        val lenY = sqrt(colY.x * colY.x + colY.y * colY.y + colY.z * colY.z)
+        colY.set(colY.x / lenY, colY.y / lenY, colY.z / lenY)
+        SplineIkMath.quatFromBasis(colX, colY, colZ, outQuat)
+        IkPoseWorkspace.normalizeQuatInPlace(outQuat)
+    }
+    return valid
 }
 
 private fun buildYawQuat(yawRadians: Float): Quat {
@@ -822,3 +1020,4 @@ private const val MIN_FRAME_DT = 1e-3f
 private const val MIN_SMOOTH_ALPHA = 0.01f
 private const val MIN_SCALE = 0.1f
 private const val MAX_SCALE = 10f
+private const val DEFAULT_MAX_HEAD_RADIANS = 0.75f

@@ -121,11 +121,7 @@ data class RetargetMapping(
             }
             val pairs = ArrayList<RestDirectionPair>()
             for ((parentSlot, childSlot) in LIMB_SLOT_SEGMENTS) {
-                val sParent = sourceMatch.slotToBone[parentSlot] ?: continue
-                val sChild = sourceMatch.slotToBone[childSlot] ?: continue
-                val tParent = targetMatch.slotToBone[parentSlot] ?: continue
-                val tChild = targetMatch.slotToBone[childSlot] ?: continue
-                pairs += RestDirectionPair(sParent, sChild, tParent, tChild)
+                addRestDirectionPairIfComplete(sourceMatch, targetMatch, parentSlot, childSlot, pairs)
             }
             return RetargetMapping(
                 sourceToTargetBone = boneMap,
@@ -133,6 +129,24 @@ data class RetargetMapping(
                 hipsTargetBone = targetMatch.slotToBone[RigSlot.Hips],
                 restDirectionPairs = pairs,
             )
+        }
+
+        private fun addRestDirectionPairIfComplete(
+            sourceMatch: RigProfileMatch,
+            targetMatch: RigProfileMatch,
+            parentSlot: RigSlot,
+            childSlot: RigSlot,
+            out: MutableList<RestDirectionPair>,
+        ) {
+            val sParent = sourceMatch.slotToBone[parentSlot]
+            val sChild = sourceMatch.slotToBone[childSlot]
+            val tParent = targetMatch.slotToBone[parentSlot]
+            val tChild = targetMatch.slotToBone[childSlot]
+            val hasSource = sParent != null && sChild != null
+            val hasTarget = tParent != null && tChild != null
+            if (hasSource && hasTarget) {
+                out += RestDirectionPair(sParent, sChild, tParent, tChild)
+            }
         }
     }
 }
@@ -423,20 +437,22 @@ class AnimationRetargeter(
     private fun applyRestLimbAlignments() {
         val fallback = Vec3f(0f, 0f, 1f)
         for (pair in mapping.restDirectionPairs) {
-            val validIndices = pair.sourceBone in 0 until srcCount &&
-                pair.sourceChildBone in 0 until srcCount &&
-                pair.targetBone in 0 until tgtCount &&
-                pair.targetChildBone in 0 until tgtCount
-            if (!validIndices) continue
+            alignRestLimbPair(pair, fallback)
+        }
+    }
 
-            IkPoseWorkspace.readVec(srcBindGlobalPos, pair.sourceBone, scratchParentPos)
-            IkPoseWorkspace.readVec(srcBindGlobalPos, pair.sourceChildBone, scratchPos)
-            val srcLen = IkPoseWorkspace.normalizeDelta(scratchParentPos, scratchPos, scratchDeltaVec)
-            IkPoseWorkspace.readVec(tgtBindGlobalPos, pair.targetBone, scratchParentPos)
-            IkPoseWorkspace.readVec(tgtBindGlobalPos, pair.targetChildBone, scratchPos)
-            val tgtLen = IkPoseWorkspace.normalizeDelta(scratchParentPos, scratchPos, scratchY)
-            if (srcLen <= LIMB_MIN_LEN || tgtLen <= LIMB_MIN_LEN) continue
+    private fun alignRestLimbPair(pair: RetargetMapping.RestDirectionPair, fallback: Vec3f) {
+        val srcValid = pair.sourceBone in 0 until srcCount && pair.sourceChildBone in 0 until srcCount
+        val tgtValid = pair.targetBone in 0 until tgtCount && pair.targetChildBone in 0 until tgtCount
+        if (!srcValid || !tgtValid) return
 
+        IkPoseWorkspace.readVec(srcBindGlobalPos, pair.sourceBone, scratchParentPos)
+        IkPoseWorkspace.readVec(srcBindGlobalPos, pair.sourceChildBone, scratchPos)
+        val srcLen = IkPoseWorkspace.normalizeDelta(scratchParentPos, scratchPos, scratchDeltaVec)
+        IkPoseWorkspace.readVec(tgtBindGlobalPos, pair.targetBone, scratchParentPos)
+        IkPoseWorkspace.readVec(tgtBindGlobalPos, pair.targetChildBone, scratchPos)
+        val tgtLen = IkPoseWorkspace.normalizeDelta(scratchParentPos, scratchPos, scratchY)
+        if (srcLen > LIMB_MIN_LEN && tgtLen > LIMB_MIN_LEN) {
             SplineIkMath.rotateInto(alignRot, scratchDeltaVec, scratchAlignedVec)
             SplineIkMath.fromToQuat(scratchY, scratchAlignedVec, fallback, scratchModelDelta)
             IkPoseWorkspace.readQuat(tgtBindGlobalRot, pair.targetBone, scratchTgtBindRot)
@@ -450,8 +466,11 @@ class AnimationRetargeter(
         if (hipsSrcBone == NO_BONE || hipsTgtBone == NO_BONE) return 1f
         val srcHipsHeight = computeAlignedBoneHeightAboveMin(srcBindGlobalPos, srcCount, hipsSrcBone, alignRot)
         val tgtHipsHeight = computeAlignedBoneHeightAboveMin(tgtBindGlobalPos, tgtCount, hipsTgtBone, null)
-        if (srcHipsHeight <= MIN_HEIGHT_RATIO || tgtHipsHeight <= MIN_HEIGHT_RATIO) return 1f
-        return (tgtHipsHeight / srcHipsHeight).coerceIn(MIN_TRANSLATION_SCALE, MAX_TRANSLATION_SCALE)
+        return if (srcHipsHeight > MIN_HEIGHT_RATIO && tgtHipsHeight > MIN_HEIGHT_RATIO) {
+            (tgtHipsHeight / srcHipsHeight).coerceIn(MIN_TRANSLATION_SCALE, MAX_TRANSLATION_SCALE)
+        } else {
+            1f
+        }
     }
 
     private fun computeAlignedBoneHeightAboveMin(
@@ -634,20 +653,21 @@ internal fun buildTopologicalOrder(skeleton: Skeleton, parentOf: IntArray): IntA
     return order.copyOf(outSize)
 }
 
-private fun buildSampleTimestamps(clip: AnimationClip, sampleRateHz: Float): FloatArray {
-    if (sampleRateHz <= 0f) {
+private fun buildSampleTimestamps(clip: AnimationClip, sampleRateHz: Float): FloatArray = when {
+    sampleRateHz <= 0f -> {
         val unique = HashSet<Float>()
         for (ch in clip.channels) {
             for (t in ch.sampler.times) unique += t
         }
-        if (unique.isEmpty()) return floatArrayOf(0f)
-        return unique.toFloatArray().also { it.sort() }
+        if (unique.isEmpty()) floatArrayOf(0f) else unique.toFloatArray().also { it.sort() }
     }
-    val duration = clip.duration
-    if (duration <= 0f) return floatArrayOf(0f)
-    val steps = ceil((duration * sampleRateHz).toDouble()).toInt().coerceAtLeast(1)
-    return FloatArray(steps + 1) { i ->
-        if (i == steps) duration else (i.toFloat() / sampleRateHz).coerceAtMost(duration)
+    clip.duration <= 0f -> floatArrayOf(0f)
+    else -> {
+        val duration = clip.duration
+        val steps = ceil((duration * sampleRateHz).toDouble()).toInt().coerceAtLeast(1)
+        FloatArray(steps + 1) { i ->
+            if (i == steps) duration else (i.toFloat() / sampleRateHz).coerceAtMost(duration)
+        }
     }
 }
 

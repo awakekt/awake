@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-@file:Suppress("TooManyFunctions")
+@file:Suppress("TooManyFunctions", "MatchingDeclarationName")
 
 package com.awakekt.awake.core.geometry
 
@@ -81,58 +81,8 @@ fun MeshGeometry.transferSkinWeights(
     require(reference.indices.size >= 3) { "Reference mesh must contain at least one triangle." }
 
     val outFormat = ensureSkinnedFormat(format)
-    val outStride = outFormat.strideFloats
-    val outJOff = outFormat.floatOffsetOf(VertexSemantic.JointIndices)
-    val outWOff = outFormat.floatOffsetOf(VertexSemantic.JointWeights)
-    val vertCount = vertices.size / format.strideFloats
     val outVerts = copyAttributesToFormat(this, outFormat)
-
-    val grid = buildReferenceTriangleGrid(reference, refPosOff)
-    val k = config.blendNeighbors
-    val bestDistSq = FloatArray(k)
-    val bestTri = IntArray(k)
-    val bestU = FloatArray(k)
-    val bestV = FloatArray(k)
-    val bestW = FloatArray(k)
-    val stamp = IntArray(grid.triCount)
-    val closestOut = FloatArray(4) // distSq, u, v, w
-    val bucket = HashMap<Int, Float>(16)
-
-    for (v in 0 until vertCount) {
-        val px = vertices[v * format.strideFloats + srcPosOff]
-        val py = vertices[v * format.strideFloats + srcPosOff + 1]
-        val pz = vertices[v * format.strideFloats + srcPosOff + 2]
-
-        val hits = queryNearestTriangles(
-            grid = grid,
-            px = px,
-            py = py,
-            pz = pz,
-            stamp = stamp,
-            stampId = v + 1,
-            k = k,
-            bestDistSq = bestDistSq,
-            bestTri = bestTri,
-            bestU = bestU,
-            bestV = bestV,
-            bestW = bestW,
-            closestOut = closestOut,
-        )
-        accumulateTransferredWeights(
-            reference = reference,
-            refJOff = refJOff,
-            refWOff = refWOff,
-            hits = hits,
-            bestDistSq = bestDistSq,
-            bestTri = bestTri,
-            bestU = bestU,
-            bestV = bestV,
-            bestW = bestW,
-            falloffPower = config.distanceFalloffPower,
-            bucket = bucket,
-        )
-        writeNormalizedTopInfluences(outVerts, v * outStride, outJOff, outWOff, bucket, config.maxInfluences)
-    }
+    populateTransferredWeights(this, reference, srcPosOff, refPosOff, refJOff, refWOff, outFormat, outVerts, config)
 
     val transferred = MeshGeometry(outVerts, indices.copyOf(), outFormat)
     return if (config.smoothingIterations > 0) {
@@ -143,6 +93,48 @@ fun MeshGeometry.transferSkinWeights(
         )
     } else {
         transferred
+    }
+}
+
+@Suppress("LongParameterList")
+private fun populateTransferredWeights(
+    target: MeshGeometry,
+    reference: MeshGeometry,
+    srcPosOff: Int,
+    refPosOff: Int,
+    refJOff: Int,
+    refWOff: Int,
+    outFormat: VertexFormat,
+    outVerts: FloatArray,
+    config: SkinWeightTransferConfig,
+) {
+    val srcStride = target.format.strideFloats
+    val outStride = outFormat.strideFloats
+    val outJOff = outFormat.floatOffsetOf(VertexSemantic.JointIndices)
+    val outWOff = outFormat.floatOffsetOf(VertexSemantic.JointWeights)
+    val vertCount = target.vertices.size / srcStride
+    val grid = buildReferenceTriangleGrid(reference, refPosOff)
+    val k = config.blendNeighbors
+    val bestDistSq = FloatArray(k)
+    val bestTri = IntArray(k)
+    val bestU = FloatArray(k)
+    val bestV = FloatArray(k)
+    val bestW = FloatArray(k)
+    val stamp = IntArray(grid.triCount)
+    val closestOut = FloatArray(4)
+    val bucket = HashMap<Int, Float>(16)
+
+    for (v in 0 until vertCount) {
+        val px = target.vertices[v * srcStride + srcPosOff]
+        val py = target.vertices[v * srcStride + srcPosOff + 1]
+        val pz = target.vertices[v * srcStride + srcPosOff + 2]
+        val hits = queryNearestTriangles(
+            grid, px, py, pz, stamp, v + 1, k, bestDistSq, bestTri, bestU, bestV, bestW, closestOut,
+        )
+        accumulateTransferredWeights(
+            reference, refJOff, refWOff, hits, bestDistSq, bestTri, bestU, bestV, bestW, config.distanceFalloffPower, bucket,
+        )
+        writeNormalizedTopInfluences(outVerts, v * outStride, outJOff, outWOff, bucket, config.maxInfluences)
     }
 }
 
@@ -170,62 +162,22 @@ fun MeshGeometry.smoothSkinWeights(
     val posOff = format.floatOffsetOf(VertexSemantic.Position)
     val jOff = format.floatOffsetOf(VertexSemantic.JointIndices)
     val wOff = format.floatOffsetOf(VertexSemantic.JointWeights)
-    if (iterations == 0 || strength <= 0f || posOff < 0 || jOff < 0 || wOff < 0) return this
-
+    val hasSkin = posOff >= 0 && jOff >= 0 && wOff >= 0
     val stride = format.strideFloats
     val vertCount = vertices.size / stride
-    if (vertCount == 0 || indices.size < 3) return this
+    val skipSmoothing = !hasSkin || iterations == 0 || strength <= 0f
+    val emptyMesh = vertCount == 0 || indices.size < 3
+    if (skipSmoothing || emptyMesh) return this
 
-    val positions = extractPositions(this)
-    val weldResult = MeshHealer.weld(positions, indices, weldTolerance)
+    val weldResult = MeshHealer.weld(extractPositions(this), indices, weldTolerance)
     val remap = weldResult.vertexRemap
     val canonCount = weldResult.positions.size / 3
-
-    // Build canonical skin-weight table from all coincident split vertices.
-    var curWeights = Array(canonCount) { HashMap<Int, Float>(8) }
-    val counts = IntArray(canonCount)
-    for (v in 0 until vertCount) {
-        val c = remap[v]
-        if (c !in 0 until canonCount) continue
-        counts[c]++
-        val base = v * stride
-        val map = curWeights[c]
-        for (s in 0 until SKIN_SLOTS) {
-            val w = vertices[base + wOff + s]
-            if (w.isFinite() && w > 0f) {
-                val j = vertices[base + jOff + s].toRawBits()
-                map[j] = (map[j] ?: 0f) + w
-            }
-        }
-    }
-    for (c in 0 until canonCount) {
-        normalizeWeightMapInPlace(curWeights[c])
-    }
-
+    var curWeights = buildCanonicalWeightTable(this, remap, canonCount, jOff, wOff)
     val neighbors = buildCanonicalAdjacency(canonCount, weldResult.indices)
     var nextWeights = Array(canonCount) { HashMap<Int, Float>(8) }
 
-    for (iter in 0 until iterations) {
-        for (c in 0 until canonCount) {
-            val dst = nextWeights[c]
-            dst.clear()
-            val adj = neighbors[c]
-            if (adj.isEmpty()) {
-                dst.putAll(curWeights[c])
-                continue
-            }
-            val selfFactor = 1f - strength
-            for ((j, w) in curWeights[c]) {
-                dst[j] = w * selfFactor
-            }
-            val nbrFactor = strength / adj.size
-            for (n in adj) {
-                for ((j, w) in curWeights[n]) {
-                    dst[j] = (dst[j] ?: 0f) + w * nbrFactor
-                }
-            }
-            trimAndNormalizeWeightMapInPlace(dst, SKIN_SLOTS)
-        }
+    repeat(iterations) {
+        runLaplacianSmoothPass(curWeights, nextWeights, neighbors, strength)
         val tmp = curWeights
         curWeights = nextWeights
         nextWeights = tmp
@@ -239,6 +191,63 @@ fun MeshGeometry.smoothSkinWeights(
         }
     }
     return MeshGeometry(outVerts, indices.copyOf(), format)
+}
+
+private fun buildCanonicalWeightTable(
+    geom: MeshGeometry,
+    remap: IntArray,
+    canonCount: Int,
+    jOff: Int,
+    wOff: Int,
+): Array<HashMap<Int, Float>> {
+    val stride = geom.format.strideFloats
+    val vertCount = geom.vertices.size / stride
+    val weights = Array(canonCount) { HashMap<Int, Float>(8) }
+    for (v in 0 until vertCount) {
+        val c = remap[v]
+        if (c !in 0 until canonCount) continue
+        val base = v * stride
+        val map = weights[c]
+        for (s in 0 until SKIN_SLOTS) {
+            val w = geom.vertices[base + wOff + s]
+            if (w.isFinite() && w > 0f) {
+                val j = geom.vertices[base + jOff + s].toRawBits()
+                map[j] = (map[j] ?: 0f) + w
+            }
+        }
+    }
+    for (c in 0 until canonCount) {
+        normalizeWeightMapInPlace(weights[c])
+    }
+    return weights
+}
+
+private fun runLaplacianSmoothPass(
+    curWeights: Array<HashMap<Int, Float>>,
+    nextWeights: Array<HashMap<Int, Float>>,
+    neighbors: Array<IntArray>,
+    strength: Float,
+) {
+    val selfFactor = 1f - strength
+    for (c in curWeights.indices) {
+        val dst = nextWeights[c]
+        dst.clear()
+        val adj = neighbors[c]
+        if (adj.isEmpty()) {
+            dst.putAll(curWeights[c])
+            continue
+        }
+        for ((j, w) in curWeights[c]) {
+            dst[j] = w * selfFactor
+        }
+        val nbrFactor = strength / adj.size
+        for (n in adj) {
+            for ((j, w) in curWeights[n]) {
+                dst[j] = (dst[j] ?: 0f) + w * nbrFactor
+            }
+        }
+        trimAndNormalizeWeightMapInPlace(dst, SKIN_SLOTS)
+    }
 }
 
 private fun ensureSkinnedFormat(format: VertexFormat): VertexFormat {
@@ -307,71 +316,22 @@ private fun buildReferenceTriangleGrid(reference: MeshGeometry, posOff: Int): Re
     val stride = reference.format.strideFloats
     val indices = reference.indices
     val triCount = indices.size / 3
+    val aabb = computeMeshAabb(verts, stride, posOff)
+    val minX = aabb[0]; val minY = aabb[1]; val minZ = aabb[2]
+    val maxX = aabb[3]; val maxY = aabb[4]; val maxZ = aabb[5]
 
-    var minX = Float.POSITIVE_INFINITY
-    var minY = Float.POSITIVE_INFINITY
-    var minZ = Float.POSITIVE_INFINITY
-    var maxX = Float.NEGATIVE_INFINITY
-    var maxY = Float.NEGATIVE_INFINITY
-    var maxZ = Float.NEGATIVE_INFINITY
-    val vCount = verts.size / stride
-    for (v in 0 until vCount) {
-        val base = v * stride + posOff
-        val x = verts[base]
-        val y = verts[base + 1]
-        val z = verts[base + 2]
-        if (x < minX) minX = x
-        if (y < minY) minY = y
-        if (z < minZ) minZ = z
-        if (x > maxX) maxX = x
-        if (y > maxY) maxY = y
-        if (z > maxZ) maxZ = z
-    }
     val span = max(max(maxX - minX, maxY - minY), maxZ - minZ).coerceAtLeast(GRID_EPS)
     val targetCellsPerAxis = cbrt(triCount.toDouble()).toInt().coerceIn(4, MAX_GRID_DIM)
-    val cellSize = span / targetCellsPerAxis
-    val invCell = 1f / cellSize
+    val invCell = targetCellsPerAxis / span
     val dimX = (floor((maxX - minX) * invCell).toInt() + 1).coerceIn(1, MAX_GRID_DIM)
     val dimY = (floor((maxY - minY) * invCell).toInt() + 1).coerceIn(1, MAX_GRID_DIM)
     val dimZ = (floor((maxZ - minZ) * invCell).toInt() + 1).coerceIn(1, MAX_GRID_DIM)
-    val totalCells = dimX * dimY * dimZ
 
-    val counts = IntArray(totalCells)
     val triBounds = IntArray(triCount * 6)
     for (t in 0 until triCount) {
         computeTriCellRange(verts, stride, posOff, indices, t, minX, minY, minZ, invCell, dimX, dimY, dimZ, triBounds)
-        val tb = t * 6
-        for (cz in triBounds[tb + 2]..triBounds[tb + 5]) {
-            val zOff = cz * dimY * dimX
-            for (cy in triBounds[tb + 1]..triBounds[tb + 4]) {
-                val yzOff = zOff + cy * dimX
-                for (cx in triBounds[tb]..triBounds[tb + 3]) {
-                    counts[yzOff + cx]++
-                }
-            }
-        }
     }
-
-    val starts = IntArray(totalCells + 1)
-    for (i in 0 until totalCells) {
-        starts[i + 1] = starts[i] + counts[i]
-    }
-    val cellTris = IntArray(starts[totalCells])
-    val cursor = starts.copyOf(totalCells)
-    for (t in 0 until triCount) {
-        val tb = t * 6
-        for (cz in triBounds[tb + 2]..triBounds[tb + 5]) {
-            val zOff = cz * dimY * dimX
-            for (cy in triBounds[tb + 1]..triBounds[tb + 4]) {
-                val yzOff = zOff + cy * dimX
-                for (cx in triBounds[tb]..triBounds[tb + 3]) {
-                    val cIdx = yzOff + cx
-                    cellTris[cursor[cIdx]++] = t
-                }
-            }
-        }
-    }
-
+    val (starts, cellTris) = buildTriangleCellCsr(triCount, dimX, dimY, dimZ, triBounds)
     return ReferenceTriangleGrid(
         refVerts = verts,
         refStride = stride,
@@ -388,6 +348,64 @@ private fun buildReferenceTriangleGrid(reference: MeshGeometry, posOff: Int): Re
         cellStarts = starts,
         cellTris = cellTris,
     )
+}
+
+private fun computeMeshAabb(verts: FloatArray, stride: Int, posOff: Int): FloatArray {
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var minZ = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    var maxZ = Float.NEGATIVE_INFINITY
+    val vCount = verts.size / stride
+    for (v in 0 until vCount) {
+        val base = v * stride + posOff
+        val x = verts[base]; val y = verts[base + 1]; val z = verts[base + 2]
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (z < minZ) minZ = z
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+        if (z > maxZ) maxZ = z
+    }
+    return floatArrayOf(minX, minY, minZ, maxX, maxY, maxZ)
+}
+
+private fun buildTriangleCellCsr(
+    triCount: Int,
+    dimX: Int,
+    dimY: Int,
+    dimZ: Int,
+    triBounds: IntArray,
+): Pair<IntArray, IntArray> {
+    val totalCells = dimX * dimY * dimZ
+    val counts = IntArray(totalCells)
+    for (t in 0 until triCount) {
+        forEachTriCell(triBounds, t, dimX, dimY) { cellIdx -> counts[cellIdx]++ }
+    }
+    val starts = IntArray(totalCells + 1)
+    for (i in 0 until totalCells) {
+        starts[i + 1] = starts[i] + counts[i]
+    }
+    val cellTris = IntArray(starts[totalCells])
+    val cursor = starts.copyOf(totalCells)
+    for (t in 0 until triCount) {
+        forEachTriCell(triBounds, t, dimX, dimY) { cellIdx -> cellTris[cursor[cellIdx]++] = t }
+    }
+    return starts to cellTris
+}
+
+private inline fun forEachTriCell(triBounds: IntArray, tri: Int, dimX: Int, dimY: Int, action: (Int) -> Unit) {
+    val tb = tri * 6
+    for (cz in triBounds[tb + 2]..triBounds[tb + 5]) {
+        val zOff = cz * dimY * dimX
+        for (cy in triBounds[tb + 1]..triBounds[tb + 4]) {
+            val yzOff = zOff + cy * dimX
+            for (cx in triBounds[tb]..triBounds[tb + 3]) {
+                action(yzOff + cx)
+            }
+        }
+    }
 }
 
 @Suppress("LongParameterList")
@@ -510,19 +528,44 @@ private fun scanGridRegion(
         for (y in y0..y1) {
             val yzOff = zOff + y * grid.dimX
             for (x in x0..x1) {
-                val cellIdx = yzOff + x
-                val start = grid.cellStarts[cellIdx]
-                val end = grid.cellStarts[cellIdx + 1]
-                for (entry in start until end) {
-                    val t = grid.cellTris[entry]
-                    if (stamp[t] == stampId) continue
-                    stamp[t] = stampId
-                    found = testAndInsertTriangle(
-                        grid, t, px, py, pz, k, found, bestDistSq, bestTri, bestU, bestV, bestW, closestOut,
-                    )
-                }
+                found = scanSingleCell(
+                    grid, yzOff + x, px, py, pz, stamp, stampId, k, found,
+                    bestDistSq, bestTri, bestU, bestV, bestW, closestOut,
+                )
             }
         }
+    }
+    return found
+}
+
+@Suppress("LongParameterList")
+private fun scanSingleCell(
+    grid: ReferenceTriangleGrid,
+    cellIdx: Int,
+    px: Float,
+    py: Float,
+    pz: Float,
+    stamp: IntArray,
+    stampId: Int,
+    k: Int,
+    initialFound: Int,
+    bestDistSq: FloatArray,
+    bestTri: IntArray,
+    bestU: FloatArray,
+    bestV: FloatArray,
+    bestW: FloatArray,
+    closestOut: FloatArray,
+): Int {
+    var found = initialFound
+    val start = grid.cellStarts[cellIdx]
+    val end = grid.cellStarts[cellIdx + 1]
+    for (entry in start until end) {
+        val t = grid.cellTris[entry]
+        if (stamp[t] == stampId) continue
+        stamp[t] = stampId
+        found = testAndInsertTriangle(
+            grid, t, px, py, pz, k, found, bestDistSq, bestTri, bestU, bestV, bestW, closestOut,
+        )
     }
     return found
 }
@@ -569,7 +612,7 @@ private fun testAndInsertTriangle(
  * Computes the exact closest point on triangle [tri] to `(px, py, pz)` using Ericson's Voronoi
  * region projection, writing `[distSq, u, v, w]` into [out].
  */
-@Suppress("ReturnCount")
+@Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
 private fun closestPointOnTriangle(
     grid: ReferenceTriangleGrid,
     tri: Int,
@@ -696,11 +739,12 @@ private fun accumulateTransferredWeights(
     val refStride = reference.format.strideFloats
     val refIndices = reference.indices
 
-    for (h in 0 until hits) {
-        if (h > 0 && bestDistSq[h] > cutoffSq) break
+    val limit = if (minDist <= EXACT_HIT_EPS) 1 else hits
+    var h = 0
+    while (h < limit && (h == 0 || bestDistSq[h] <= cutoffSq)) {
         val tri = bestTri[h]
         val dist = sqrt(bestDistSq[h])
-        val triWeight = if (minDist <= EXACT_HIT_EPS && h == 0) {
+        val triWeight = if (minDist <= EXACT_HIT_EPS) {
             1f
         } else {
             1f / (dist.toDouble().pow(falloffPower.toDouble()).toFloat() + DIST_EPS)
@@ -711,7 +755,7 @@ private fun accumulateTransferredWeights(
         addVertexSkin(refVerts, i0 * refStride, refJOff, refWOff, bestU[h] * triWeight, bucket)
         addVertexSkin(refVerts, i1 * refStride, refJOff, refWOff, bestV[h] * triWeight, bucket)
         addVertexSkin(refVerts, i2 * refStride, refJOff, refWOff, bestW[h] * triWeight, bucket)
-        if (minDist <= EXACT_HIT_EPS) break
+        h++
     }
 }
 
@@ -745,27 +789,40 @@ private fun writeNormalizedTopInfluences(
     val topWeights = FloatArray(SKIN_SLOTS)
     var count = 0
     for ((j, w) in bucket) {
-        if (!w.isFinite() || w <= 0f) continue
-        if (count < maxInfluences) {
-            var pos = count++
-            while (pos > 0 && w > topWeights[pos - 1]) {
-                topWeights[pos] = topWeights[pos - 1]
-                topJoints[pos] = topJoints[pos - 1]
-                pos--
-            }
-            topWeights[pos] = w
-            topJoints[pos] = j
-        } else if (w > topWeights[maxInfluences - 1]) {
-            var pos = maxInfluences - 1
-            while (pos > 0 && w > topWeights[pos - 1]) {
-                topWeights[pos] = topWeights[pos - 1]
-                topJoints[pos] = topJoints[pos - 1]
-                pos--
-            }
-            topWeights[pos] = w
-            topJoints[pos] = j
+        if (w.isFinite() && w > 0f) {
+            count = insertTopInfluence(topJoints, topWeights, count, maxInfluences, j, w)
         }
     }
+    normalizeInfluenceArrays(topJoints, topWeights, count)
+    for (s in 0 until SKIN_SLOTS) {
+        outVerts[dstBase + jOff + s] = Float.fromBits(topJoints[s])
+        outVerts[dstBase + wOff + s] = topWeights[s]
+    }
+}
+
+private fun insertTopInfluence(
+    topJoints: IntArray,
+    topWeights: FloatArray,
+    currentCount: Int,
+    maxInfluences: Int,
+    joint: Int,
+    weight: Float,
+): Int {
+    val canAppend = currentCount < maxInfluences
+    if (!canAppend && weight <= topWeights[maxInfluences - 1]) return currentCount
+    val nextCount = if (canAppend) currentCount + 1 else maxInfluences
+    var pos = nextCount - 1
+    while (pos > 0 && weight > topWeights[pos - 1]) {
+        topWeights[pos] = topWeights[pos - 1]
+        topJoints[pos] = topJoints[pos - 1]
+        pos--
+    }
+    topWeights[pos] = weight
+    topJoints[pos] = joint
+    return nextCount
+}
+
+private fun normalizeInfluenceArrays(topJoints: IntArray, topWeights: FloatArray, count: Int) {
     var sum = 0f
     for (s in 0 until count) sum += topWeights[s]
     if (sum > DIST_EPS) {
@@ -778,10 +835,6 @@ private fun writeNormalizedTopInfluences(
             topJoints[s] = 0
             topWeights[s] = 0f
         }
-    }
-    for (s in 0 until SKIN_SLOTS) {
-        outVerts[dstBase + jOff + s] = Float.fromBits(topJoints[s])
-        outVerts[dstBase + wOff + s] = topWeights[s]
     }
 }
 

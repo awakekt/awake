@@ -52,47 +52,7 @@ class PoseLandmarkSolverTest {
     fun solvesWaveAndSquatLandmarksIntoPlayableClipAcrossDifferentlyFacingRigs() {
         val zPlusRig = buildHumanoidRig(facingSign = 1f, scale = 1.0f)
         val zMinusRig = buildHumanoidRig(facingSign = -1f, scale = 0.75f)
-
-        // Build a 10-frame video landmark sequence: raise left arm overhead while squatting down.
-        val frames = List(10) { i ->
-            val t = i / 9f
-            val squatDrop = 0.22f * sin(t * PI.toFloat())
-            val armRaiseAngle = t * 1.45f // From horizontal up to ~83 deg overhead!
-            val hipY = 1.0f - squatDrop
-            val kneeZ = 0.28f * sin(t * PI.toFloat())
-            val lShoulder = Vec3f(0.20f, hipY + 0.48f, 0f)
-            val lElbow = Vec3f(
-                lShoulder.x + 0.30f * cos(armRaiseAngle),
-                lShoulder.y + 0.30f * sin(armRaiseAngle),
-                0.05f,
-            )
-            val lWrist = Vec3f(
-                lElbow.x + 0.25f * cos(armRaiseAngle + 0.35f),
-                lElbow.y + 0.25f * sin(armRaiseAngle + 0.35f),
-                0.10f,
-            )
-            HumanoidLandmarkFrame(
-                timestampSeconds = i * (1f / 30f),
-                positions = mapOf(
-                    RigSlot.Hips to Vec3f(0f, hipY, 0f),
-                    RigSlot.Spine to Vec3f(0f, hipY + 0.22f, 0f),
-                    RigSlot.Neck to Vec3f(0f, hipY + 0.48f, 0f),
-                    RigSlot.Head to Vec3f(0f, hipY + 0.68f, 0.04f),
-                    RigSlot.LeftUpperArm to lShoulder,
-                    RigSlot.LeftLowerArm to lElbow,
-                    RigSlot.LeftHand to lWrist,
-                    RigSlot.RightUpperArm to Vec3f(-0.20f, hipY + 0.48f, 0f),
-                    RigSlot.RightLowerArm to Vec3f(-0.26f, hipY + 0.20f, 0f),
-                    RigSlot.RightHand to Vec3f(-0.28f, hipY - 0.05f, 0.05f),
-                    RigSlot.LeftUpperLeg to Vec3f(0.12f, hipY, 0f),
-                    RigSlot.LeftLowerLeg to Vec3f(0.12f, hipY * 0.52f, kneeZ),
-                    RigSlot.LeftFoot to Vec3f(0.12f, 0.0f, 0f),
-                    RigSlot.RightUpperLeg to Vec3f(-0.12f, hipY, 0f),
-                    RigSlot.RightLowerLeg to Vec3f(-0.12f, hipY * 0.52f, kneeZ),
-                    RigSlot.RightFoot to Vec3f(-0.12f, 0.0f, 0f),
-                ),
-            )
-        }
+        val frames = buildWaveAndSquatFrames()
 
         for (rig in listOf(zPlusRig, zMinusRig)) {
             val solver = PoseLandmarkSolver(
@@ -106,7 +66,6 @@ class PoseLandmarkSolverTest {
             assertEquals("video_wave_squat", clip.name)
             assertTrue(clip.duration > 0.25f)
 
-            // End frame: left hand should clearly be raised ABOVE left shoulder!
             val endPose = AnimationPose(rig)
             endPose.sample(clip, clip.duration)
             val shoulderPos = boneWorldPos(rig, endPose, 4)
@@ -116,14 +75,51 @@ class PoseLandmarkSolverTest {
                 "Expected raised hand above shoulder: handY=${handPos.y}, shoulderY=${shoulderPos.y}",
             )
 
-            // Mid-squat frame: lowest foot should stay pinned near groundFloorY = 0!
             val midPose = AnimationPose(rig)
             midPose.sample(clip, clip.duration * 0.5f)
-            val lFootY = boneWorldPos(rig, midPose, 12).y
-            val rFootY = boneWorldPos(rig, midPose, 15).y
-            val minFootY = minOf(lFootY, rFootY)
+            val minFootY = minOf(boneWorldPos(rig, midPose, 12).y, boneWorldPos(rig, midPose, 15).y)
             assertEquals(0f, minFootY, 0.08f)
         }
+    }
+
+    private fun buildWaveAndSquatFrames(): List<HumanoidLandmarkFrame> = List(10) { i ->
+        val t = i / 9f
+        val squatDrop = 0.22f * sin(t * PI.toFloat())
+        val armRaiseAngle = t * 1.45f
+        val hipY = 1.0f - squatDrop
+        val kneeZ = 0.28f * sin(t * PI.toFloat())
+        val lShoulder = Vec3f(0.20f, hipY + 0.48f, 0f)
+        val lElbow = Vec3f(
+            lShoulder.x + 0.30f * cos(armRaiseAngle),
+            lShoulder.y + 0.30f * sin(armRaiseAngle),
+            0.05f,
+        )
+        val lWrist = Vec3f(
+            lElbow.x + 0.25f * cos(armRaiseAngle + 0.35f),
+            lElbow.y + 0.25f * sin(armRaiseAngle + 0.35f),
+            0.10f,
+        )
+        HumanoidLandmarkFrame(
+            timestampSeconds = i * (1f / 30f),
+            positions = mapOf(
+                RigSlot.Hips to Vec3f(0f, hipY, 0f),
+                RigSlot.Spine to Vec3f(0f, hipY + 0.22f, 0f),
+                RigSlot.Neck to Vec3f(0f, hipY + 0.48f, 0f),
+                RigSlot.Head to Vec3f(0f, hipY + 0.68f, 0.04f),
+                RigSlot.LeftUpperArm to lShoulder,
+                RigSlot.LeftLowerArm to lElbow,
+                RigSlot.LeftHand to lWrist,
+                RigSlot.RightUpperArm to Vec3f(-0.20f, hipY + 0.48f, 0f),
+                RigSlot.RightLowerArm to Vec3f(-0.26f, hipY + 0.20f, 0f),
+                RigSlot.RightHand to Vec3f(-0.28f, hipY - 0.05f, 0.05f),
+                RigSlot.LeftUpperLeg to Vec3f(0.12f, hipY, 0f),
+                RigSlot.LeftLowerLeg to Vec3f(0.12f, hipY * 0.52f, kneeZ),
+                RigSlot.LeftFoot to Vec3f(0.12f, 0.0f, 0f),
+                RigSlot.RightUpperLeg to Vec3f(-0.12f, hipY, 0f),
+                RigSlot.RightLowerLeg to Vec3f(-0.12f, hipY * 0.52f, kneeZ),
+                RigSlot.RightFoot to Vec3f(-0.12f, 0.0f, 0f),
+            ),
+        )
     }
 
     @Test
@@ -162,6 +158,48 @@ class PoseLandmarkSolverTest {
         assertTrue(
             smoothDelta < rawDelta * 0.55f,
             "Expected smoothing to cut jitter >45%: raw=$rawDelta smooth=$smoothDelta",
+        )
+    }
+
+    @Test
+    fun headStaysLevelWithTorsoWhenMediaPipeEarsAndNoseFaceStraightAhead() {
+        val rig = buildHumanoidRig(facingSign = 1f, scale = 1f)
+        val mp = FloatArray(33 * 3)
+        fun setPt(idx: Int, x: Float, yUp: Float, z: Float) {
+            mp[idx * 3] = x
+            mp[idx * 3 + 1] = -yUp // MediaPipe Y-down
+            mp[idx * 3 + 2] = z
+        }
+        // Standing straight facing +Z: nose is +0.10m IN FRONT of ear midpoint, ears sit level on X axis!
+        setPt(0, 0f, 1.66f, 0.10f) // Nose (in front!)
+        setPt(7, 0.08f, 1.66f, 0.0f) // Left ear
+        setPt(8, -0.08f, 1.66f, 0.0f) // Right ear
+        setPt(11, 0.20f, 1.48f, 0f)
+        setPt(12, -0.20f, 1.48f, 0f)
+        setPt(13, 0.45f, 1.48f, 0f)
+        setPt(14, -0.45f, 1.48f, 0f)
+        setPt(15, 0.70f, 1.48f, 0f)
+        setPt(16, -0.70f, 1.48f, 0f)
+        setPt(23, 0.12f, 1.0f, 0f)
+        setPt(24, -0.12f, 1.0f, 0f)
+        setPt(25, 0.12f, 0.5f, 0f)
+        setPt(26, -0.12f, 0.5f, 0f)
+        setPt(27, 0.12f, 0.0f, 0f)
+        setPt(28, -0.12f, 0.0f, 0f)
+
+        val frame = HumanoidLandmarkFrame.fromMediaPipeWorldLandmarks(mp, timestampSeconds = 0f, flipY = true)
+        assertTrue(frame.headLeft != null && frame.headForward != null)
+        // Head center should sit between ears (z ~= 0), NOT shifted forward to nose!
+        assertEquals(0f, frame.positions[RigSlot.Head]!!.z, 1e-4f)
+
+        val solver = PoseLandmarkSolver(rig)
+        val pose = AnimationPose(rig)
+        solver.solveFrame(frame, pose)
+        val headRot = pose.boneRotation(3)
+        // Head should stay nearly identity (|w| > 0.995 -> < 11 deg error; actually ~0 deg!) despite nose being +0.10m forward!
+        assertTrue(
+            kotlin.math.abs(headRot.w) > 0.995f,
+            "Expected level head rotation (|w| > 0.995), got $headRot",
         )
     }
 
