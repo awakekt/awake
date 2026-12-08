@@ -41,6 +41,28 @@ public final class com/awakekt/awake/core/geometry/InterleavedVertices {
 	public static synthetic fun vertex$default (Lcom/awakekt/awake/core/geometry/InterleavedVertices;ILcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;ILjava/lang/Object;)V
 }
 
+public final class com/awakekt/awake/core/geometry/JointSymmetryMismatch {
+	public fun <init> (IIII)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy (IIII)Lcom/awakekt/awake/core/geometry/JointSymmetryMismatch;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/JointSymmetryMismatch;IIIIILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/JointSymmetryMismatch;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLeftJoint ()I
+	public final fun getLeftVertexCount ()I
+	public final fun getRightJoint ()I
+	public final fun getRightVertexCount ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/MeshAttributeTransferKt {
+	public static final fun transferUvs (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshGeometry;FZ)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static synthetic fun transferUvs$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshGeometry;FZILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+}
+
 public final class com/awakekt/awake/core/geometry/MeshGeometry {
 	public fun <init> ([F[ILcom/awakekt/awake/core/geometry/VertexFormat;)V
 	public synthetic fun <init> ([F[ILcom/awakekt/awake/core/geometry/VertexFormat;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -258,6 +280,23 @@ public final class com/awakekt/awake/core/geometry/MeshTopologyReportKt {
 	public static synthetic fun auditTopology$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshTopologyReport;
 }
 
+public final class com/awakekt/awake/core/geometry/MirrorAxis : java/lang/Enum {
+	public static final field X Lcom/awakekt/awake/core/geometry/MirrorAxis;
+	public static final field Y Lcom/awakekt/awake/core/geometry/MirrorAxis;
+	public static final field Z Lcom/awakekt/awake/core/geometry/MirrorAxis;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/geometry/MirrorAxis;
+	public static fun values ()[Lcom/awakekt/awake/core/geometry/MirrorAxis;
+}
+
+public final class com/awakekt/awake/core/geometry/MirrorSide : java/lang/Enum {
+	public static final field Negative Lcom/awakekt/awake/core/geometry/MirrorSide;
+	public static final field Positive Lcom/awakekt/awake/core/geometry/MirrorSide;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/geometry/MirrorSide;
+	public static fun values ()[Lcom/awakekt/awake/core/geometry/MirrorSide;
+}
+
 public final class com/awakekt/awake/core/geometry/NormalizedInt {
 	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/NormalizedInt;
 	public final fun signedByte (I)F
@@ -303,6 +342,28 @@ public final class com/awakekt/awake/core/geometry/QuadSimplifier$Result {
 public final class com/awakekt/awake/core/geometry/QuadSimplifierKt {
 	public static final fun simplifyQuads (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZLcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
 	public static synthetic fun simplifyQuads$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZLcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
+}
+
+public final class com/awakekt/awake/core/geometry/SkinWeightMirrorKt {
+	public static final fun auditSkinWeightSymmetry (Lcom/awakekt/awake/core/geometry/MeshGeometry;Ljava/util/Map;F)Lcom/awakekt/awake/core/geometry/SkinWeightSymmetryReport;
+	public static synthetic fun auditSkinWeightSymmetry$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;Ljava/util/Map;FILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/SkinWeightSymmetryReport;
+	public static final fun mirrorSkinWeights (Lcom/awakekt/awake/core/geometry/MeshGeometry;Ljava/util/Map;Lcom/awakekt/awake/core/geometry/MirrorSide;Lcom/awakekt/awake/core/geometry/MirrorAxis;FF)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+	public static synthetic fun mirrorSkinWeights$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;Ljava/util/Map;Lcom/awakekt/awake/core/geometry/MirrorSide;Lcom/awakekt/awake/core/geometry/MirrorAxis;FFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+}
+
+public final class com/awakekt/awake/core/geometry/SkinWeightSymmetryReport {
+	public fun <init> (Ljava/util/List;Ljava/util/Map;Z)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/Map;
+	public final fun component3 ()Z
+	public final fun copy (Ljava/util/List;Ljava/util/Map;Z)Lcom/awakekt/awake/core/geometry/SkinWeightSymmetryReport;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/SkinWeightSymmetryReport;Ljava/util/List;Ljava/util/Map;ZILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/SkinWeightSymmetryReport;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDirectBridgeCounts ()Ljava/util/Map;
+	public final fun getMismatches ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isSymmetric ()Z
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/awakekt/awake/core/geometry/SkinWeightTransferConfig {

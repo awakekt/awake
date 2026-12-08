@@ -903,7 +903,7 @@ private fun recordSmoothedFrameChannels(
 }
 
 @Suppress("LongParameterList")
-private fun evaluateSkeletonGlobals(
+internal fun evaluateSkeletonGlobals(
     skeleton: Skeleton,
     parentOf: IntArray,
     topoOrder: IntArray,

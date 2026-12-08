@@ -653,7 +653,7 @@ internal fun buildTopologicalOrder(skeleton: Skeleton, parentOf: IntArray): IntA
     return order.copyOf(outSize)
 }
 
-private fun buildSampleTimestamps(clip: AnimationClip, sampleRateHz: Float): FloatArray = when {
+internal fun buildSampleTimestamps(clip: AnimationClip, sampleRateHz: Float): FloatArray = when {
     sampleRateHz <= 0f -> {
         val unique = HashSet<Float>()
         for (ch in clip.channels) {
@@ -671,7 +671,7 @@ private fun buildSampleTimestamps(clip: AnimationClip, sampleRateHz: Float): Flo
     }
 }
 
-private fun writeContinuousQuatSample(
+internal fun writeContinuousQuatSample(
     poseRotations: FloatArray,
     srcBase: Int,
     dstBuffer: FloatArray,
