@@ -7,15 +7,13 @@
 
 package com.awakekt.awake.project.transport.browser
 
+import com.awakekt.awake.core.io.copyToByteArray
 import com.awakekt.awake.project.ContentRequest
 import com.awakekt.awake.project.ContentResponse
 import com.awakekt.awake.project.ContentTransport
 import com.awakekt.awake.project.TokenAuthorizedFetch
 import kotlinx.coroutines.await
 import org.khronos.webgl.ArrayBuffer
-import org.khronos.webgl.Int32Array
-import org.khronos.webgl.Int8Array
-import org.khronos.webgl.get
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.js.JsAny
 import kotlin.js.JsArray
@@ -118,31 +116,6 @@ private suspend fun browserFetch(call: FetchCall, options: BrowserTransportOptio
 private fun Long.toJsTimerMs(): Double = coerceAtMost(Int.MAX_VALUE.toLong()).toDouble()
 
 private val NO_OP_CHUNK_CALLBACK: (Int) -> Unit = {}
-
-// Mirrors awake:project's IndexedDbContentCache: indexing a typed array crosses the JS/Wasm boundary
-// once per element, so this moves 32-bit words, crossing once per four bytes.
-private fun ArrayBuffer.copyToByteArray(): ByteArray {
-    val length = byteLength
-    val wordCount = length / 4
-    val words = Int32Array(this, 0, wordCount)
-    val bytes = ByteArray(length)
-    for (i in 0 until wordCount) {
-        val word = words[i]
-        val offset = i * 4
-        bytes[offset] = word.toByte()
-        bytes[offset + 1] = (word ushr 8).toByte()
-        bytes[offset + 2] = (word ushr 16).toByte()
-        bytes[offset + 3] = (word ushr 24).toByte()
-    }
-    val tailStart = wordCount * 4
-    if (tailStart < length) {
-        val tail = Int8Array(this, tailStart, length - tailStart)
-        for (i in 0 until tail.length) {
-            bytes[tailStart + i] = tail[i]
-        }
-    }
-    return bytes
-}
 
 @JsFun("() => new AbortController()")
 private external fun jsAbortController(): JsAny
