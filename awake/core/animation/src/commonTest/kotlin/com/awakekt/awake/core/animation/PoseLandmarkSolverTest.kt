@@ -294,6 +294,72 @@ class PoseLandmarkSolverTest {
         assertTrue(handAZ < -0.30f && handBZ < -0.30f, "Expected hands to reach forward (-Z), got handAZ=$handAZ handBZ=$handBZ")
     }
 
+    @Test
+    fun clavicleFollowSharesOverheadArmElevationAndReducesUpperArmStrain() {
+        // Generic humanoid rig with dedicated LeftShoulder / RightShoulder clavicle bones between Spine and UpperArm.
+        val bones = listOf(
+            Bone(Vec3f(0f, 1.0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(1, 12, 15), "Hips"),
+            Bone(Vec3f(0f, 0.25f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(2, 4, 8), "Spine"),
+            Bone(Vec3f(0f, 0.25f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(3), "Neck"),
+            Bone(Vec3f(0f, 0.18f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "Head"),
+            Bone(Vec3f(0.08f, 0.22f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(5), "LeftShoulder"),
+            Bone(Vec3f(0.12f, -0.02f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(6), "LeftUpperArm"),
+            Bone(Vec3f(0.20f, -0.22f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(7), "LeftLowerArm"),
+            Bone(Vec3f(0.18f, -0.18f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "LeftHand"),
+            Bone(Vec3f(-0.08f, 0.22f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(9), "RightShoulder"),
+            Bone(Vec3f(-0.12f, -0.02f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(10), "RightUpperArm"),
+            Bone(Vec3f(-0.20f, -0.22f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(11), "RightLowerArm"),
+            Bone(Vec3f(-0.18f, -0.18f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "RightHand"),
+            Bone(Vec3f(0.12f, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(13), "LeftUpperLeg"),
+            Bone(Vec3f(0f, -0.5f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(14), "LeftLowerLeg"),
+            Bone(Vec3f(0f, -0.5f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "LeftFoot"),
+            Bone(Vec3f(-0.12f, 0f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(16), "RightUpperLeg"),
+            Bone(Vec3f(0f, -0.5f, 0f), Quat.IDENTITY, Vec3f.ONE, null, listOf(17), "RightLowerLeg"),
+            Bone(Vec3f(0f, -0.5f, 0f), Quat.IDENTITY, Vec3f.ONE, null, emptyList(), "RightFoot"),
+        )
+        val rig = Skeleton(bones, roots = listOf(0))
+        val raisedFrame = HumanoidLandmarkFrame(
+            timestampSeconds = 0f,
+            positions = mapOf(
+                RigSlot.Hips to Vec3f(0f, 1.0f, 0f),
+                RigSlot.Spine to Vec3f(0f, 1.25f, 0f),
+                RigSlot.Neck to Vec3f(0f, 1.50f, 0f),
+                RigSlot.Head to Vec3f(0f, 1.68f, 0f),
+                RigSlot.LeftUpperArm to Vec3f(0.20f, 1.45f, 0f),
+                RigSlot.LeftLowerArm to Vec3f(0.24f, 1.74f, 0.05f),
+                RigSlot.LeftHand to Vec3f(0.10f, 1.96f, 0.08f),
+                RigSlot.RightUpperArm to Vec3f(-0.20f, 1.45f, 0f),
+                RigSlot.RightLowerArm to Vec3f(-0.40f, 1.23f, 0f),
+                RigSlot.RightHand to Vec3f(-0.58f, 1.05f, 0f),
+                RigSlot.LeftUpperLeg to Vec3f(0.12f, 1.0f, 0f),
+                RigSlot.LeftLowerLeg to Vec3f(0.12f, 0.5f, 0f),
+                RigSlot.LeftFoot to Vec3f(0.12f, 0f, 0f),
+                RigSlot.RightUpperLeg to Vec3f(-0.12f, 1.0f, 0f),
+                RigSlot.RightLowerLeg to Vec3f(-0.12f, 0.5f, 0f),
+                RigSlot.RightFoot to Vec3f(-0.12f, 0f, 0f),
+            ),
+        )
+
+        val withClav = PoseLandmarkSolver(rig, config = LandmarkSolveConfig(smoothingAlpha = 1f, clavicleFollowWeight = 0.30f))
+        val noClav = PoseLandmarkSolver(rig, config = LandmarkSolveConfig(smoothingAlpha = 1f, clavicleFollowWeight = 0f))
+        val clipWith = withClav.buildClip(listOf(raisedFrame))
+        val clipNo = noClav.buildClip(listOf(raisedFrame))
+
+        // Clavicle channel (bone 4) must be baked into the clip and rotate upward when raising the arm!
+        assertTrue(clipWith.channels.any { it.targetBone == 4 }, "Expected clavicle bone 4 channel in baked clip")
+        val poseWith = AnimationPose(rig).also { it.sample(clipWith, 0f) }
+        val poseNo = AnimationPose(rig).also { it.sample(clipNo, 0f) }
+
+        val clavRot = poseWith.boneRotation(4)
+        assertTrue(kotlin.math.abs(clavRot.w) < 0.985f, "Expected LeftShoulder clavicle to follow raised arm, got $clavRot")
+        // UpperArm local rotation (bone 5) must be smaller when clavicle shares part of the lift (|w| closer to 1)!
+        val uaWithW = kotlin.math.abs(poseWith.boneRotation(5).w)
+        val uaNoW = kotlin.math.abs(poseNo.boneRotation(5).w)
+        assertTrue(uaWithW > uaNoW + 0.05f, "Expected clavicle follow to reduce UpperArm local rotation: withW=$uaWithW noW=$uaNoW")
+        // Hand still reaches high overhead!
+        assertTrue(boneWorldPos(rig, poseWith, 7).y > boneWorldPos(rig, poseWith, 5).y + 0.30f)
+    }
+
     private companion object {
         fun buildHumanoidRig(facingSign: Float, scale: Float): Skeleton {
             // Left is +X when facing +Z, and -X when facing -Z (right-handed anatomical symmetry).

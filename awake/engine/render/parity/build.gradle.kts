@@ -78,6 +78,7 @@ kotlin {
                 implementation(project(":awake:kit:terrain-layers"))
                 // Shared image-pass effects rendered on both backends for parity verification.
                 implementation(project(":awake:engine:render:effects"))
+                implementation(project(":awake:core:animation"))
             }
         }
     }

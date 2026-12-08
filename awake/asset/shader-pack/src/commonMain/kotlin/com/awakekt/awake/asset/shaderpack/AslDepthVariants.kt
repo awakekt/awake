@@ -85,10 +85,7 @@ private fun instancedDepth(
             val joints = ins.input(VertexSemantic.JointIndices)
             val weights = ins.input(VertexSemantic.JointWeights)
             val index = instanceIndex()
-            fun joint(slot: AslExpr): AslExpr = palette!!.element(index, slot)
-            val skin = weights.x * joint(joints.x) + weights.y * joint(joints.y) +
-                weights.z * joint(joints.z) + weights.w * joint(joints.w)
-            skin * vec4(position, 1f.lit)
+            skinVertex(position, null, joints, weights) { slot -> palette!!.element(index, slot) }.position
         } else {
             vec4(position, 1f.lit)
         }
@@ -184,14 +181,11 @@ private fun skinnedDepth(name: String, format: VertexFormat): AslShaderDefinitio
     fragment { }
 }
 
-/** The vertex's position posed by [palette]: its four weighted joint matrices applied. */
-private fun skinnedPosition(ins: AslVertexInputHandles, palette: AslArrayHandle): AslExpr {
+/** The vertex's position posed by [palette]: its four weighted joint transforms applied (LBS or DQS). */
+private fun AslVertexBuilder.skinnedPosition(ins: AslVertexInputHandles, palette: AslArrayHandle): AslExpr {
     val joints = ins.input(VertexSemantic.JointIndices)
     val weights = ins.input(VertexSemantic.JointWeights)
-    fun joint(slot: AslExpr): AslExpr = palette[slot]
-    val skin = weights.x * joint(joints.x) + weights.y * joint(joints.y) +
-        weights.z * joint(joints.z) + weights.w * joint(joints.w)
-    return skin * vec4(ins.input(VertexSemantic.Position), 1f.lit)
+    return skinVertex(ins.input(VertexSemantic.Position), null, joints, weights) { slot -> palette[slot] }.position
 }
 
 /**

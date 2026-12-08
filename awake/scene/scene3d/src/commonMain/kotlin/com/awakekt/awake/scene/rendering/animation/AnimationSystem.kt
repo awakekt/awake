@@ -6,6 +6,8 @@
 package com.awakekt.awake.scene.rendering.animation
 
 import com.awakekt.awake.core.animation.AnimationPlayer
+import com.awakekt.awake.core.animation.DualQuaternionSkinning
+import com.awakekt.awake.core.animation.SkinningMode
 import com.awakekt.awake.ecs.System
 import com.awakekt.awake.ecs.World
 import com.awakekt.awake.ecs.componentType
@@ -109,13 +111,16 @@ class AnimationSystem(
      */
     private fun pose(animator: Animator, skinnedPose: SkinnedPose, delta: Float) {
         val palette = skinnedPose.jointPalette
+        val mode = skinnedPose.skinningMode
         val fits = palette.size == animator.skin.joints.size * MATRIX_FLOATS
-        val pose = if (fits) animator.player.updateIfChanged(delta) ?: return else animator.player.update(delta)
+        val modeMatches = fits &&
+            (mode == SkinningMode.DualQuaternion) == DualQuaternionSkinning.isDualQuaternionMatrixSlot(palette, 0)
+        val pose = if (fits && modeMatches) animator.player.updateIfChanged(delta) ?: return else animator.player.update(delta)
         // In place when the palette fits: a new one per model per frame is garbage that lives a frame.
         skinnedPose.jointPalette = if (fits) {
-            pose.jointPalette(animator.skin, palette)
+            pose.jointPalette(animator.skin, palette, mode)
         } else {
-            pose.jointPalette(animator.skin)
+            pose.jointPalette(animator.skin, mode)
         }
     }
 
