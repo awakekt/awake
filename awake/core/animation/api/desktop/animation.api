@@ -92,8 +92,12 @@ public final class com/awakekt/awake/core/animation/AnimationPose {
 	public final fun boneScale (I)Lcom/awakekt/awake/core/math/Vec3f;
 	public final fun boneTranslation (I)Lcom/awakekt/awake/core/math/Vec3f;
 	public final fun copyFrom (Lcom/awakekt/awake/core/animation/AnimationPose;)V
+	public final fun dualQuaternionPalette (Lcom/awakekt/awake/core/animation/Skin;)[F
+	public final fun dualQuaternionPalette (Lcom/awakekt/awake/core/animation/Skin;[F)[F
 	public final fun jointPalette (Lcom/awakekt/awake/core/animation/Skin;)[F
+	public final fun jointPalette (Lcom/awakekt/awake/core/animation/Skin;Lcom/awakekt/awake/core/animation/SkinningMode;)[F
 	public final fun jointPalette (Lcom/awakekt/awake/core/animation/Skin;[F)[F
+	public final fun jointPalette (Lcom/awakekt/awake/core/animation/Skin;[FLcom/awakekt/awake/core/animation/SkinningMode;)[F
 	public final fun resetToBindPose ()V
 	public final fun sample (Lcom/awakekt/awake/core/animation/AnimationClip;F)V
 	public final fun setBoneScale (ILcom/awakekt/awake/core/math/Vec3f;)V
@@ -241,6 +245,20 @@ public final class com/awakekt/awake/core/animation/CcdIkSolver {
 	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
 	public final fun solve (Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;F)V
 	public static synthetic fun solve$default (Lcom/awakekt/awake/core/animation/CcdIkSolver;Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/DualQuaternionSkinning {
+	public static final field FLOATS_PER_JOINT I
+	public static final field INSTANCE Lcom/awakekt/awake/core/animation/DualQuaternionSkinning;
+	public static final field MATRIX_SLOT_FLOATS I
+	public final fun decodeMatrixSlotToMatrix ([FI[FI)V
+	public final fun encodeFromMatrix ([FI[FI)V
+	public final fun encodeMatrixSlot ([FI[FI)V
+	public final fun fromRotationTranslation (Lcom/awakekt/awake/core/math/Quat;Lcom/awakekt/awake/core/math/Vec3f;[FI)V
+	public static synthetic fun fromRotationTranslation$default (Lcom/awakekt/awake/core/animation/DualQuaternionSkinning;Lcom/awakekt/awake/core/math/Quat;Lcom/awakekt/awake/core/math/Vec3f;[FIILjava/lang/Object;)V
+	public final fun isDualQuaternionMatrixSlot ([FI)Z
+	public final fun skinVertex (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;IIIIFFFF[FILcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)V
+	public static synthetic fun skinVertex$default (Lcom/awakekt/awake/core/animation/DualQuaternionSkinning;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;IIIIFFFF[FILcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;ILjava/lang/Object;)V
 }
 
 public final class com/awakekt/awake/core/animation/FabrikIkConfig {
@@ -986,6 +1004,14 @@ public final class com/awakekt/awake/core/animation/Skin {
 	public final fun jointTransform ([FILcom/awakekt/awake/core/math/Mat4;)Lcom/awakekt/awake/core/math/Mat4;
 	public static synthetic fun jointTransform$default (Lcom/awakekt/awake/core/animation/Skin;[FILcom/awakekt/awake/core/math/Mat4;ILjava/lang/Object;)Lcom/awakekt/awake/core/math/Mat4;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/SkinningMode : java/lang/Enum {
+	public static final field DualQuaternion Lcom/awakekt/awake/core/animation/SkinningMode;
+	public static final field Linear Lcom/awakekt/awake/core/animation/SkinningMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/animation/SkinningMode;
+	public static fun values ()[Lcom/awakekt/awake/core/animation/SkinningMode;
 }
 
 public final class com/awakekt/awake/core/animation/SplineIkConfig {

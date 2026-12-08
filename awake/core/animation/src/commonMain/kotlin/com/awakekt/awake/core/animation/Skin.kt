@@ -44,10 +44,21 @@ data class Skin(
     fun jointTransform(palette: FloatArray, joint: Int, out: Mat4 = Mat4()): Mat4? {
         val base = joint * MATRIX_FLOATS
         val bind = bindMatrices.getOrNull(joint)?.takeIf { base + MATRIX_FLOATS <= palette.size } ?: return null
+        val src: FloatArray
+        val srcBase: Int
+        if (DualQuaternionSkinning.isDualQuaternionMatrixSlot(palette, base)) {
+            val decoded = FloatArray(MATRIX_FLOATS)
+            DualQuaternionSkinning.decodeMatrixSlotToMatrix(palette, base, decoded, 0)
+            src = decoded
+            srcBase = 0
+        } else {
+            src = palette
+            srcBase = base
+        }
         for (column in 0 until 4) {
             for (row in 0 until 4) {
                 var sum = 0f
-                for (k in 0 until 4) sum += palette[base + k * 4 + row] * bind.data[column * 4 + k]
+                for (k in 0 until 4) sum += src[srcBase + k * 4 + row] * bind.data[column * 4 + k]
                 out.data[column * 4 + row] = sum
             }
         }

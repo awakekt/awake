@@ -45,6 +45,7 @@ class AnimationPose(private val skeleton: Skeleton) {
     private val scratchAddRot = Quat()
     private val scratchDeltaRot = Quat()
     private val scratchOutRot = Quat()
+    private val scratchJointMatrix = FloatArray(MATRIX)
 
     init {
         resetToBindPose()
@@ -315,6 +316,83 @@ class AnimationPose(private val skeleton: Skeleton) {
             } else {
                 inverseBind.copyInto(into, i * MATRIX)
             }
+        }
+        return into
+    }
+
+    /**
+     * [jointPalette] using the selected [mode]: [SkinningMode.Linear] writes standard 4x4 matrices
+     * and [SkinningMode.DualQuaternion] packs unit dual quaternions into Awake's 16-float GPU
+     * palette slots (`c3.w = -1f`) for volume-preserving GPU skinning.
+     *
+     * @param skin Mesh skin binding providing joint bone indices and inverse bind matrices.
+     * @param mode Skinning deformation mode.
+     * @return Flattened `16 * skin.joints.size` GPU palette array.
+     */
+    fun jointPalette(skin: Skin, mode: SkinningMode): FloatArray =
+        jointPalette(skin, FloatArray(skin.joints.size * MATRIX), mode)
+
+    /**
+     * Zero-allocation overload of [jointPalette] supporting [SkinningMode.Linear] and
+     * [SkinningMode.DualQuaternion].
+     *
+     * @param skin Mesh skin binding providing joint bone indices and inverse bind matrices.
+     * @param into Destination array of at least `16 * skin.joints.size` floats.
+     * @param mode Skinning deformation mode.
+     * @return [into].
+     */
+    fun jointPalette(skin: Skin, into: FloatArray, mode: SkinningMode): FloatArray {
+        jointPalette(skin, into)
+        if (mode == SkinningMode.DualQuaternion) {
+            val count = skin.joints.size
+            for (i in 0 until count) {
+                DualQuaternionSkinning.encodeMatrixSlot(into, i * MATRIX, into, i * MATRIX)
+            }
+        }
+        return into
+    }
+
+    /**
+     * Computes a compact dual-quaternion palette (`8 * skin.joints.size` floats: `qReal` + `qDual`
+     * per joint), halving bone payload size compared to 4x4 matrices.
+     *
+     * @param skin Mesh skin binding providing joint bone indices and inverse bind matrices.
+     * @return Flattened compact dual-quaternion palette array.
+     */
+    fun dualQuaternionPalette(skin: Skin): FloatArray =
+        dualQuaternionPalette(skin, FloatArray(skin.joints.size * DualQuaternionSkinning.FLOATS_PER_JOINT))
+
+    /**
+     * Zero-allocation overload writing the compact dual-quaternion palette (`8 * skin.joints.size`
+     * floats) directly into [into].
+     *
+     * @param skin Mesh skin binding providing joint bone indices and inverse bind matrices.
+     * @param into Destination array of at least `8 * skin.joints.size` floats.
+     * @return [into].
+     */
+    fun dualQuaternionPalette(skin: Skin, into: FloatArray): FloatArray {
+        val needed = skin.joints.size * DualQuaternionSkinning.FLOATS_PER_JOINT
+        require(into.size >= needed) {
+            "A dual-quaternion palette for ${skin.joints.size} joints needs $needed floats."
+        }
+        reached.fill(false)
+        val roots = skeleton.roots
+        for (r in roots.indices) visit(roots[r], parentAt = -1)
+        val joints = skin.joints
+        for (i in joints.indices) {
+            val bone = joints[i]
+            val inverseBind = skin.inverseBindMatrices[i].data
+            if (bone in bones.indices && reached[bone]) {
+                multiply(globals, bone * MATRIX, inverseBind, scratchJointMatrix, 0)
+            } else {
+                inverseBind.copyInto(scratchJointMatrix, 0)
+            }
+            DualQuaternionSkinning.encodeFromMatrix(
+                scratchJointMatrix,
+                0,
+                into,
+                i * DualQuaternionSkinning.FLOATS_PER_JOINT,
+            )
         }
         return into
     }
