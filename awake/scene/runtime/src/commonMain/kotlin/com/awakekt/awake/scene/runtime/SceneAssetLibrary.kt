@@ -113,9 +113,11 @@ class SceneAssetLibrary(
             materialStore.pool.maxRetainedMaterials = value
         }
 
-    // Exact mip-skip holds [resolve] took for each request, so [releaseRenderable] gives back exactly those.
+    // Exact mip-skip holds [resolve] took for each request, plus flat lists for O(1) swap-remove
+    // and zero-allocation indexed scanning in [SceneDetailPinMaterials].
     private val resolvedRequests = mutableMapOf<SceneRenderableRequest, ResolvedRequestHolds>()
-    private var resolvedRequestsRevision = 0
+    private val resolvedList = ArrayList<SceneRenderableRequest>()
+    private val resolvedHoldsList = ArrayList<ResolvedRequestHolds>()
     private val detailPinMaterials = SceneDetailPinMaterials(this)
     private var sessionScope: CoroutineScope? = null
 
@@ -337,6 +339,10 @@ class SceneAssetLibrary(
      */
     internal fun loadMaterial(name: String, scope: CoroutineScope, mipSkip: () -> Int = { 0 }): SceneMeshLoad? =
         materialStore.loadMaterial(name, scope, mipSkip())
+
+    /** Zero-allocation overload taking an explicit [mipSkip] without lambda capture. */
+    internal fun loadMaterial(name: String, scope: CoroutineScope, mipSkip: Int): SceneMeshLoad? =
+        materialStore.loadMaterial(name, scope, mipSkip)
 
     /** Zero-allocation overload for [ScenePrewarmQueue], reading mip-skip lazily from [runtime]. */
     internal fun loadMaterial(name: String, scope: CoroutineScope, runtime: SceneAppLifecycleRuntime): SceneMeshLoad? {
@@ -591,9 +597,11 @@ class SceneAssetLibrary(
         if (existingHold != null) {
             existingHold.add(targetMipSkip)
         } else {
-            resolvedRequests[request] = ResolvedRequestHolds(targetMipSkip)
+            val holds = ResolvedRequestHolds(targetMipSkip, resolvedList.size)
+            resolvedRequests[request] = holds
+            resolvedList.add(request)
+            resolvedHoldsList.add(holds)
         }
-        resolvedRequestsRevision++
         detailPinMaterials.noteResolved(request, pinned, targetMipSkip, rendererMipSkip)
         attachLevels(runtime, request, mesh, checkNotNull(material))
         return MeshRenderer(
@@ -617,7 +625,7 @@ class SceneAssetLibrary(
      * materials and downgrading previously upgraded entities once their pin is removed.
      */
     internal fun syncDetailPinMaterials(runtime: SceneAppLifecycleRuntime) {
-        detailPinMaterials.sync(runtime, sessionScope, resolvedRequests, resolvedRequestsRevision)
+        detailPinMaterials.sync(runtime, sessionScope, resolvedList, resolvedHoldsList, resolvedRequests)
     }
 
     /**
@@ -630,13 +638,26 @@ class SceneAssetLibrary(
         val releasedMipSkip = holds.removeLast()
         if (holds.isEmpty) {
             resolvedRequests.remove(request)
+            removeResolvedAt(holds.listIndex)
             detailPinMaterials.onRelease(request)
         }
-        resolvedRequestsRevision++
         releaseMesh(request.meshRenderer.mesh)
         levelsOf(request.meshRenderer.mesh)?.meshes?.forEach(::releaseMesh)
         levelLeaders.values.removeAll { it == request.entity }
         releaseMaterial(request.meshRenderer.material, releasedMipSkip)
+    }
+
+    private fun removeResolvedAt(index: Int) {
+        val lastIndex = resolvedList.lastIndex
+        if (index != lastIndex) {
+            val movedRequest = resolvedList[lastIndex]
+            val movedHolds = resolvedHoldsList[lastIndex]
+            resolvedList[index] = movedRequest
+            resolvedHoldsList[index] = movedHolds
+            movedHolds.listIndex = index
+        }
+        resolvedList.removeAt(lastIndex)
+        resolvedHoldsList.removeAt(lastIndex)
     }
 
     internal fun levelsOf(mesh: String): SceneMeshLevels? =
@@ -700,7 +721,8 @@ class SceneAssetLibrary(
         retainedBytes = 0
         meshHolders.clear()
         resolvedRequests.clear()
-        resolvedRequestsRevision = 0
+        resolvedList.clear()
+        resolvedHoldsList.clear()
         levelLeaders.clear()
     }
 

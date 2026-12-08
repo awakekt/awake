@@ -31,7 +31,7 @@ import kotlinx.coroutines.CoroutineScope
  *   downgrades back to the renderer's active `textureMipSkip` and releases the full-res GPU hold so
  *   transient targets never accumulate full-res VRAM.
  *
- * Steady-state frames where pins, attachments, resolved renderables, and global `textureMipSkip`
+ * Steady-state frames where pins, socket attachments, and global `textureMipSkip`
  * have not changed return in O(1) with zero allocations.
  */
 internal class SceneDetailPinMaterials(
@@ -43,13 +43,11 @@ internal class SceneDetailPinMaterials(
 
     private var lastPinRev = Int.MIN_VALUE
     private var lastSocketRev = Int.MIN_VALUE
-    private var lastTransformRev = Int.MIN_VALUE
     private var lastRendererMipSkip = Int.MIN_VALUE
-    private var lastResolvedRev = Int.MIN_VALUE
 
     /** Marks [request] as currently holding a pin-exempt full-res material while global mip-skip is active. */
     fun noteResolved(request: SceneRenderableRequest, pinned: Boolean, targetMipSkip: Int, rendererMipSkip: Int) {
-        updateUpgradeTracking(request, pinned, targetMipSkip, rendererMipSkip)
+        pinnedUpgrades.syncUpgradeMembership(request, pinned, targetMipSkip, rendererMipSkip)
     }
 
     /** Cancels and removes any tracked state for [request] when its renderable is released. */
@@ -66,50 +64,45 @@ internal class SceneDetailPinMaterials(
         pollScratch.clear()
         lastPinRev = Int.MIN_VALUE
         lastSocketRev = Int.MIN_VALUE
-        lastTransformRev = Int.MIN_VALUE
         lastRendererMipSkip = Int.MIN_VALUE
-        lastResolvedRev = Int.MIN_VALUE
     }
 
     /** Steps in-flight async material reloads and reconciles any newly pinned or unpinned renderables. */
     fun sync(
         runtime: SceneAppLifecycleRuntime,
         scope: CoroutineScope?,
+        resolvedList: List<SceneRenderableRequest>,
+        resolvedHoldsList: List<ResolvedRequestHolds>,
         resolvedRequests: Map<SceneRenderableRequest, ResolvedRequestHolds>,
-        resolvedRev: Int,
     ) {
         if (!runtime.session.hasWorld) return
         val rendererMipSkip = runtime.activeTextureMipSkip()
         if (pendingRefreshes.isNotEmpty()) pollPending(runtime, resolvedRequests, rendererMipSkip)
+        if (rendererMipSkip == 0 && pinnedUpgrades.isEmpty() && pendingRefreshes.isEmpty()) return
         val world = runtime.world
-        if (!recordRevisionsIfChanged(world, rendererMipSkip, resolvedRev)) return
-        val hasPins = (world.componentStore(DETAIL_PIN_TYPE)?.size ?: 0) > 0
-        if (hasPins || pinnedUpgrades.isNotEmpty() || pendingRefreshes.isNotEmpty()) {
-            for ((request, holds) in resolvedRequests) {
-                reconcileEntry(runtime, world, scope, request, holds, rendererMipSkip)
+        if (recordRevisionsIfChanged(world, rendererMipSkip)) {
+            val hasPins = (world.componentStore(DETAIL_PIN_TYPE)?.size ?: 0) > 0
+            if (hasPins || pinnedUpgrades.isNotEmpty() || pendingRefreshes.isNotEmpty()) {
+                for (i in 0 until resolvedList.size) {
+                    reconcileEntry(runtime, world, scope, resolvedList[i], resolvedHoldsList[i], rendererMipSkip, hasPins)
+                }
             }
         }
     }
 
-    private fun recordRevisionsIfChanged(world: World, rendererMipSkip: Int, resolvedRev: Int): Boolean {
+    private fun recordRevisionsIfChanged(world: World, rendererMipSkip: Int): Boolean {
         val pinRev = world.componentStore(DETAIL_PIN_TYPE)?.revision ?: 0
         val socketRev = world.componentStore(SOCKET_TYPE)?.revision ?: 0
-        val transformRev = world.componentStore(TRANSFORM_TYPE)?.revision ?: 0
-        val changed = pinRev != lastPinRev ||
-            socketRev != lastSocketRev ||
-            transformRev != lastTransformRev ||
-            rendererMipSkip != lastRendererMipSkip ||
-            resolvedRev != lastResolvedRev
+        val changed = pinRev != lastPinRev || socketRev != lastSocketRev || rendererMipSkip != lastRendererMipSkip
         if (changed) {
             lastPinRev = pinRev
             lastSocketRev = socketRev
-            lastTransformRev = transformRev
             lastRendererMipSkip = rendererMipSkip
-            lastResolvedRev = resolvedRev
         }
         return changed
     }
 
+    @Suppress("LongParameterList")
     private fun reconcileEntry(
         runtime: SceneAppLifecycleRuntime,
         world: World,
@@ -117,22 +110,24 @@ internal class SceneDetailPinMaterials(
         request: SceneRenderableRequest,
         holds: ResolvedRequestHolds,
         rendererMipSkip: Int,
+        hasPins: Boolean,
     ) {
         if (!world.isAlive(request.entity)) {
             onRelease(request)
             return
         }
         val currentMipSkip = holds.activeMipSkip
-        val pinned = world.isDetailPinned(request.entity)
-        val desired = desiredMipSkip(pinned, request in pinnedUpgrades, currentMipSkip, rendererMipSkip)
+        val pinned = hasPins && world.isDetailPinned(request.entity)
+        val wasPinnedUpgrade = currentMipSkip == 0 && pinnedUpgrades.isNotEmpty() && request in pinnedUpgrades
+        val desired = desiredMipSkip(pinned, wasPinnedUpgrade, currentMipSkip, rendererMipSkip)
         if (desired == currentMipSkip) {
-            pendingRefreshes.remove(request)?.load?.close()
-            updateUpgradeTracking(request, pinned, currentMipSkip, rendererMipSkip)
+            if (pendingRefreshes.isNotEmpty()) pendingRefreshes.remove(request)?.load?.close()
+            pinnedUpgrades.reconcileUpgradeMembership(request, pinned, wasPinnedUpgrade, currentMipSkip, rendererMipSkip)
             return
         }
-        val existing = pendingRefreshes[request]
+        val existing = if (pendingRefreshes.isNotEmpty()) pendingRefreshes[request] else null
         if (existing == null || existing.targetMipSkip != desired) {
-            pendingRefreshes.remove(request)?.load?.close()
+            if (existing != null) pendingRefreshes.remove(request)?.load?.close()
             requestOrSwap(runtime, scope, request, holds, pinned, desired, rendererMipSkip)
         }
     }
@@ -146,7 +141,7 @@ internal class SceneDetailPinMaterials(
         targetMipSkip: Int,
         rendererMipSkip: Int,
     ) {
-        val load = scope?.let { library.loadMaterial(request.meshRenderer.material, it) { targetMipSkip } }
+        val load = scope?.let { library.loadMaterial(request.meshRenderer.material, it, targetMipSkip) }
         if (load != null) {
             pendingRefreshes[request] = PendingRefresh(request, targetMipSkip, load)
         } else {
@@ -220,21 +215,8 @@ internal class SceneDetailPinMaterials(
         world.get<MeshRenderer>(entity)?.let { current -> world.add(entity, current.copy(material = newMaterial)) }
         world.get<LodGroup>(entity)?.let { group -> replaceLodMaterial(world, entity, group, newMaterial) }
         holds.replaceActiveMipSkip(library, materialName, targetMipSkip)
-        updateUpgradeTracking(request, pinned, targetMipSkip, rendererMipSkip)
+        pinnedUpgrades.syncUpgradeMembership(request, pinned, targetMipSkip, rendererMipSkip)
         runtime.noteRenderableAttached(world, entity)
-    }
-
-    private fun updateUpgradeTracking(
-        request: SceneRenderableRequest,
-        pinned: Boolean,
-        currentMipSkip: Int,
-        rendererMipSkip: Int,
-    ) {
-        if (pinned && currentMipSkip == 0 && rendererMipSkip > 0) {
-            pinnedUpgrades += request
-        } else if (!pinned || rendererMipSkip == 0) {
-            pinnedUpgrades -= request
-        }
     }
 
     private class PendingRefresh(
@@ -246,7 +228,6 @@ internal class SceneDetailPinMaterials(
     private companion object {
         val DETAIL_PIN_TYPE = componentType<DetailPin>()
         val SOCKET_TYPE = componentType<SocketAttachmentComponent>()
-        val TRANSFORM_TYPE = componentType<Transform>()
     }
 }
 
@@ -254,6 +235,33 @@ private fun desiredMipSkip(pinned: Boolean, wasPinnedUpgrade: Boolean, currentMi
     pinned && currentMipSkip > 0 -> 0
     !pinned && wasPinnedUpgrade && rendererMipSkip > 0 -> rendererMipSkip
     else -> currentMipSkip
+}
+
+private fun MutableSet<SceneRenderableRequest>.reconcileUpgradeMembership(
+    request: SceneRenderableRequest,
+    pinned: Boolean,
+    wasPinnedUpgrade: Boolean,
+    currentMipSkip: Int,
+    rendererMipSkip: Int,
+) {
+    if (pinned && currentMipSkip == 0 && rendererMipSkip > 0) {
+        if (!wasPinnedUpgrade) this += request
+    } else if (wasPinnedUpgrade && (!pinned || rendererMipSkip == 0)) {
+        this -= request
+    }
+}
+
+private fun MutableSet<SceneRenderableRequest>.syncUpgradeMembership(
+    request: SceneRenderableRequest,
+    pinned: Boolean,
+    currentMipSkip: Int,
+    rendererMipSkip: Int,
+) {
+    if (pinned && currentMipSkip == 0 && rendererMipSkip > 0) {
+        this += request
+    } else if (isNotEmpty()) {
+        this -= request
+    }
 }
 
 private fun replaceLodMaterial(world: World, entity: Entity, group: LodGroup, material: Material) {
@@ -271,12 +279,19 @@ private fun replaceLodMaterial(world: World, entity: Entity, group: LodGroup, ma
  * [SceneRenderableRequest], so [SceneAssetLibrary.releaseRenderable] always releases the exact
  * variant that was acquired even across live `DetailPin` swaps or `textureMipSkip` changes.
  */
-internal class ResolvedRequestHolds(initialMipSkip: Int) {
+internal class ResolvedRequestHolds(
+    initialMipSkip: Int,
+    var listIndex: Int,
+) {
     private var primaryMipSkip: Int = initialMipSkip
     private var primaryCount: Int = 1
     private var extraMipSkips: MutableList<Int>? = null
 
-    val activeMipSkip: Int get() = extraMipSkips?.lastOrNull() ?: primaryMipSkip
+    val activeMipSkip: Int
+        get() {
+            val extras = extraMipSkips
+            return if (extras != null && extras.isNotEmpty()) extras[extras.lastIndex] else primaryMipSkip
+        }
 
     val isEmpty: Boolean get() = primaryCount == 0 && extraMipSkips.isNullOrEmpty()
 
