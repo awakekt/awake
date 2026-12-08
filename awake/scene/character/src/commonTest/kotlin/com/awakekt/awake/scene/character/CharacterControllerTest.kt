@@ -332,6 +332,82 @@ class CharacterControllerTest {
         assertEquals("fall", exitFreeMidAir, "leaving free motion in mid-air enters fall without firing takeoff or land")
     }
 
+    @Test
+    fun holdingJumpLandsCleanlyResumesGroundLocomotionAndRequiresReleaseToJumpAgain() = runTest {
+        val arena = arena(jumpSpeed = 5f)
+        arena.run(STEPS)
+        val groundY = arena.position.y
+        arena.character.teleport(arena.world.get<Transform>(arena.player)!!, Vec3f(-8f, groundY, 0f))
+        arena.run(5)
+        arena.intent.driver = MovementDriver.Agent
+        arena.intent.speed = 4.5f
+        val rig = RigHarness(arena)
+
+        // Start running on the ground so the rig enters "run".
+        rig.move(x = 1f, steps = 30)
+        assertEquals("run", rig.playing)
+        assertTrue(arena.ground.grounded)
+
+        // Hold jump continuously well past a full jump arc (~61 steps at 5 m/s, -9.81 m/s^2) while running.
+        arena.intent.jump = true
+        var peak = groundY
+        var sawAirborne = false
+        var landedStep = -1
+        var bouncedAfterLanding = false
+        val heldSteps = 100
+        repeat(heldSteps) { step ->
+            rig.step(1)
+            peak = maxOf(peak, arena.position.y)
+            if (!arena.ground.grounded) {
+                sawAirborne = true
+                if (landedStep >= 0) bouncedAfterLanding = true
+            } else if (sawAirborne && landedStep < 0) {
+                landedStep = step
+            }
+        }
+
+        assertTrue(peak > groundY + 0.8f, "initial jump must clear the ground; peak=${peak - groundY}")
+        assertTrue(landedStep in 1 until heldSteps - 20, "held jump must land cleanly instead of pogo-hopping; landedStep=$landedStep")
+        assertFalse(bouncedAfterLanding, "holding jump must not re-launch on touchdown")
+        assertTrue(arena.ground.grounded, "character stays grounded while jump remains held")
+        assertEquals(groundY, arena.position.y, GROUND_TOLERANCE)
+        assertEquals("run", rig.playing, "ground locomotion resumes cleanly instead of freezing in mid-air")
+
+        // Releasing jump and pressing it again launches a second jump cleanly.
+        arena.intent.jump = false
+        rig.step(1)
+        arena.intent.jump = true
+        rig.step(1)
+        assertFalse(arena.ground.grounded, "fresh jump press after release takes off again")
+    }
+
+    @Test
+    fun switchingFromFreeToGroundedWhileHoldingJumpDoesNotAutoJump() = runTest {
+        val arena = arena(jumpSpeed = 5f)
+        arena.run(STEPS)
+        val groundY = arena.position.y
+
+        arena.character.motionMode = CharacterMotionMode.Free
+        arena.intent.jump = true
+        arena.run(5)
+        assertTrue(arena.ground.freeMotion)
+        assertFalse(arena.ground.grounded)
+
+        // Returning to Grounded on the floor with jump still held lands cleanly without bouncing.
+        arena.character.motionMode = CharacterMotionMode.Grounded
+        arena.run(5)
+        assertFalse(arena.ground.freeMotion)
+        assertTrue(arena.ground.grounded)
+        assertEquals(groundY, arena.position.y, GROUND_TOLERANCE)
+
+        // Releasing and pressing jump again jumps normally.
+        arena.intent.jump = false
+        arena.run(1)
+        arena.intent.jump = true
+        arena.run(1)
+        assertFalse(arena.ground.grounded)
+    }
+
     private suspend fun arena(jumpSpeed: Float): Arena {
         val world = World()
         SceneLoader.decode(scene(jumpSpeed)).instantiate(world = world, componentRegistry = registry)
