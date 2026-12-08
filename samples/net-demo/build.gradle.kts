@@ -26,6 +26,9 @@ kotlin {
     jvm("desktop") {
         @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
         mainRun { mainClass.set("com.awakekt.awake.sample.netdemo.MainKt") }
+        testRuns["test"].executionTask.configure {
+            jvmArgs("-XX:-DoEscapeAnalysis")
+        }
     }
 
     // Fixed dev-server port so this sample does not collide with the others (webpack defaults

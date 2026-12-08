@@ -203,8 +203,10 @@ class UniformWriter(private val layout: UniformLayout) {
                 "${values.size - field.count} to drop at the call site, where the reason is known."
         }
         var at = offset
+        val end = offset + field.floats
         accept(field)
         values.forEach { (v, w) -> at = out.putVec4(at, v, w) }
+        out.fill(0f, at, end)
         return this
     }
 
@@ -220,6 +222,7 @@ class UniformWriter(private val layout: UniformLayout) {
         val start = offset
         accept(field)
         out.putFloats(start, values)
+        out.fill(0f, start + values.size, start + field.floats)
         return this
     }
 

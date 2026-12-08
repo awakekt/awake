@@ -13,6 +13,7 @@ import com.awakekt.awake.render.command.GpuResolvedDraw
 import com.awakekt.awake.render.command.GpuShadowCascadeData
 import com.awakekt.awake.render.command.MaterialBinding
 import com.awakekt.awake.render.passes.FrameUniformInputs
+import com.awakekt.awake.render.passes.ResolvedDrawCache
 import com.awakekt.awake.render.passes.drawsEdges
 import com.awakekt.awake.render.pipeline.AlphaMode
 import com.awakekt.awake.render.pipeline.CullMode
@@ -29,6 +30,7 @@ import com.awakekt.awake.webgpu.material.dropDrawGroups
 import com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline
 import com.awakekt.awake.webgpu.pipeline.DepthPrePassFeature
 import com.awakekt.awake.webgpu.pipeline.RenderPipeline
+import com.awakekt.awake.webgpu.pipeline.WebGpuBindGroupHandle
 import com.awakekt.awake.webgpu.pipeline.WebGpuPipelineHandle
 
 /** Prepares one generic draw through WebGPU's existing resource preparation code. */
@@ -48,8 +50,8 @@ internal class WebGpuDrawPreparer(
     private val frameInputs = FrameUniformInputs()
     private var frameVersion = NO_FRAME_VERSION
 
-    /** Each slot's last packet, handed back while its draw resolves the same (#1555). */
-    internal val resolvedDraws = ResolvedDrawCache()
+    /** Each slot's last packet, handed back while its draw resolves the same (#1555, #1742). */
+    internal val resolvedDraws = ResolvedDrawCache(::sameWebGpuBinding)
 
     /** Instanced casters' stable shared depth groups (#1621). */
     internal val sharedDepth = SharedDepthBindings(renderer.graphicsDevice.wgpuContext.device, renderer.uniformUploads)
@@ -124,7 +126,7 @@ internal class WebGpuDrawPreparer(
         // A masked caster casts through its texture, so it needs one.
         val canCast = request.alphaMode != AlphaMode.Masked || sourceMaterial?.hasTexture == true
         if (depthPipeline == null || sourceMaterial == null || !canCast) {
-            return resolvedDraws.resolve(kind, slot, draw, depthRenderKey = depthKey)
+            return resolvedDraws.resolve(kind, slot, draw, depthKey)
         }
         val depthMaterial = depthMaterialBinding(request, draw, depthKey, depthFeature, depthPipeline, sourceMaterial)
         val depthPalette = if (depthKey.kind == DepthCasterKind.SkinnedInstanced) {
@@ -133,9 +135,9 @@ internal class WebGpuDrawPreparer(
             null
         }
         return resolvedDraws.resolve(
-            kind,
-            slot,
-            draw,
+            kind = kind,
+            slot = slot,
+            draw = draw,
             depthRenderKey = depthKey,
             alphaCutoff = request.alphaCutoff,
             depthPipeline = depthPipeline.handle,
@@ -225,6 +227,10 @@ internal class WebGpuDrawPreparer(
 
 /** A draw whose single block starts with its MVP, which reads the identity frame block in a camera-depth pass. */
 private fun WebGpuPreparedDraw.packsWholeBlock(): Boolean = (pipeline as? WebGpuPipelineHandle)?.splitDrawBlockFloats == 0
+
+/** The same binding: two wrappers a textured draw makes afresh each frame around one `GPUBindGroup`. */
+private fun sameWebGpuBinding(a: MaterialBinding?, b: MaterialBinding?): Boolean =
+    a is WebGpuBindGroupHandle && b is WebGpuBindGroupHandle && a.bindGroup === b.bindGroup
 
 /** A slot given back drops the groups its material built for the slot's buffers, so none outlives its draw (#1621). */
 private fun Renderer.dropMaterialGroups(material: Any, slot: Int) {
