@@ -27,6 +27,17 @@ public final class com/awakekt/awake/core/animation/AnimationClip {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/core/animation/AnimationClipOpsKt {
+	public static final fun extractRootMotion (Lcom/awakekt/awake/core/animation/AnimationClip;IZZLjava/lang/String;)Lcom/awakekt/awake/core/animation/RootMotionResult;
+	public static synthetic fun extractRootMotion$default (Lcom/awakekt/awake/core/animation/AnimationClip;IZZLjava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RootMotionResult;
+	public static final fun makeLoopable (Lcom/awakekt/awake/core/animation/AnimationClip;FFLjava/lang/String;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun makeLoopable$default (Lcom/awakekt/awake/core/animation/AnimationClip;FFLjava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static final fun mirror (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/math/Vec3f;Ljava/lang/String;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun mirror$default (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/math/Vec3f;Ljava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static final fun trim (Lcom/awakekt/awake/core/animation/AnimationClip;FFLjava/lang/String;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun trim$default (Lcom/awakekt/awake/core/animation/AnimationClip;FFLjava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
+}
+
 public final class com/awakekt/awake/core/animation/AnimationCrossfade {
 	public static final field DEFAULT_BLEND_SECONDS F
 	public static final field MIN_DURATION F
@@ -299,6 +310,33 @@ public final class com/awakekt/awake/core/animation/FabrikIkSolver {
 	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
 	public final fun solve (Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;F)V
 	public static synthetic fun solve$default (Lcom/awakekt/awake/core/animation/FabrikIkSolver;Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/FootLockConfig {
+	public fun <init> ()V
+	public fun <init> (FFFIIFZF)V
+	public synthetic fun <init> (FFFIIFZFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun component6 ()F
+	public final fun component7 ()Z
+	public final fun component8 ()F
+	public final fun copy (FFFIIFZF)Lcom/awakekt/awake/core/animation/FootLockConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/FootLockConfig;FFFIIFZFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/FootLockConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlendFrames ()I
+	public final fun getFloorY ()F
+	public final fun getLockVerticalY ()Z
+	public final fun getMaxContactHeight ()F
+	public final fun getMaxHorizontalSpeed ()F
+	public final fun getMinStanceFrames ()I
+	public final fun getSampleRateHz ()F
+	public final fun getSoftLimit ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/awakekt/awake/core/animation/FootPlacementConfig {
@@ -625,6 +663,11 @@ public final class com/awakekt/awake/core/animation/LookAtIkSolver {
 	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
 	public final fun solve (Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;F)V
 	public static synthetic fun solve$default (Lcom/awakekt/awake/core/animation/LookAtIkSolver;Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/PoseLandmarkFootLockKt {
+	public static final fun pinPlantedFeet (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/FootLockConfig;Lcom/awakekt/awake/core/animation/RigProfileMatch;Ljava/lang/String;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun pinPlantedFeet$default (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/FootLockConfig;Lcom/awakekt/awake/core/animation/RigProfileMatch;Ljava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
 }
 
 public final class com/awakekt/awake/core/animation/PoseLandmarkSolver {
@@ -977,6 +1020,21 @@ public final class com/awakekt/awake/core/animation/RigValidatorKt {
 	public static synthetic fun validateSkinWeights$default ([I[FIFILjava/lang/Object;)Ljava/util/List;
 }
 
+public final class com/awakekt/awake/core/animation/RootMotionResult {
+	public fun <init> (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/math/Vec3f;[F)V
+	public final fun component1 ()Lcom/awakekt/awake/core/animation/AnimationClip;
+	public final fun component2 ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun component3 ()[F
+	public final fun copy (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/math/Vec3f;[F)Lcom/awakekt/awake/core/animation/RootMotionResult;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/RootMotionResult;Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/math/Vec3f;[FILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RootMotionResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getInPlaceClip ()Lcom/awakekt/awake/core/animation/AnimationClip;
+	public final fun getRootTranslations ()[F
+	public final fun getTotalDisplacement ()Lcom/awakekt/awake/core/math/Vec3f;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/awakekt/awake/core/animation/Skeleton {
 	public fun <init> (Ljava/util/List;Ljava/util/List;)V
 	public final fun component1 ()Ljava/util/List;
@@ -1072,6 +1130,34 @@ public final class com/awakekt/awake/core/animation/SplineStretchMode : java/lan
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/animation/SplineStretchMode;
 	public static fun values ()[Lcom/awakekt/awake/core/animation/SplineStretchMode;
+}
+
+public final class com/awakekt/awake/core/animation/TwistBoneConfig {
+	public fun <init> (IILcom/awakekt/awake/core/math/Vec3f;F)V
+	public synthetic fun <init> (IILcom/awakekt/awake/core/math/Vec3f;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun component4 ()F
+	public final fun copy (IILcom/awakekt/awake/core/math/Vec3f;F)Lcom/awakekt/awake/core/animation/TwistBoneConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/TwistBoneConfig;IILcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)Lcom/awakekt/awake/core/animation/TwistBoneConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSourceBoneIndex ()I
+	public final fun getTwistAxis ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getTwistBoneIndex ()I
+	public final fun getWeight ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/TwistBoneSolver {
+	public fun <init> (Ljava/util/List;)V
+	public final fun apply (Lcom/awakekt/awake/core/animation/AnimationPose;)V
+	public final fun getConfigs ()Ljava/util/List;
+}
+
+public final class com/awakekt/awake/core/animation/TwistBoneSolverKt {
+	public static final fun swingTwistDecompose (Lcom/awakekt/awake/core/math/Quat;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Quat;Lcom/awakekt/awake/core/math/Quat;)V
 }
 
 public final class com/awakekt/awake/core/animation/TwoBoneIkSolver {

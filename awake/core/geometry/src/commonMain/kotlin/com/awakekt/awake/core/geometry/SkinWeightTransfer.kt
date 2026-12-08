@@ -271,7 +271,7 @@ private fun ensureSkinnedFormat(format: VertexFormat): VertexFormat {
     }
 }
 
-private fun copyAttributesToFormat(source: MeshGeometry, targetFormat: VertexFormat): FloatArray {
+internal fun copyAttributesToFormat(source: MeshGeometry, targetFormat: VertexFormat): FloatArray {
     if (source.format == targetFormat) return source.vertices.copyOf()
     val srcStride = source.format.strideFloats
     val dstStride = targetFormat.strideFloats
@@ -294,7 +294,7 @@ private fun copyAttributesToFormat(source: MeshGeometry, targetFormat: VertexFor
     return out
 }
 
-private class ReferenceTriangleGrid(
+internal class ReferenceTriangleGrid(
     val refVerts: FloatArray,
     val refStride: Int,
     val refPosOff: Int,
@@ -311,7 +311,7 @@ private class ReferenceTriangleGrid(
     val cellTris: IntArray,
 )
 
-private fun buildReferenceTriangleGrid(reference: MeshGeometry, posOff: Int): ReferenceTriangleGrid {
+internal fun buildReferenceTriangleGrid(reference: MeshGeometry, posOff: Int): ReferenceTriangleGrid {
     val verts = reference.vertices
     val stride = reference.format.strideFloats
     val indices = reference.indices
@@ -613,7 +613,7 @@ private fun testAndInsertTriangle(
  * region projection, writing `[distSq, u, v, w]` into [out].
  */
 @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
-private fun closestPointOnTriangle(
+internal fun closestPointOnTriangle(
     grid: ReferenceTriangleGrid,
     tri: Int,
     px: Float,
