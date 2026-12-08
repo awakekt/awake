@@ -317,6 +317,26 @@ class ComposeHost(
     // Reset per frame: "did the UI take this frame's wheel" is a per-frame answer.
     private var scrollConsumed = false
 
+    // Set by [dispatchPointerInput] so a matching [frame] call in the same frame reuses the
+    // already-dispatched pointer/wheel events instead of running them twice.
+    private var dispatchedInput: FrameInput? = null
+
+    /**
+     * Dispatches this frame's pointer and wheel events against the previous frame's placed tree and
+     * returns the resulting [InputOwnership] immediately.
+     *
+     * Call this before gameplay systems advance when the host wants systems to read this frame's UI
+     * claims rather than the previous frame's (#1851). A subsequent [frame] call with the same
+     * [input] instance skips repeating pointer dispatch and keeps the resulting [InputOwnership.isScrollConsumed].
+     */
+    fun dispatchPointerInput(input: FrameInput): InputOwnership {
+        scrollConsumed = false
+        focusOwner.applyPendingFocusRequests(root)
+        if (placedOnce) dispatchInput(input)
+        dispatchedInput = input
+        return currentInputOwnership()
+    }
+
     /**
      * Runs one frame for [input], composing [content], and returns what to draw and what the platform
      * should do.
@@ -332,12 +352,16 @@ class ComposeHost(
         val replayedBefore = painter.retainedDraws
         frameCounts.nodesComposed = 0
         frameCounts.placementCaused(PhaseReadCause.None, null, null)
-        scrollConsumed = false
-        // Before input, as documented: a `FocusRequester.requestFocus()`/`freeFocus()` queued
-        // since the last frame -- typically from outside composition entirely -- takes effect
-        // before this frame's click or key can see a stale focus owner.
-        focusOwner.applyPendingFocusRequests(root)
-        if (placedOnce) dispatchInput(input)
+        val alreadyDispatched = dispatchedInput === input
+        dispatchedInput = null
+        if (!alreadyDispatched) {
+            scrollConsumed = false
+            // Before input, as documented: a `FocusRequester.requestFocus()`/`freeFocus()` queued
+            // since the last frame -- typically from outside composition entirely -- takes effect
+            // before this frame's click or key can see a stale focus owner.
+            focusOwner.applyPendingFocusRequests(root)
+            if (placedOnce) dispatchInput(input)
+        }
         // Before content, not after: an animation reads the clock as it is declared, so advancing
         // afterwards would paint every frame one step stale.
         frameClock.advance(input.deltaSeconds)
@@ -411,6 +435,7 @@ class ComposeHost(
                 focusedTextInputs.flatMapTo(mutableSetOf()) { it.passThroughKeys }
             },
             capturedPointerIds = dispatcher.capturedPointerIds,
+            isPointerOverUi = dispatcher.isPointerOverUi,
         )
     }
 
@@ -432,11 +457,17 @@ class ComposeHost(
      * frame did.
      */
     fun dispose() {
+        dispatcher.clearHover(lastPointerX, lastPointerY)
         composition.dispose()
         compositionInputs.reset()
         measureSkip.invalidate()
         semanticsBuilder.clear()
         placedOnce = false
+        dispatchedInput = null
+        scrollConsumed = false
+        lastPointerDown = false
+        lastPointerX = FrameInput.UNKNOWN_POINTER
+        lastPointerY = FrameInput.UNKNOWN_POINTER
         imeOwner = null
     }
 
@@ -696,11 +727,13 @@ class ComposeHost(
             // The pointer left the window. Nothing to hit-test, but a held press still has to end,
             // or the node it captured keeps the pointer forever.
             if (lastPointerDown) release(lastPointerX, lastPointerY, mods)
+            dispatcher.clearHover(lastPointerX, lastPointerY)
             lastPointerX = FrameInput.UNKNOWN_POINTER
             lastPointerY = FrameInput.UNKNOWN_POINTER
             return
         }
 
+        var dispatchedMouse = false
         if (x != lastPointerX || y != lastPointerY) {
             // First move after the pointer appears has no previous position to difference against;
             // a delta measured from UNKNOWN_POINTER would be an enormous jump on the first frame.
@@ -713,22 +746,30 @@ class ComposeHost(
                 dx = if (known) x - lastPointerX else 0,
                 dy = if (known) y - lastPointerY else 0,
             )
+            dispatchedMouse = true
         }
         if (input.pointerPressed || (input.pointerDown && !lastPointerDown)) {
             dispatcher.dispatch(root, PointerEvent(PointerEventType.Press, modifiers = mods), x, y)
+            dispatchedMouse = true
         }
         // After the primary press so a context menu opening on this frame is not immediately
         // dismissed by a primary press that also arrived, and before Release for the same reason.
         if (input.secondaryPointerPressed) {
             dispatcher.dispatch(root, PointerEvent(PointerEventType.SecondaryPress, modifiers = mods), x, y)
+            dispatchedMouse = true
         }
         if (input.pointerDown) dispatcher.advanceTime(root, x, y, input.deltaSeconds)
         if (input.pointerReleased || (!input.pointerDown && lastPointerDown)) {
             release(x, y, mods)
+            dispatchedMouse = true
         }
         if (input.scrollDeltaY != 0f) {
             scrollConsumed =
                 dispatcher.dispatch(root, PointerEvent(PointerEventType.Wheel, input.scrollDeltaY, modifiers = mods), x, y)
+            dispatchedMouse = true
+        }
+        if (!dispatchedMouse) {
+            dispatcher.refreshHover(root, x, y)
         }
 
         lastPointerDown = input.pointerDown

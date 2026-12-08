@@ -80,6 +80,57 @@ class FrameThreadCheckTest : PrewarmFixture() {
         assertNull(offFrame { world.create() })
     }
 
+    /**
+     * Mirrors Android's startup: the app and single-scene runtime are initialized on the UI thread
+     * before `AwakeSurfaceView-Render` starts, then `ready`, `update`, and `dispose` (including
+     * teardown that destroys entities) run on the dedicated render thread (#1853).
+     */
+    @Test
+    fun singleSceneInitializedOffFrameThreadRebindsInReadyAndDisposesCleanly() {
+        var spawned: com.awakekt.awake.ecs.Entity? = null
+        var disposedOnRenderThread = false
+        val sceneSpec = SceneAppSpec(
+            sceneName = "android-single-scene",
+            systems = emptyList(),
+            scenePopulationBlock = { spawned = world.create() },
+            renderableFactory = { request -> library.resolve(this, request) },
+            assetLibraryFactory = { library },
+            updateBlock = { _, _ -> },
+            ui = null,
+            onReadyBlock = {},
+            onDisposeBlock = {
+                world.destroy(requireNotNull(spawned))
+                disposedOnRenderThread = true
+            },
+            serviceRegistrations = emptyList(),
+            infrastructureSystemsFactory = { emptyList() },
+        )
+        // Initialize on the caller thread (simulating Android UI thread / Dispatchers.IO).
+        val sceneRuntime = SceneAppLifecycleRuntime(sceneSpec).apply { initialize(NoServices) }
+
+        var offThreadMutationFailure: Throwable? = null
+        var renderThreadFailure: Throwable? = null
+        thread(name = "AwakeSurfaceView-Render-Test") {
+            renderThreadFailure = runCatching {
+                kotlinx.coroutines.runBlocking {
+                    sceneRuntime.ready(com.awakekt.awake.render.testing.NoopRenderer())
+                }
+                library.requireMesh(sceneRuntime, "hull")
+                // Mutating from the original caller/UI thread must now fail.
+                offThreadMutationFailure = offFrame { sceneRuntime.world.create() }
+                // Teardown on the render thread must succeed cleanly.
+                sceneRuntime.dispose()
+            }.exceptionOrNull()
+        }.join()
+
+        assertNull(renderThreadFailure, "ready/use/dispose on the render thread must succeed: $renderThreadFailure")
+        assertTrue(disposedOnRenderThread, "onDisposeBlock must run and destroy entities during render-thread teardown")
+        assertTrue(
+            offThreadMutationFailure?.message.orEmpty().startsWith("World.create ran off the frame thread"),
+            "off-frame mutation must still be caught after rebinding: $offThreadMutationFailure",
+        )
+    }
+
     private class Marker
 
     /** Runs [block] on a thread of its own and answers what it threw, or null. */

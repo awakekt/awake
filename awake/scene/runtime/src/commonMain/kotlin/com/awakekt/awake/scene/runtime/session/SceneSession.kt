@@ -116,6 +116,11 @@ class SceneSession internal constructor(
     }
 
     internal suspend fun ready(runtime: SceneAppLifecycleRuntime) {
+        // Rebind to the actual frame thread: on Android a single-scene SceneAppSpec is built and
+        // initialized on the UI thread before AwakeSurfaceView-Render starts, while ready(),
+        // update(), and dispose() all run on the dedicated render thread (#1853).
+        world.frameThread.bind()
+        assetLibrary?.frameThread?.bind()
         becameReady = true
         activeRenderer = runtime.renderer
         activeRuntime = runtime

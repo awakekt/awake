@@ -7,6 +7,7 @@ package com.awakekt.awake.engine.compose
 
 import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.ui.platform.ComposeHost
+import com.awakekt.awake.compose.ui.platform.FrameInput
 import com.awakekt.awake.compose.ui.platform.FrameOutput
 import com.awakekt.awake.compose.ui.platform.InputOwnership
 import com.awakekt.awake.compose.ui.platform.toFrameInput
@@ -97,21 +98,39 @@ class ComposeAppRuntime internal constructor(
     val effectiveCursorImage: CursorImage?
         get() = hoveredCursorImage ?: cursorImage
 
+    private var pendingFrameInput: FrameInput? = null
+
     internal fun ready(renderer: Renderer) {
         this.renderer = renderer
+    }
+
+    /**
+     * Dispatches this frame's pointer and wheel input against the previous frame's placed UI tree
+     * and updates [inputOwnership] immediately, so scene systems running before [render] see this
+     * frame's UI claims rather than the previous frame's (#1851).
+     */
+    fun dispatchPointerInput(frame: AppFrame): InputOwnership {
+        host.density = frame.density
+        host.applyInsets(frame)
+        val frameInput = frame.input.toFrameInput(
+            viewportWidth = frame.viewportWidth.toInt(),
+            viewportHeight = frame.viewportHeight.toInt(),
+            deltaSeconds = frame.delta,
+        )
+        pendingFrameInput = frameInput
+        return host.dispatchPointerInput(frameInput).also { inputOwnership = it }
     }
 
     internal fun render(frame: AppFrame) {
         host.density = frame.density
         host.applyInsets(frame)
-        val output = host.frame(
-            frame.input.toFrameInput(
+        val frameInput = pendingFrameInput.also { pendingFrameInput = null }
+            ?: frame.input.toFrameInput(
                 viewportWidth = frame.viewportWidth.toInt(),
                 viewportHeight = frame.viewportHeight.toInt(),
                 deltaSeconds = frame.delta,
-            ),
-            content,
-        )
+            )
+        val output = host.frame(frameInput, content)
         renderer.drawUi(
             graphicsLayers.composite(
                 renderer = renderer,
@@ -136,6 +155,7 @@ class ComposeAppRuntime internal constructor(
 
     internal fun dispose() {
         // The UI first, while the renderer is still alive: what it remembered is told it was forgotten.
+        pendingFrameInput = null
         host.dispose()
         graphicsLayers.dispose()
     }

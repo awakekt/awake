@@ -262,11 +262,105 @@ internal class AndroidSurfaceRenderLoopTest {
         assertEquals(listOf("priority", "create"), events.take(2))
     }
 
+    @Test
+    fun uncaughtUpdateExceptionStillDisposesLifecycleOnRenderThread() {
+        val updateStarted = CountDownLatch(1)
+        val disposed = CountDownLatch(1)
+        val disposeThread = AtomicReference<String?>(null)
+        val lifecycle = RecordingLifecycle(
+            onUpdate = {
+                updateStarted.countDown()
+                error("simulated tick failure")
+            },
+            onDispose = {
+                disposeThread.set(Thread.currentThread().name)
+                disposed.countDown()
+            },
+        )
+        val loop = AndroidSurfaceRenderLoop(
+            lifecycle = lifecycle,
+            tickFrame = { _, step -> step(0.016) },
+        )
+
+        val uncaught = AtomicReference<Throwable?>(null)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, throwable -> uncaught.set(throwable) }
+        try {
+            loop.onSurfaceCreated("surface-1")
+            assertTrue(updateStarted.await(5, TimeUnit.SECONDS))
+            assertTrue(disposed.await(5, TimeUnit.SECONDS), "dispose must still run when update throws")
+            loop.onDetachedFromWindow()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previous)
+        }
+
+        assertEquals("simulated tick failure", uncaught.get()?.message)
+        assertEquals(AndroidSurfaceRenderLoop.DEFAULT_THREAD_NAME, disposeThread.get())
+        assertEquals(1, lifecycle.events.count { it == "dispose" })
+    }
+
+    @Test
+    fun detachBeforeSurfaceCreatedDisposesLifecycleOnce() {
+        val lifecycle = RecordingLifecycle()
+        val loop = AndroidSurfaceRenderLoop(
+            lifecycle = lifecycle,
+            tickFrame = { _, step -> step(0.016) },
+        )
+
+        loop.onDetachedFromWindow()
+        loop.onDetachedFromWindow()
+
+        assertEquals(listOf("dispose"), lifecycle.events)
+    }
+
+    @Test
+    fun disposeDestroysFrameThreadGuardedEntitiesOnRenderThread() {
+        val previousEnabled = com.awakekt.awake.ecs.FrameThreadGuard.enabled
+        com.awakekt.awake.ecs.FrameThreadGuard.enabled = true
+        try {
+            val world = com.awakekt.awake.ecs.World()
+            var spawned: com.awakekt.awake.ecs.Entity? = null
+            val firstUpdate = CountDownLatch(1)
+            val disposeError = AtomicReference<Throwable?>(null)
+            val lifecycle = RecordingLifecycle(
+                onCreate = {
+                    world.frameThread.bind()
+                    spawned = world.create()
+                },
+                onUpdate = { firstUpdate.countDown() },
+                onDispose = {
+                    runCatching { world.destroy(requireNotNull(spawned)) }
+                        .onFailure(disposeError::set)
+                        .getOrThrow()
+                },
+            )
+            val loop = AndroidSurfaceRenderLoop(
+                lifecycle = lifecycle,
+                tickFrame = { _, step ->
+                    step(0.016)
+                    Thread.sleep(2)
+                },
+            )
+
+            loop.onSurfaceCreated("surface-1")
+            assertTrue(firstUpdate.await(5, TimeUnit.SECONDS))
+            loop.onSurfaceDestroyed()
+            loop.onDetachedFromWindow()
+
+            assertEquals(null, disposeError.get(), "teardown on render thread must satisfy FrameThreadGuard")
+            assertFalse(world.isAlive(requireNotNull(spawned)))
+            assertEquals(setOf(AndroidSurfaceRenderLoop.DEFAULT_THREAD_NAME), lifecycle.threadsUsed.toSet())
+        } finally {
+            com.awakekt.awake.ecs.FrameThreadGuard.enabled = previousEnabled
+        }
+    }
+
     @Suppress("TooManyFunctions") // One override per WindowLifecycle callback.
     private class RecordingLifecycle(
         private val onCreate: () -> Unit = {},
         private val onRestore: () -> Unit = {},
         private val onUpdate: () -> Unit = {},
+        private val onDispose: () -> Unit = {},
     ) : WindowLifecycle {
         override val input: Input = Input()
         val events = CopyOnWriteArrayList<String>()
@@ -303,7 +397,10 @@ internal class AndroidSurfaceRenderLoopTest {
 
         override fun resize(x: Int, y: Int, width: Int, height: Int) = record("resize:${width}x$height")
 
-        override fun dispose() = record("dispose")
+        override fun dispose() {
+            record("dispose")
+            onDispose()
+        }
 
         override fun releaseSurface() = record("releaseSurface")
 

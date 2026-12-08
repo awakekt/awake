@@ -108,11 +108,13 @@ class GameplayInput(
     val pointerY: Float
         get() = if (!blocksAllPointers && hasTouchContacts) firstWorldTouch()?.y ?: snapshot.pointerY else snapshot.pointerY
 
-    /** Zero while a scrollable under the pointer took the wheel or a modal layer is open. */
-    val scrollDeltaY: Float get() = if (claimed.isScrollConsumed || claimed.isModalOpen) 0f else snapshot.scrollDeltaY
+    /** Zero while the pointer is over an interactive UI node, a scrollable took the wheel, or a modal layer is open. */
+    val scrollDeltaY: Float
+        get() = if (claimed.isScrollConsumed || claimed.isPointerOverUi || claimed.isModalOpen) 0f else snapshot.scrollDeltaY
 
     /** Sideways scroll -- a trackpad's two-finger swipe, or a tilt wheel -- gated exactly like [scrollDeltaY]. */
-    val scrollDeltaX: Float get() = if (claimed.isScrollConsumed || claimed.isModalOpen) 0f else snapshot.scrollDeltaX
+    val scrollDeltaX: Float
+        get() = if (claimed.isScrollConsumed || claimed.isPointerOverUi || claimed.isModalOpen) 0f else snapshot.scrollDeltaX
 
     /** What sent this frame's scroll, when the platform can tell; see [ScrollSource]. */
     val scrollSource: ScrollSource get() = snapshot.scrollSource
