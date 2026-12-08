@@ -7,6 +7,8 @@
 
 package com.awakekt.awake.project
 
+import com.awakekt.awake.core.io.copyToByteArray
+import com.awakekt.awake.core.io.toArrayBuffer
 import kotlinx.coroutines.await
 import org.khronos.webgl.ArrayBuffer
 import kotlin.coroutines.cancellation.CancellationException

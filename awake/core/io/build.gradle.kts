@@ -29,6 +29,12 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
+        named("wasmJsMain") {
+            dependencies {
+                // ArrayBuffer and typed arrays are part of the public wasmJs word-copy API.
+                api(libs.kotlinx.browser)
+            }
+        }
     }
 }
 
