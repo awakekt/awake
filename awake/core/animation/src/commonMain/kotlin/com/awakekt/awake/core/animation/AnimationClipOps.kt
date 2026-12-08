@@ -147,18 +147,30 @@ fun AnimationClip.mirror(
     val ny = mirrorAxis.y / axisLen
     val nz = mirrorAxis.z / axisLen
     val mirrorBoneMap = buildMirrorBoneMap(skeleton)
+    val parentBindWorldRots = computeParentBindWorldRotations(skeleton)
 
     val outChannels = ArrayList<AnimationChannel>(channels.size)
     for (channel in channels) {
-        val target = if (channel.targetBone in mirrorBoneMap.indices) {
-            mirrorBoneMap[channel.targetBone]
+        val source = channel.targetBone
+        val target = if (source in mirrorBoneMap.indices) {
+            mirrorBoneMap[source]
         } else {
-            channel.targetBone
+            source
         }
         outChannels += AnimationChannel(
             targetBone = target,
             property = channel.property,
-            sampler = mirrorSampler(channel.property, channel.sampler, nx, ny, nz),
+            sampler = mirrorSampler(
+                property = channel.property,
+                sampler = channel.sampler,
+                sourceBone = source,
+                targetBone = target,
+                skeleton = skeleton,
+                parentBindWorldRots = parentBindWorldRots,
+                nx = nx,
+                ny = ny,
+                nz = nz,
+            ),
         )
     }
     return AnimationClip(name = newName, channels = outChannels)
@@ -354,9 +366,14 @@ private fun blendSample(
     }
 }
 
+@Suppress("LongParameterList")
 private fun mirrorSampler(
     property: AnimationProperty,
     sampler: AnimationSampler,
+    sourceBone: Int,
+    targetBone: Int,
+    skeleton: Skeleton,
+    parentBindWorldRots: Array<Quat>,
     nx: Float,
     ny: Float,
     nz: Float,
@@ -364,37 +381,182 @@ private fun mirrorSampler(
     val comps = sampler.componentsPerKeyframe
     val keyCount = sampler.times.size
     val outValues = sampler.values.copyOf()
+    val srcBind = skeleton.bones.getOrNull(sourceBone)
+    val dstBind = skeleton.bones.getOrNull(targetBone)
+    val srcParentWorld = parentBindWorldRots.getOrNull(sourceBone) ?: Quat.IDENTITY
+    val dstParentWorld = parentBindWorldRots.getOrNull(targetBone) ?: Quat.IDENTITY
     when (property) {
         AnimationProperty.Translation -> if (comps == VEC_FLOATS) {
-            for (k in 0 until keyCount) {
-                val base = k * VEC_FLOATS
-                val vx = outValues[base]
-                val vy = outValues[base + 1]
-                val vz = outValues[base + 2]
-                val twoDot = 2f * (vx * nx + vy * ny + vz * nz)
-                outValues[base] = vx - twoDot * nx
-                outValues[base + 1] = vy - twoDot * ny
-                outValues[base + 2] = vz - twoDot * nz
-            }
+            mirrorTranslationKeys(
+                outValues = outValues,
+                keyCount = keyCount,
+                srcBindT = srcBind?.translation ?: Vec3f.ZERO,
+                dstBindT = dstBind?.translation ?: Vec3f.ZERO,
+                srcParentWorld = srcParentWorld,
+                dstParentWorldInv = conjugateUnitQuat(dstParentWorld),
+                nx = nx,
+                ny = ny,
+                nz = nz,
+            )
         }
         AnimationProperty.Rotation -> if (comps == QUAT_FLOATS) {
-            for (k in 0 until keyCount) {
-                val base = k * QUAT_FLOATS
-                val qx = outValues[base]
-                val qy = outValues[base + 1]
-                val qz = outValues[base + 2]
-                // Reflection M = I - 2 n n^T conjugates rotation R -> M R M,
-                // mapping quaternion imaginary vector v -> 2(v . n)n - v while keeping w intact.
-                val twoDot = 2f * (qx * nx + qy * ny + qz * nz)
-                outValues[base] = twoDot * nx - qx
-                outValues[base + 1] = twoDot * ny - qy
-                outValues[base + 2] = twoDot * nz - qz
-            }
+            mirrorRotationKeys(
+                outValues = outValues,
+                keyCount = keyCount,
+                srcBindQ = normalizeUnitQuat(srcBind?.rotation ?: Quat.IDENTITY),
+                dstBindQ = normalizeUnitQuat(dstBind?.rotation ?: Quat.IDENTITY),
+                srcParentWorld = srcParentWorld,
+                dstParentWorld = dstParentWorld,
+                nx = nx,
+                ny = ny,
+                nz = nz,
+            )
             enforceQuatContinuity(outValues, keyCount)
         }
         AnimationProperty.Scale -> Unit
     }
     return AnimationSampler(sampler.times.copyOf(), outValues, comps)
+}
+
+@Suppress("LongParameterList")
+private fun mirrorTranslationKeys(
+    outValues: FloatArray,
+    keyCount: Int,
+    srcBindT: Vec3f,
+    dstBindT: Vec3f,
+    srcParentWorld: Quat,
+    dstParentWorldInv: Quat,
+    nx: Float,
+    ny: Float,
+    nz: Float,
+) {
+    val tmpLocal = Vec3f()
+    val tmpWorld = Vec3f()
+    val tmpMirroredLocal = Vec3f()
+    for (k in 0 until keyCount) {
+        val base = k * VEC_FLOATS
+        tmpLocal.set(
+            outValues[base] - srcBindT.x,
+            outValues[base + 1] - srcBindT.y,
+            outValues[base + 2] - srcBindT.z,
+        )
+        rotateVecByUnitQuat(srcParentWorld, tmpLocal, tmpWorld)
+        val twoDot = 2f * (tmpWorld.x * nx + tmpWorld.y * ny + tmpWorld.z * nz)
+        tmpWorld.set(
+            tmpWorld.x - twoDot * nx,
+            tmpWorld.y - twoDot * ny,
+            tmpWorld.z - twoDot * nz,
+        )
+        rotateVecByUnitQuat(dstParentWorldInv, tmpWorld, tmpMirroredLocal)
+        outValues[base] = dstBindT.x + tmpMirroredLocal.x
+        outValues[base + 1] = dstBindT.y + tmpMirroredLocal.y
+        outValues[base + 2] = dstBindT.z + tmpMirroredLocal.z
+    }
+}
+
+@Suppress("LongParameterList")
+private fun mirrorRotationKeys(
+    outValues: FloatArray,
+    keyCount: Int,
+    srcBindQ: Quat,
+    dstBindQ: Quat,
+    srcParentWorld: Quat,
+    dstParentWorld: Quat,
+    nx: Float,
+    ny: Float,
+    nz: Float,
+) {
+    val srcBindInv = conjugateUnitQuat(srcBindQ)
+    val srcParentInv = conjugateUnitQuat(srcParentWorld)
+    val dstParentInv = conjugateUnitQuat(dstParentWorld)
+    // Precompute right-side factors:
+    // R_worldDelta = srcParentWorld * qLocal * (srcBindInv * srcParentInv)
+    // qOut         = dstParentInv * mirrorWorld(R_worldDelta) * (dstParentWorld * dstBindQ)
+    val srcRight = mulQuat(srcBindInv, srcParentInv)
+    val dstRight = mulQuat(dstParentWorld, dstBindQ)
+    val qLocal = Quat()
+    val tmp1 = Quat()
+    val worldDelta = Quat()
+    val mirroredWorld = Quat()
+    val qOut = Quat()
+
+    for (k in 0 until keyCount) {
+        val base = k * QUAT_FLOATS
+        IkPoseWorkspace.setQuat(qLocal, outValues[base], outValues[base + 1], outValues[base + 2], outValues[base + 3])
+        IkPoseWorkspace.normalizeQuatInPlace(qLocal)
+        mulQuatInto(srcParentWorld, qLocal, tmp1)
+        mulQuatInto(tmp1, srcRight, worldDelta)
+
+        // Reflection M = I - 2 n n^T conjugates rotation R -> M R M,
+        // mapping quaternion imaginary vector v -> 2(v . n)n - v while keeping w intact.
+        val twoDot = 2f * (worldDelta.x * nx + worldDelta.y * ny + worldDelta.z * nz)
+        IkPoseWorkspace.setQuat(
+            mirroredWorld,
+            twoDot * nx - worldDelta.x,
+            twoDot * ny - worldDelta.y,
+            twoDot * nz - worldDelta.z,
+            worldDelta.w,
+        )
+
+        mulQuatInto(dstParentInv, mirroredWorld, tmp1)
+        mulQuatInto(tmp1, dstRight, qOut)
+        IkPoseWorkspace.normalizeQuatInPlace(qOut)
+        outValues[base] = qOut.x
+        outValues[base + 1] = qOut.y
+        outValues[base + 2] = qOut.z
+        outValues[base + 3] = qOut.w
+    }
+}
+
+private fun computeParentBindWorldRotations(skeleton: Skeleton): Array<Quat> {
+    val count = skeleton.bones.size
+    val parentWorld = Array(count) { Quat.IDENTITY }
+    val visited = BooleanArray(count)
+    fun dfs(boneIdx: Int, parentRot: Quat) {
+        if (boneIdx !in 0 until count || visited[boneIdx]) return
+        visited[boneIdx] = true
+        parentWorld[boneIdx] = parentRot
+        val bone = skeleton.bones[boneIdx]
+        val localRot = normalizeUnitQuat(bone.rotation)
+        val worldRot = normalizeUnitQuat(mulQuat(parentRot, localRot))
+        for (child in bone.children) {
+            dfs(child, worldRot)
+        }
+    }
+    for (root in skeleton.roots) {
+        dfs(root, Quat.IDENTITY)
+    }
+    return parentWorld
+}
+
+private fun normalizeUnitQuat(q: Quat): Quat {
+    val lenSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+    if (lenSq <= AXIS_EPS * AXIS_EPS) return Quat.IDENTITY
+    val inv = 1f / sqrt(lenSq)
+    return Quat(q.x * inv, q.y * inv, q.z * inv, q.w * inv)
+}
+
+private fun conjugateUnitQuat(q: Quat): Quat = Quat(-q.x, -q.y, -q.z, q.w)
+
+private fun mulQuat(a: Quat, b: Quat): Quat = Quat().also { mulQuatInto(a, b, it) }
+
+private fun mulQuatInto(a: Quat, b: Quat, out: Quat) {
+    val x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+    val y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+    val z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    val w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    IkPoseWorkspace.setQuat(out, x, y, z, w)
+}
+
+private fun rotateVecByUnitQuat(q: Quat, v: Vec3f, out: Vec3f) {
+    val tx = 2f * (q.y * v.z - q.z * v.y)
+    val ty = 2f * (q.z * v.x - q.x * v.z)
+    val tz = 2f * (q.x * v.y - q.y * v.x)
+    out.set(
+        v.x + q.w * tx + (q.y * tz - q.z * ty),
+        v.y + q.w * ty + (q.z * tx - q.x * tz),
+        v.z + q.w * tz + (q.x * ty - q.y * tx),
+    )
 }
 
 private fun buildMirrorBoneMap(skeleton: Skeleton): IntArray {
@@ -637,27 +799,33 @@ private val SUFFIX_SIDE_PAIRS: List<Pair<String, String>> = listOf(
     "_L" to "_R",
     ".L" to ".R",
     "-L" to "-R",
+    " L" to " R",
     "_l" to "_r",
     ".l" to ".r",
     "-l" to "-r",
+    " l" to " r",
 )
 
 private val PREFIX_SIDE_PAIRS: List<Pair<String, String>> = listOf(
     "L_" to "R_",
     "L." to "R.",
     "L-" to "R-",
+    "L " to "R ",
     "l_" to "r_",
     "l." to "r.",
     "l-" to "r-",
+    "l " to "r ",
 )
 
 private val INFIX_SIDE_PAIRS: List<Pair<String, String>> = listOf(
     "_L_" to "_R_",
     ".L." to ".R.",
     "-L-" to "-R-",
+    " L " to " R ",
     "_l_" to "_r_",
     ".l." to ".r.",
     "-l-" to "-r-",
+    " l " to " r ",
 )
 
 private const val DEFAULT_LOOP_SAMPLE_RATE_HZ = 30f
