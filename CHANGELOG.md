@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-08
+
+### Added
+
+- **Zero-allocation `BitFlags` and `EnumBitFlags` utilities in `:awake:core:state`.** Added `@JvmInline value class BitFlags` and `EnumBitFlags` extensions for allocation-free 32-bit state bitmasks (`has`, `with`, `without`, `toggle`, `hasAll`, `hasAny`, `or`, `and`, `xor`) across KMP targets.
+- Extended `DetailPin` to inherit through `Transform.parent` hierarchies (in addition to `SocketAttachmentComponent`) and exposed `World.isDetailPinned(entity)`.
+- Extended `SceneAssetLibrary` with per-`mipSkip` material caching and automatic `DetailPin` exemption (`mipSkip = 0`), including asynchronous live upgrade/downgrade when `DetailPin` is added or removed at runtime and `SpawnedModels` reload awareness for `releaseAfterUpload` glTF assets.
+- **Zero-allocation IK solvers, pose layering, rig validation/healing, and ECS `IkSystem`.** Added `SplineIkSolver` (with Bishop parallel transport and volume-preserving stretch), `TwoBoneIkSolver`, `FabrikIkSolver`, constrained `CcdIkSolver`, `LookAtIkSolver`, and bipedal `FootPlacementSolver` (backed by ancestor-only topological FK in `IkPoseWorkspace`), plus `BoneMask`, `AnimationPose.blendMasked` / `blendAdditive`, `AnimationPlayer.latestPose`, `Skeleton.validate` / `detectProfile`, `RigHealer`, and `:awake:scene:scene3d`'s `IkRig` / `IkSystem`.
+- **Quad retopology, quad simplification, isotropic remeshing, and skin-preserving mesh repair in `:awake:core:geometry`.** Added `MeshQuadrangulator` (`quadrangulate`, diagonal-free `quadWireframeEdges`, `toTriangles`, `subdivideCatmullClark`), `QuadSimplifier` (2x2 checkerboard `unsubdivide`, QEM quad-chord `simplify`, and `MeshGeometry.simplifyQuads`), unboxed `MeshRemesher`, `MeshTopologyReport` (`auditTopology`), and attribute-/skin-preserving `MeshRepair` (`recomputeNormals`, `computeTangents`, `fixWinding`, `weld`, `simplify`), plus the interactive `fk-vs-ik` showcase in `:samples:engine-showcase`.
+
 ## [0.91.0] - 2026-12-07
 
 ### Added
