@@ -215,6 +215,22 @@ public final class com/awakekt/awake/core/animation/BoneMask$Companion {
 	public static synthetic fun fromSubtree$default (Lcom/awakekt/awake/core/animation/BoneMask$Companion;Lcom/awakekt/awake/core/animation/Skeleton;IFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/BoneMask;
 }
 
+public final class com/awakekt/awake/core/animation/BonePhaseGroup {
+	public fun <init> (Ljava/util/Set;FF)V
+	public synthetic fun <init> (Ljava/util/Set;FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/Set;
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun copy (Ljava/util/Set;FF)Lcom/awakekt/awake/core/animation/BonePhaseGroup;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/BonePhaseGroup;Ljava/util/Set;FFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/BonePhaseGroup;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBoneIndices ()Ljava/util/Set;
+	public final fun getPhaseShift ()F
+	public final fun getRotationGain ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/awakekt/awake/core/animation/CcdIkConfig {
 	public static final field Companion Lcom/awakekt/awake/core/animation/CcdIkConfig$Companion;
 	public static final field DEFAULT_DAMPING_FACTOR F
@@ -256,6 +272,26 @@ public final class com/awakekt/awake/core/animation/CcdIkSolver {
 	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
 	public final fun solve (Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;F)V
 	public static synthetic fun solve$default (Lcom/awakekt/awake/core/animation/CcdIkSolver;Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/ContactLocomotionMetrics {
+	public fun <init> (FFIII)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun copy (FFIII)Lcom/awakekt/awake/core/animation/ContactLocomotionMetrics;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/ContactLocomotionMetrics;FFIIIILjava/lang/Object;)Lcom/awakekt/awake/core/animation/ContactLocomotionMetrics;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBackwardSlipSamples ()I
+	public final fun getForwardContactSamples ()I
+	public final fun getMeanContactSpeed ()F
+	public final fun getMedianContactSpeed ()F
+	public final fun getSlipRatio ()F
+	public final fun getTotalContactSamples ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/awakekt/awake/core/animation/DualQuaternionSkinning {
@@ -568,6 +604,15 @@ public final class com/awakekt/awake/core/animation/LandmarkSolveConfig {
 	public final fun getTargetForward ()Lcom/awakekt/awake/core/math/Vec3f;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/LocomotionClipAnalysisKt {
+	public static final fun findPeakForwardPhase (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;ILcom/awakekt/awake/core/math/Vec3f;I)F
+	public static synthetic fun findPeakForwardPhase$default (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;ILcom/awakekt/awake/core/math/Vec3f;IILjava/lang/Object;)F
+	public static final fun measureContactLocomotionSpeed (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;IF)Lcom/awakekt/awake/core/animation/ContactLocomotionMetrics;
+	public static synthetic fun measureContactLocomotionSpeed$default (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;IFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/ContactLocomotionMetrics;
+	public static final fun rephaseBoneGroups (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;Lcom/awakekt/awake/core/animation/AnimationPose;FFFLjava/lang/String;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun rephaseBoneGroups$default (Lcom/awakekt/awake/core/animation/AnimationClip;Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;Lcom/awakekt/awake/core/animation/AnimationPose;FFFLjava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
 }
 
 public final class com/awakekt/awake/core/animation/LocomotionConfig {
@@ -1180,5 +1225,19 @@ public final class com/awakekt/awake/core/animation/TwoBoneIkSolver {
 
 public final class com/awakekt/awake/core/animation/TwoBoneIkSolver$Companion {
 	public final fun fromChain (Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;)Lcom/awakekt/awake/core/animation/TwoBoneIkSolver;
+}
+
+public final class com/awakekt/awake/core/animation/WorldBonePoseSolver {
+	public fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/AnimationPose;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/AnimationPose;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun applyWorldRotationDeltas (Lcom/awakekt/awake/core/animation/AnimationPose;ILcom/awakekt/awake/core/math/Vec3f;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun applyWorldRotationDeltas$default (Lcom/awakekt/awake/core/animation/WorldBonePoseSolver;Lcom/awakekt/awake/core/animation/AnimationPose;ILcom/awakekt/awake/core/math/Vec3f;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun bakeWorldDeltaClip (Ljava/lang/String;FFZILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public static synthetic fun bakeWorldDeltaClip$default (Lcom/awakekt/awake/core/animation/WorldBonePoseSolver;Ljava/lang/String;FFZILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/AnimationClip;
+	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun referenceWorldPosition (ILcom/awakekt/awake/core/math/Vec3f;)Lcom/awakekt/awake/core/math/Vec3f;
+	public static synthetic fun referenceWorldPosition$default (Lcom/awakekt/awake/core/animation/WorldBonePoseSolver;ILcom/awakekt/awake/core/math/Vec3f;ILjava/lang/Object;)Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun referenceWorldRotation (ILcom/awakekt/awake/core/math/Quat;)Lcom/awakekt/awake/core/math/Quat;
+	public static synthetic fun referenceWorldRotation$default (Lcom/awakekt/awake/core/animation/WorldBonePoseSolver;ILcom/awakekt/awake/core/math/Quat;ILjava/lang/Object;)Lcom/awakekt/awake/core/math/Quat;
 }
 

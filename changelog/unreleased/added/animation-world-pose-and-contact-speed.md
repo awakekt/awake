@@ -1,0 +1,1 @@
+- Added `WorldBonePoseSolver` for top-down model-space rotation delta solving and procedural clip baking, plus `measureContactLocomotionSpeed`, `findPeakForwardPhase`, and `rephaseBoneGroups` for contact-derived locomotion speed measurement and gait phase re-synthesis in `:awake:core:animation`.
