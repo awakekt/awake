@@ -1,1 +1,0 @@
-- **Exposed `CharacterController.jumpWasHeld` as public run-time state.** Authoritative servers and rollback/replay code can now snapshot, restore, and preserve held-jump state across missing-input ticks and bunched input edges without client/server vertical desync.

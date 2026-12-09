@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-09
+
+### Added
+
+- Added `WorldBonePoseSolver` for top-down model-space rotation delta solving and procedural clip baking, plus `measureContactLocomotionSpeed`, `findPeakForwardPhase`, and `rephaseBoneGroups` for contact-derived locomotion speed measurement and gait phase re-synthesis in `:awake:core:animation`.
+- **Exposed `CharacterController.jumpWasHeld` as public run-time state.** Authoritative servers and rollback/replay code can now snapshot, restore, and preserve held-jump state across missing-input ticks and bunched input edges without client/server vertical desync.
+
 ## [0.94.0] - 2026-12-09
 
 ### Added
