@@ -109,7 +109,7 @@ internal class VulkanUiRunRecorder(
         // Texture binds its blend-mode pipeline lazily in drawTexturePrimitive.
         // Glyph binds only the pipeline here: its group 0 is the font's, bound in bindGlyphFont.
         if (pipeline != null && kind != UiPipelineKind.Texture && boundPipeline !== pipeline) {
-            pipeline.bind(commandBuffer)
+            pipeline.bindForRenderPass(commandBuffer, pipelines.targetRenderPass)
             boundPipeline = pipeline
         }
         if (kind.isGlyph) glyphPipeline = pipeline
@@ -141,7 +141,7 @@ internal class VulkanUiRunRecorder(
         if (material.isDestroyed || !material.hasTexture) return
         val mesh = textureMeshForPrimitive(slotIndex)
         if (boundPipeline !== pipeline) {
-            pipeline.bindPipelineOnly(commandBuffer)
+            pipeline.bindPipelineOnly(commandBuffer, pipelines.targetRenderPass)
             boundPipeline = pipeline
         }
         pipeline.bindMaterialDescriptorOnly(

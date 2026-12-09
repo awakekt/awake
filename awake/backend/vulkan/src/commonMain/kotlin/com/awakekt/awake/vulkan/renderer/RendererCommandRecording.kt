@@ -75,7 +75,10 @@ internal fun Renderer.recordResolvedCommandBuffer(
     }
     val clearRgba = environment.clearColorOr(clearColor)
     val postChain = passInput?.postPassChain ?: ImagePassChain.Empty
-    val directPresentPass = resolveDirectPresentScenePass(scaled, postChain)
+    val hasUiDraws = uiRenderPipeline != null && uiRuns.isNotEmpty()
+    val directPresentPass = resolveDirectPresentScenePass(scaled, postChain, postPasses, hasUiDraws)
+    val mergeUiIntoScene = directPresentPass != 0L && hasUiDraws
+    if (mergeUiIntoScene) warmMergedUiPipelines(directPresentPass)
     statsCounter.recordPass()
     VulkanCommands.vkCmdBeginRenderPassColorDepth(
         commandBuffer = commandBuffer,
@@ -102,12 +105,12 @@ internal fun Renderer.recordResolvedCommandBuffer(
         environment = environment,
         passInput = scenePassInput,
         acquiredImageIndex = acquiredImageIndex,
+        uiTargetRenderPass = if (mergeUiIntoScene) directPresentPass else 0L,
     )
     setSceneViewportAndScissor(commandBuffer, scaled, sceneViewport, outputWidth, outputHeight, sceneWidth, sceneHeight)
     bindDepthSets(commandBuffer)
     recordSharedPassFeatures(RenderPassSlot.Scene, context.withSurfaceSize(sceneWidth, sceneHeight))
-    Vulkan.vkCmdEndRenderPass(commandBuffer)
-    timer?.mark(commandBuffer, frameIndex, GpuFramePart.Scene)
+    finishSceneRenderPass(commandBuffer, frameIndex, context, mergeUiIntoScene, timer)
 
     recordPostPasses(commandBuffer, postPasses)
     recordResolvedPostAndOutput(
@@ -127,6 +130,29 @@ internal fun Renderer.recordResolvedCommandBuffer(
     )
     timer?.end(commandBuffer, frameIndex)
     Vulkan.vkEndCommandBuffer(commandBuffer)
+}
+
+private fun Renderer.finishSceneRenderPass(
+    commandBuffer: Long,
+    frameIndex: Int,
+    context: VulkanFrameContext,
+    mergeUiIntoScene: Boolean,
+    timer: GpuFrameTimer?,
+) {
+    if (mergeUiIntoScene) {
+        val outputWidth = context.surfaceWidth
+        val outputHeight = context.surfaceHeight
+        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Scene)
+        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Post, active = false)
+        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Upscale, active = false)
+        VulkanCommands.vkCmdSetViewportRect(commandBuffer, 0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), 0f, 1f)
+        VulkanCommands.vkCmdSetScissorRect(commandBuffer, 0, 0, outputWidth, outputHeight)
+        recordSharedPassFeatures(RenderPassSlot.Ui, context)
+        Vulkan.vkCmdEndRenderPass(commandBuffer)
+    } else {
+        Vulkan.vkCmdEndRenderPass(commandBuffer)
+        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Scene)
+    }
 }
 
 @Suppress("LongParameterList")
@@ -186,13 +212,18 @@ private fun Renderer.recordResolvedPostAndOutput(
 private fun Renderer.resolveDirectPresentScenePass(
     scaled: OffscreenRenderTarget?,
     postChain: ImagePassChain,
+    postPasses: List<GpuSubPass>,
+    hasUiDraws: Boolean,
 ): Long {
-    val hasUiDraws = uiRenderPipeline != null && uiRuns.isNotEmpty()
-    return if (scaled == null && postChain.isEmpty && !hasUiDraws) {
-        ensureSceneToPresentRenderPass()
-    } else {
-        0L
-    }
+    // Unscaled single-sample frames without post-passes or UI image passes merge Scene + UI into
+    // one tile-local render pass ending in PRESENT_SRC_KHR, avoiding a full-res color DRAM store
+    // + LOAD round-trip on mobile TBDR GPUs.
+    val unscaledWithoutPost = scaled == null && postChain.isEmpty && postPasses.isEmpty()
+    val canMergeUi = hasUiDraws &&
+        renderPipeline.multisample.count == 1 &&
+        uiRuns.none { it is DrawRun.ImagePassRun }
+    val eligible = unscaledWithoutPost && (!hasUiDraws || canMergeUi)
+    return if (eligible) ensureSceneToPresentRenderPass() else 0L
 }
 
 @Suppress("LongParameterList")

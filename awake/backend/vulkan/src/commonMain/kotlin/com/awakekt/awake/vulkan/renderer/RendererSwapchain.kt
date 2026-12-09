@@ -152,6 +152,7 @@ internal fun Renderer.ensureSceneToPresentRenderPass(): Long {
     val format = swapchainManager.imageFormat
     if (sceneToPresentRenderPass == 0L || sceneToPresentRenderPassFormat != format) {
         if (sceneToPresentRenderPass != 0L) {
+            invalidateAlternateUiPipelines()
             Vulkan.vkDestroyRenderPass(device, sceneToPresentRenderPass)
             sceneToPresentRenderPass = 0L
         }

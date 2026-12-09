@@ -158,6 +158,18 @@ class UiRenderPipeline(
     private var pipelineCache: Long = 0
     private var ownsPipelineCache: Boolean = false
     private var graphicsPipeline: LongArray = longArrayOf()
+    private var currentVertShaderCode: ByteArray = vertShaderCode
+    private var currentFragShaderCode: ByteArray = fragShaderCode
+    private var currentVertexEntryPoint: String = vertexEntryPoint
+    private var currentFragmentEntryPoint: String = fragmentEntryPoint
+    private var pendingShaders: ShaderPair? = null
+    private var pendingVertexEntryPoint: String? = null
+    private var pendingFragmentEntryPoint: String? = null
+    private var alternateRenderPass: Long = 0L
+    private var alternateGraphicsPipeline: Long = 0L
+
+    /** Non-zero when a lazy pipeline for a merged render pass (e.g. 1x Scene+UI) has been built. */
+    internal val alternateGraphicsPipelineHandle: Long get() = alternateGraphicsPipeline
 
     private var screenWidth = 0f
     private var screenHeight = 0f
@@ -496,8 +508,8 @@ class UiRenderPipeline(
     }
 
     /** Binds only this pipeline's `VkPipeline` handle, without touching descriptor sets. */
-    internal fun bindPipelineOnly(commandBuffer: Long) {
-        VulkanCommands.vkCmdBindGraphicsPipeline(commandBuffer, graphicsPipeline[0])
+    internal fun bindPipelineOnly(commandBuffer: Long, targetRenderPass: Long = 0L) {
+        VulkanCommands.vkCmdBindGraphicsPipeline(commandBuffer, pipelineHandleFor(targetRenderPass))
     }
 
     /**
@@ -900,7 +912,13 @@ class UiRenderPipeline(
         shaders: ShaderPair,
         vertexEntryPoint: String = this.vertexEntryPoint,
         fragmentEntryPoint: String = this.fragmentEntryPoint,
+        targetRenderPass: Long = renderPass,
     ): Long {
+        if (targetRenderPass == renderPass) {
+            pendingShaders = shaders
+            pendingVertexEntryPoint = vertexEntryPoint
+            pendingFragmentEntryPoint = fragmentEntryPoint
+        }
         val fragShaderModule = createShaderModule(device, shaders.fragment.toShaderIntArray())
         val vertShaderModule = createShaderModule(device, shaders.vertex.toShaderIntArray())
         try {
@@ -1039,7 +1057,7 @@ class UiRenderPipeline(
                     pDynamicState = dynamicStateInfo,
                     pDepthStencilState = depthStencil,
                     layout = pipelineLayout,
-                    renderPass = renderPass,
+                    renderPass = targetRenderPass,
                     subpass = 0,
                 ),
             )
@@ -1051,15 +1069,61 @@ class UiRenderPipeline(
         }
     }
 
+    /**
+     * Returns a `VkPipeline` sharing this pipeline's layout, descriptors, and shaders, compatible
+     * with [targetRenderPass] (such as the 1x Scene-to-present pass when Scene + UI merge into one
+     * render pass). Built lazily on first use and cached until [swapIn], [invalidateAlternatePipeline],
+     * or [destroy].
+     */
+    internal fun pipelineHandleFor(targetRenderPass: Long): Long = when {
+        targetRenderPass == 0L || targetRenderPass == renderPass -> graphicsPipeline[0]
+        alternateRenderPass == targetRenderPass && alternateGraphicsPipeline != 0L -> alternateGraphicsPipeline
+        else -> {
+            invalidateAlternatePipeline()
+            alternateRenderPass = targetRenderPass
+            alternateGraphicsPipeline = buildPipeline(
+                shaders = ShaderPair(currentVertShaderCode, currentFragShaderCode),
+                vertexEntryPoint = currentVertexEntryPoint,
+                fragmentEntryPoint = currentFragmentEntryPoint,
+                targetRenderPass = targetRenderPass,
+            )
+            alternateGraphicsPipeline
+        }
+    }
+
+    /** Destroys the cached alternate-render-pass pipeline; call only when no in-flight frame uses it. */
+    internal fun invalidateAlternatePipeline() {
+        if (alternateGraphicsPipeline != 0L) {
+            Vulkan.vkDestroyPipeline(device, alternateGraphicsPipeline)
+            alternateGraphicsPipeline = 0L
+        }
+        alternateRenderPass = 0L
+    }
+
     internal fun swapIn(newPipeline: Long) {
         if (graphicsPipeline.isNotEmpty() && graphicsPipeline[0] != 0L) {
             Vulkan.vkDestroyPipeline(device, graphicsPipeline[0])
         }
         graphicsPipeline = longArrayOf(newPipeline)
+        pendingShaders?.let { shaders ->
+            currentVertShaderCode = shaders.vertex
+            currentFragShaderCode = shaders.fragment
+            pendingVertexEntryPoint?.let { currentVertexEntryPoint = it }
+            pendingFragmentEntryPoint?.let { currentFragmentEntryPoint = it }
+        }
+        clearPendingShaders()
+        invalidateAlternatePipeline()
     }
 
     internal fun destroyPipeline(handle: Long) {
+        clearPendingShaders()
         Vulkan.vkDestroyPipeline(device, handle)
+    }
+
+    private fun clearPendingShaders() {
+        pendingShaders = null
+        pendingVertexEntryPoint = null
+        pendingFragmentEntryPoint = null
     }
 
     /**
@@ -1070,7 +1134,15 @@ class UiRenderPipeline(
      * `null` for this pipeline's fixed set.
      */
     fun bind(commandBuffer: Long, customDescriptorSet: Long? = null) {
-        VulkanCommands.vkCmdBindGraphicsPipeline(commandBuffer, graphicsPipeline[0])
+        bindForRenderPass(commandBuffer, targetRenderPass = 0L, customDescriptorSet = customDescriptorSet)
+    }
+
+    internal fun bindForRenderPass(
+        commandBuffer: Long,
+        targetRenderPass: Long,
+        customDescriptorSet: Long? = null,
+    ) {
+        VulkanCommands.vkCmdBindGraphicsPipeline(commandBuffer, pipelineHandleFor(targetRenderPass))
         val setToBind = customDescriptorSet ?: descriptorSet
         if (setToBind != 0L) {
             VulkanDescriptors.vkCmdBindDescriptorSet(
@@ -1119,6 +1191,7 @@ class UiRenderPipeline(
             screenSizeBuffer = 0
             screenSizeBufferMemory = 0
         }
+        invalidateAlternatePipeline()
         graphicsPipeline.forEach { pipeline ->
             Vulkan.vkDestroyPipeline(device, pipeline)
         }

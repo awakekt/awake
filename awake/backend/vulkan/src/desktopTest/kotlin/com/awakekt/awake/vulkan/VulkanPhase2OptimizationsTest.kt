@@ -172,10 +172,10 @@ class VulkanPhase2OptimizationsTest {
             drawFrame(renderer, listOf(RenderDrawCommand(mesh, material)))
             assertEquals(1, renderer.frameRenderPasses, "UI-less unscaled frame should record only 1 render pass")
 
-            // Non-empty UI records 2 passes (scene + UI overlay).
+            // Non-empty UI on an unscaled 1x frame merges Scene + UI into a single direct-present pass.
             renderer.drawUi(listOf(UiDrawPrimitive.Quad(0f, 0f, 16f, 16f, Color.White)), null)
             drawFrame(renderer, listOf(RenderDrawCommand(mesh, material)))
-            assertEquals(2, renderer.frameRenderPasses, "Frame with UI draws should record scene + UI passes")
+            assertEquals(1, renderer.frameRenderPasses, "Unscaled 1x frame with UI draws should merge scene + UI into 1 pass")
 
             // Destroying mesh and material mid-stream updates logical resource stats immediately
             // while retiring the mesh, material, and material-owned base texture without vkDeviceWaitIdle.
