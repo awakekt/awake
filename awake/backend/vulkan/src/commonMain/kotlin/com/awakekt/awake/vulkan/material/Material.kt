@@ -429,9 +429,12 @@ class Material internal constructor(
         val lastWritten = FloatArray(uniformFloatCount)
         var lastWrittenSize = -1
 
-        fun matchesLastWritten(values: FloatArray): Boolean =
-            lastWrittenSize == values.size &&
-                values.indices.all { lastWritten[it].toRawBits() == values[it].toRawBits() }
+        fun matchesLastWritten(values: FloatArray): Boolean {
+            if (lastWrittenSize != values.size) return false
+            var index = 0
+            while (index < values.size && lastWritten[index].toRawBits() == values[index].toRawBits()) index++
+            return index == values.size
+        }
 
         fun recordWritten(values: FloatArray) {
             values.copyInto(lastWritten)
