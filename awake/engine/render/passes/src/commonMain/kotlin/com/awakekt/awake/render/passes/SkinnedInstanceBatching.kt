@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.render.passes
 
+import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.math.Vec4
 import com.awakekt.awake.render.command.NO_PALETTE_REVISION
 import com.awakekt.awake.render.command.SkinnedPaletteMetadata
@@ -20,12 +21,15 @@ import com.awakekt.awake.render.renderer.UniformFields
  *
  * Single posed skinned draws carry their joint palette (and optional [SkinnedMaterialLayout] tail)
  * in `extraUniformFloats`. When a backend provides a matching skinned-instanced pipeline, copies
- * sharing mesh, material, render state, and PBR metallic/roughness factors fold into one
+ * sharing mesh, material, render state, unlit flag, and PBR metallic/roughness factors fold into one
  * skinned-instanced draw (chunked at [MAX_SKINNED_BATCHED_INSTANCES]), carrying each copy's pose in
  * `instanceJointPalettes` and its `baseColorFactor` RGBA in `instanceColors`.
  *
- * Unlit, emissive, reflective, transparent, or masked skinned draws stay single because the
- * skinned-instanced lit-shadow shader carries no unlit/emissive/alpha-cutoff tail.
+ * Textured skinned draws (`PositionNormalColorUvSkin`) also fold `unlit = true` and
+ * [AlphaMode.Masked] cutouts (routing opaque draws to discard-free solid pipelines and masked draws
+ * to alpha-tested color and masked depth-caster pipelines). Untextured vertex-color skinned draws
+ * (`PositionNormalColorSkin`) fold lit [AlphaMode.Opaque] draws only. Emissive, reflective, and
+ * alpha-blended (`transparent == true`) skinned draws stay single.
  */
 internal object SkinnedInstanceFold {
     internal val PALETTE_FLOATS: Int = SkinnedInstanceLayout.PALETTE_FLOATS
@@ -38,23 +42,27 @@ internal object SkinnedInstanceFold {
     private const val HASH_STEP = 31
     private const val DEFAULT_BARE_SKINNED_ROUGHNESS = 1f
 
-    /** Whether [draw] is an opaque single skinned draw whose payload fits the skinned-instanced shader. */
-    fun canFold(draw: RenderDrawCommand): Boolean =
-        draw.mesh.format.isSkinned &&
+    /** Whether [draw] is a single skinned draw whose render state and payload fit skinned-instanced batching. */
+    fun canFold(draw: RenderDrawCommand): Boolean {
+        val format = draw.mesh.format
+        val textured = format == VertexFormat.PositionNormalColorUvSkin
+        val alphaAllowed = draw.alphaMode == AlphaMode.Opaque || (draw.alphaMode == AlphaMode.Masked && textured)
+        return format.isSkinned &&
             draw.instanceModels == null &&
             draw.instanceJointPalettes == null &&
             !draw.transparent &&
-            draw.alphaMode == AlphaMode.Opaque &&
-            isFoldablePayload(draw.extraUniformFloats)
+            alphaAllowed &&
+            isFoldablePayload(draw.extraUniformFloats, allowUnlit = textured)
+    }
 
     /**
-     * Accepts a bare joint palette (`1..MAX_JOINTS` matrices) or a lit, non-emissive
-     * [SkinnedMaterialLayout] payload.
+     * Accepts a bare joint palette (`1..MAX_JOINTS` matrices) or a non-emissive
+     * [SkinnedMaterialLayout] payload (requiring lit shading unless [allowUnlit] is true).
      */
-    internal fun isFoldablePayload(extras: FloatArray): Boolean = when {
+    internal fun isFoldablePayload(extras: FloatArray, allowUnlit: Boolean = false): Boolean = when {
         extras.size in MAT4_FLOATS..PALETTE_FLOATS && (extras.size and (MAT4_FLOATS - 1)) == 0 -> true
         extras.size == MATERIAL_TOTAL ->
-            extras[PBR_FACTORS_AT + 3] <= UNLIT_THRESHOLD &&
+            (allowUnlit || !unlitOf(extras)) &&
                 extras[EMISSIVE_AT] == 0f &&
                 extras[EMISSIVE_AT + 1] == 0f &&
                 extras[EMISSIVE_AT + 2] == 0f &&
@@ -64,9 +72,9 @@ internal object SkinnedInstanceFold {
 
     /**
      * Whether [first] and [second] can share one skinned-instanced draw: identical mesh, material,
-     * animation, render state (including `fadeOpacity`, which is per-draw on the skinned-instanced
-     * shader), and metallic/roughness factors. Per-instance model, joint palette, and RGBA tint may
-     * differ.
+     * animation, render state (including `alphaMode`, `alphaCutoff`, and `fadeOpacity`, which are
+     * per-draw on the skinned-instanced shader), unlit flag, and metallic/roughness factors.
+     * Per-instance model, joint palette, and RGBA tint may differ.
      */
     fun alike(first: RenderDrawCommand, second: RenderDrawCommand): Boolean =
         first.mesh === second.mesh &&
@@ -75,7 +83,8 @@ internal object SkinnedInstanceFold {
             first.timeSeconds == second.timeSeconds &&
             first.sameRenderState(second, tints = false) &&
             metallicOf(first.extraUniformFloats).toRawBits() == metallicOf(second.extraUniformFloats).toRawBits() &&
-            roughnessOf(first.extraUniformFloats).toRawBits() == roughnessOf(second.extraUniformFloats).toRawBits()
+            roughnessOf(first.extraUniformFloats).toRawBits() == roughnessOf(second.extraUniformFloats).toRawBits() &&
+            unlitOf(first.extraUniformFloats) == unlitOf(second.extraUniformFloats)
 
     /** Hash equal for any two skinned draws accepted by [alike], leaving out per-instance pose and tint. */
     fun hash(draw: RenderDrawCommand): Int {
@@ -84,8 +93,14 @@ internal object SkinnedInstanceFold {
         h = h * HASH_STEP + draw.material.hashCode()
         h = h * HASH_STEP + metallicOf(extras).toRawBits()
         h = h * HASH_STEP + roughnessOf(extras).toRawBits()
+        h = h * HASH_STEP + if (unlitOf(extras)) 1 else 0
+        h = h * HASH_STEP + draw.alphaMode.hashCode()
+        h = h * HASH_STEP + if (draw.alphaCutoff == 0f) 0 else draw.alphaCutoff.toRawBits()
         return h * HASH_STEP + draw.cullMode.hashCode()
     }
+
+    internal fun unlitOf(extras: FloatArray): Boolean =
+        extras.size == MATERIAL_TOTAL && extras[PBR_FACTORS_AT + 3] > UNLIT_THRESHOLD
 
     internal fun metallicOf(extras: FloatArray): Float =
         if (extras.size == MATERIAL_TOTAL) extras[PBR_FACTORS_AT] else DEFAULT_METALLIC
@@ -217,14 +232,14 @@ internal class GroupSkinnedData {
         return colors
     }
 
-    /** Shared non-palette material floats (`[metallic, roughness, 0, 0]` or empty) for the group's draw block. */
+    /** Shared non-palette material floats (`[metallic, roughness, 0, unlit]` or empty) for the group's draw block. */
     fun sharedExtras(first: RenderDrawCommand): FloatArray {
         val extras = first.extraUniformFloats
         if (extras.size != SkinnedInstanceFold.MATERIAL_TOTAL) return EMPTY_EXTRAS
         sharedMaterial[0] = SkinnedInstanceFold.metallicOf(extras)
         sharedMaterial[1] = SkinnedInstanceFold.roughnessOf(extras)
         sharedMaterial[2] = 0f
-        sharedMaterial[3] = 0f
+        sharedMaterial[3] = if (SkinnedInstanceFold.unlitOf(extras)) 1f else 0f
         return sharedMaterial
     }
 

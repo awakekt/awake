@@ -95,6 +95,30 @@ class TexturedSkinnedInstancingParityTest {
         }
     }
 
+    @Test
+    fun vulkanAndWebGpuFoldUnlitOpaqueTexturedSkinnedToOneColorAndOneShadowDrawWithPixelParity() = runBlocking {
+        val vulkanFrame = runUnlitOpaqueParity(HeadlessUiBackend.Vulkan)
+        val webGpuFrame = runUnlitOpaqueParity(HeadlessUiBackend.WebGpu)
+        val maxCrossBackendDiff = maxChannelDiff(vulkanFrame, webGpuFrame)
+        println("unlit opaque textured skinned-instanced Vulkan vs WebGPU maxDiff=$maxCrossBackendDiff")
+        assertTrue(
+            maxCrossBackendDiff <= CROSS_BACKEND_TOLERANCE,
+            "Vulkan and WebGPU unlit opaque textured skinned-instanced frames diverged: maxChannelDiff=$maxCrossBackendDiff",
+        )
+    }
+
+    @Test
+    fun vulkanAndWebGpuFoldUnlitMaskedTexturedSkinnedWithColorAndShadowCutoutParity() = runBlocking {
+        val vulkanFrame = runUnlitMaskedParity(HeadlessUiBackend.Vulkan)
+        val webGpuFrame = runUnlitMaskedParity(HeadlessUiBackend.WebGpu)
+        val maxCrossBackendDiff = maxChannelDiff(vulkanFrame, webGpuFrame)
+        println("unlit masked textured skinned-instanced Vulkan vs WebGPU maxDiff=$maxCrossBackendDiff")
+        assertTrue(
+            maxCrossBackendDiff <= CROSS_BACKEND_TOLERANCE,
+            "Vulkan and WebGPU unlit masked textured skinned-instanced frames diverged: maxChannelDiff=$maxCrossBackendDiff",
+        )
+    }
+
     private suspend fun runPbrParity(backend: HeadlessUiBackend, mobileSimpleLit: Boolean): ByteArray {
         val basePlan = texturedSkinnedPlan()
         val plan = if (mobileSimpleLit) basePlan.forMobileSimpleLit() else basePlan
@@ -142,7 +166,149 @@ class TexturedSkinnedInstancingParityTest {
         }
     }
 
-    private fun assertFoldedSkinnedPacket(packet: com.awakekt.awake.render.command.GpuPassInput, label: String) {
+    private suspend fun runUnlitOpaqueParity(backend: HeadlessUiBackend): ByteArray {
+        val label = "$backend (unlit opaque)"
+        return open(backend, texturedSkinnedPlan()).use { session ->
+            val renderer = session.renderer
+            val target = renderer.createRenderTarget(SIZE, SIZE)
+            val groundMesh = renderer.createMesh(plane(GROUND_HALF, y = 0f))
+            val groundMaterial = renderer.createMaterial(LitShadowUniformLayout)
+            val actorMesh = renderer.createMesh(texturedSkinnedQuad())
+            val actorMaterial = renderer.createMaterial(SkinnedUniformLayout, texture = patternedTexture())
+            try {
+                val preparer = assertNotNull((renderer as GpuDrawPreparationSource).gpuDrawPreparer)
+                val lens = sceneLens()
+                val sun = shadowedSun(SUN_DIR, renderer)
+                val ground = RenderDrawCommand(groundMesh, groundMaterial)
+                val unlitDraws = listOf(ground) + actorDraws(actorMesh, actorMaterial, unlit = true)
+
+                val instancedPacket = compileShadowed(renderer, lens, sun, unlitDraws, preparer)
+                assertFoldedSkinnedPacket(instancedPacket, label, expectedAlphaMode = AlphaMode.Opaque)
+                val instancedPixels = renderPixels(renderer, target, instancedPacket)
+
+                val singlePacket = compileShadowed(renderer, lens, sun, unlitDraws, NonInstancedSkinnedPreparer(preparer))
+                assertSingleSkinnedPacket(singlePacket, label)
+                val singlePixels = renderPixels(renderer, target, singlePacket)
+                assertPixelParity(label, instancedPixels, singlePixels)
+
+                val litDraws = listOf(ground) + actorDraws(actorMesh, actorMaterial, unlit = false)
+                val litPixels = renderPixels(renderer, target, compileShadowed(renderer, lens, sun, litDraws, preparer))
+                val litVsUnlitDiff = countDifferingPixels(instancedPixels, litPixels, tolerance = 12)
+                assertTrue(
+                    litVsUnlitDiff > 100,
+                    "$label: unlit skinned-instanced crowd must visually differ from lit crowd (changedPixels=$litVsUnlitDiff)",
+                )
+                instancedPixels
+            } finally {
+                renderer.waitIdle()
+                groundMesh.destroy()
+                groundMaterial.destroy()
+                actorMesh.destroy()
+                actorMaterial.destroy()
+                target.destroy()
+            }
+        }
+    }
+
+    private suspend fun runUnlitMaskedParity(backend: HeadlessUiBackend): ByteArray {
+        val label = "$backend (unlit masked)"
+        return open(backend, texturedSkinnedPlan()).use { session ->
+            val renderer = session.renderer
+            val target = renderer.createRenderTarget(SIZE, SIZE)
+            val groundMesh = renderer.createMesh(plane(GROUND_HALF, y = 0f))
+            val groundMaterial = renderer.createMaterial(LitShadowUniformLayout)
+            val casterMesh = renderer.createMesh(horizontalTexturedSkinnedQuad(half = 0.65f, y = 1.6f))
+            val maskedMaterial = renderer.createMaterial(SkinnedUniformLayout, texture = halfClearTexture())
+            try {
+                val preparer = assertNotNull((renderer as GpuDrawPreparationSource).gpuDrawPreparer)
+                val lens = Lens(eye = Vec3f(0f, 6.2f, 5.2f), center = Vec3f.ZERO, fovYRadians = 0.9f, near = 0.1f, far = 40f)
+                val sun = shadowedSun(SUN_DIR, renderer)
+                val ground = RenderDrawCommand(groundMesh, groundMaterial)
+                val maskedDraws = listOf(ground) + actorDraws(
+                    casterMesh,
+                    maskedMaterial,
+                    unlit = true,
+                    alphaMode = AlphaMode.Masked,
+                    alphaCutoff = 0.5f,
+                    baseY = 0f,
+                )
+
+                val instancedPacket = compileShadowed(renderer, lens, sun, maskedDraws, preparer)
+                assertFoldedSkinnedPacket(instancedPacket, label, expectedAlphaMode = AlphaMode.Masked)
+                val instancedPixels = renderPixels(renderer, target, instancedPacket)
+
+                val singlePacket = compileShadowed(renderer, lens, sun, maskedDraws, NonInstancedSkinnedPreparer(preparer))
+                assertSingleSkinnedPacket(singlePacket, label)
+                val singlePixels = renderPixels(renderer, target, singlePacket)
+                assertPixelParity(label, instancedPixels, singlePixels)
+
+                assertUnlitMaskedControls(
+                    label, renderer, target, lens, sun, preparer, ground, casterMesh, maskedMaterial, instancedPixels,
+                )
+                instancedPixels
+            } finally {
+                renderer.waitIdle()
+                groundMesh.destroy()
+                groundMaterial.destroy()
+                casterMesh.destroy()
+                maskedMaterial.destroy()
+                target.destroy()
+            }
+        }
+    }
+
+    private suspend fun assertUnlitMaskedControls(
+        label: String,
+        renderer: Renderer,
+        target: com.awakekt.awake.render.texture.RenderTarget,
+        lens: Lens,
+        sun: SceneLight,
+        preparer: GpuDrawPreparer,
+        ground: RenderDrawCommand,
+        casterMesh: com.awakekt.awake.render.mesh.Mesh,
+        maskedMaterial: com.awakekt.awake.render.material.Material,
+        instancedPixels: ByteArray,
+    ) {
+        val litGroundPixels = renderPixels(renderer, target, compileShadowed(renderer, lens, sun, listOf(ground), preparer))
+        val solidDraws = listOf(ground) + actorDraws(
+            casterMesh,
+            maskedMaterial,
+            unlit = true,
+            alphaMode = AlphaMode.Opaque,
+            alphaCutoff = 0f,
+            baseY = 0f,
+        )
+        val solidPixels = renderPixels(renderer, target, compileShadowed(renderer, lens, sun, solidDraws, preparer))
+        val maskedChanged = countDifferingPixels(instancedPixels, litGroundPixels, tolerance = 15)
+        val solidChanged = countDifferingPixels(solidPixels, litGroundPixels, tolerance = 15)
+        println("$label cutout check: maskedChanged=$maskedChanged solidChanged=$solidChanged")
+        assertTrue(maskedChanged > 100, "$label: masked skinned-instanced crowd must render cutouts and cast cutout shadows")
+        assertTrue(
+            solidChanged > maskedChanged + 100,
+            "$label: masked cutouts must discard transparent halves in color & shadow (masked=$maskedChanged, solid=$solidChanged)",
+        )
+
+        val litMaskedDraws = listOf(ground) + actorDraws(
+            casterMesh,
+            maskedMaterial,
+            unlit = false,
+            alphaMode = AlphaMode.Masked,
+            alphaCutoff = 0.5f,
+            baseY = 0f,
+        )
+        val litMaskedPixels = renderPixels(renderer, target, compileShadowed(renderer, lens, sun, litMaskedDraws, preparer))
+        val litVsUnlitDiff = countDifferingPixels(instancedPixels, litMaskedPixels, tolerance = 12)
+        assertTrue(
+            litVsUnlitDiff > 50,
+            "$label: unlit masked skinned-instanced crowd must visually differ from lit masked crowd (changedPixels=$litVsUnlitDiff)",
+        )
+    }
+
+    private fun assertFoldedSkinnedPacket(
+        packet: com.awakekt.awake.render.command.GpuPassInput,
+        label: String,
+        expectedAlphaMode: AlphaMode = AlphaMode.Opaque,
+    ) {
         val colorDraws = packet.resolvedOpaqueDraws.filter { it.vertexFormat == VertexFormat.PositionNormalColorUvSkin }
         assertEquals(1, colorDraws.size, "$label: 4 textured skinned meshes must fold into 1 color draw")
         assertEquals(ACTOR_COUNT, colorDraws[0].instances, "$label: folded color draw must carry all $ACTOR_COUNT instances")
@@ -150,6 +316,11 @@ class TexturedSkinnedInstancingParityTest {
         val shadowDraws = shadowPass.resolvedDraws.filter { it.vertexFormat == VertexFormat.PositionNormalColorUvSkin }
         assertEquals(1, shadowDraws.size, "$label: 4 textured skinned casters must fold into 1 shadow draw")
         assertEquals(ACTOR_COUNT, shadowDraws[0].instances, "$label: folded shadow draw must carry all $ACTOR_COUNT instances")
+        assertEquals(
+            DepthRenderKey(DepthCasterKind.SkinnedInstanced, expectedAlphaMode),
+            shadowDraws[0].depthRenderKey,
+            "$label: folded caster must carry expected depthRenderKey",
+        )
         assertNotNull(shadowDraws[0].depthPipeline, "$label: folded caster must resolve a depth pipeline")
         assertNotNull(shadowDraws[0].depthJointPaletteBinding, "$label: folded caster must bind joint palettes")
     }
@@ -270,6 +441,10 @@ class TexturedSkinnedInstancingParityTest {
         mesh: com.awakekt.awake.render.mesh.Mesh,
         material: com.awakekt.awake.render.material.Material,
         zeroPalettes: Boolean = false,
+        unlit: Boolean = false,
+        alphaMode: AlphaMode = AlphaMode.Opaque,
+        alphaCutoff: Float = 0f,
+        baseY: Float = 1.1f,
     ): List<RenderDrawCommand> {
         val xPositions = floatArrayOf(-2.1f, -0.7f, 0.7f, 2.1f)
         val yJointOffsets = floatArrayOf(-0.25f, 0.35f, -0.15f, 0.45f)
@@ -284,11 +459,14 @@ class TexturedSkinnedInstancingParityTest {
             RenderDrawCommand(
                 mesh = mesh,
                 material = material,
-                model = Mat4().translate(xPositions[index], 1.1f, 0f),
+                model = Mat4().translate(xPositions[index], baseY, 0f),
+                alphaMode = alphaMode,
+                alphaCutoff = alphaCutoff,
                 extraUniformFloats = skinnedMaterialFloats(
                     palette = joints,
                     baseColorFactor = tints[index],
                     emissiveFactor = Color(0f, 0f, 0f, 0f),
+                    unlit = unlit,
                     metallic = 0.2f,
                     roughness = 0.6f,
                 ),
