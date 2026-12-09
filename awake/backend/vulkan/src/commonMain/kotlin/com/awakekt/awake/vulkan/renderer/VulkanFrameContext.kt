@@ -42,6 +42,7 @@ internal class VulkanFrameContext(
     private val acquiredImageIndex: Int = 0,
     override val surfaceWidth: Int = renderer.swapchainManager.extent.width,
     override val surfaceHeight: Int = renderer.swapchainManager.extent.height,
+    private val uiTargetRenderPass: Long = 0L,
 ) : VulkanRenderFrameContext {
     override val lineMesh get() = renderer.lineMesh
     override val stats get() = renderer.statsCounter
@@ -67,6 +68,7 @@ internal class VulkanFrameContext(
                 acquiredImageIndex = acquiredImageIndex,
                 surfaceWidth = width,
                 surfaceHeight = height,
+                uiTargetRenderPass = uiTargetRenderPass,
             )
         }
 
@@ -84,6 +86,7 @@ internal class VulkanFrameContext(
             textures = renderer.uiTextureRenderPipelines,
             roundedQuad = renderer.uiRoundedQuadRenderPipeline,
             fontAtlases = renderer.fontAtlases,
+            targetRenderPass = uiTargetRenderPass,
         )
     }
 

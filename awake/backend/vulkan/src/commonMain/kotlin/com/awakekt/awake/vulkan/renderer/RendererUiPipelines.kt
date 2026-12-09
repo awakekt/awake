@@ -241,6 +241,36 @@ private fun uiPipelineDescriptor(
     isPremultiplied = isPremultiplied,
 )
 
+internal fun Renderer.warmMergedUiPipelines(targetRenderPass: Long) {
+    for (index in uiRuns.indices) {
+        when (val run = uiRuns[index]) {
+            is com.awakekt.awake.render.passes2d.DrawRun.QuadRun -> uiRenderPipeline?.pipelineHandleFor(targetRenderPass)
+            is com.awakekt.awake.render.passes2d.DrawRun.RoundedQuadRun -> uiRoundedQuadRenderPipeline?.pipelineHandleFor(targetRenderPass)
+            is com.awakekt.awake.render.passes2d.DrawRun.GlyphRun -> {
+                val pipeline = if (run.decorated) uiDecoratedGlyphRenderPipeline else uiGlyphRenderPipeline
+                pipeline?.pipelineHandleFor(targetRenderPass)
+            }
+            is com.awakekt.awake.render.passes2d.DrawRun.TextureRun -> {
+                val primitives = run.primitives
+                for (i in primitives.indices) {
+                    uiTextureRenderPipelines[primitives[i].compositeMode]?.pipelineHandleFor(targetRenderPass)
+                }
+            }
+            is com.awakekt.awake.render.passes2d.DrawRun.ClipRun,
+            is com.awakekt.awake.render.passes2d.DrawRun.ImagePassRun,
+            -> Unit
+        }
+    }
+}
+
+internal fun Renderer.invalidateAlternateUiPipelines() {
+    uiRenderPipeline?.invalidateAlternatePipeline()
+    uiGlyphRenderPipeline?.invalidateAlternatePipeline()
+    uiDecoratedGlyphRenderPipeline?.invalidateAlternatePipeline()
+    uiRoundedQuadRenderPipeline?.invalidateAlternatePipeline()
+    uiTextureRenderPipelines.values.forEach { it.invalidateAlternatePipeline() }
+}
+
 internal fun Renderer.activeUiPipelineTargets(): List<com.awakekt.awake.vulkan.pipeline.VulkanUiPipelineTarget> = buildList {
     uiRenderPipeline?.let { add(vulkanUiTarget(it, com.awakekt.awake.asset.shaders.EngineShaderSets.UiQuad.vulkan.program())) }
     offscreenQuadRenderPipeline?.let { add(vulkanUiTarget(it, com.awakekt.awake.asset.shaders.EngineShaderSets.UiQuad.vulkan.program())) }
