@@ -30,9 +30,13 @@ internal class GpuBufferPoolManager(
     /** The overlay's UI meshes; each offscreen target has its own in [targetUiSlots]. */
     private val overlayUiSlots = UiMeshSlots(graphicsDevice, maxFramesInFlight)
     private val targetUiSlots = HashMap<RenderTarget, UiMeshSlots>()
+    private val offscreenOverflowUiSlots = GpuResourcePool { UiMeshSlots(graphicsDevice, maxFramesInFlight) }
     private val retiredUiSlots = RetiredResources<UiMeshSlots>(maxFramesInFlight, UiMeshSlots::destroy)
 
     private val uiTextureMeshPool = GpuResourcePool {
+        DynamicMesh(graphicsDevice, Renderer.TEXTURE_PRIMITIVE_QUADS, DynamicMesh.TEXTURE_FLOATS_PER_VERTEX, maxFramesInFlight)
+    }
+    private val offscreenUiTextureMeshPool = GpuResourcePool {
         DynamicMesh(graphicsDevice, Renderer.TEXTURE_PRIMITIVE_QUADS, DynamicMesh.TEXTURE_FLOATS_PER_VERTEX, maxFramesInFlight)
     }
     private val imagePassMeshPool = GpuResourcePool {
@@ -66,15 +70,21 @@ internal class GpuBufferPoolManager(
     val uiMeshGrowthCount: Int
         get() {
             var total = 0
-            listOf(uiTextureMeshPool, imagePassMeshPool).forEach { pool -> pool.forEach { total += it.growthCount } }
+            listOf(uiTextureMeshPool, offscreenUiTextureMeshPool, imagePassMeshPool).forEach { pool ->
+                pool.forEach { total += it.growthCount }
+            }
             total += overlayUiSlots.growthCount
             targetUiSlots.values.forEach { total += it.growthCount }
+            offscreenOverflowUiSlots.forEach { total += it.growthCount }
             return total
         }
 
     /** The UI meshes a pass into [target] stages into, or the overlay's for `null`. */
     fun uiSlotsFor(target: RenderTarget?): UiMeshSlots =
         if (target == null) overlayUiSlots else targetUiSlots.getOrPut(target) { UiMeshSlots(graphicsDevice, maxFramesInFlight) }
+
+    /** Dedicated UI mesh set when the same offscreen target is written more than once in one frame. */
+    fun offscreenOverflowUiSlotsFor(index: Int): UiMeshSlots = offscreenOverflowUiSlots[index]
 
     /** Retires [target]'s UI meshes when it is destroyed; they are freed once no frame in flight can read them. */
     fun releaseUiSlots(target: RenderTarget) {
@@ -99,6 +109,9 @@ internal class GpuBufferPoolManager(
     /** One mesh per textured primitive, not one shared by all of them -- a run's later primitive
      * would otherwise overwrite geometry an earlier, not-yet-submitted draw still points at. */
     fun textureMeshForPrimitive(index: Int): DynamicMesh = uiTextureMeshPool[index]
+
+    /** Separate textured-primitive mesh pool for inline offscreen UI passes so they never alias overlay meshes. */
+    fun offscreenTextureMeshForPrimitive(index: Int): DynamicMesh = offscreenUiTextureMeshPool[index]
 
     fun imagePassMeshForStep(index: Int): DynamicMesh = imagePassMeshPool[index]
 
@@ -147,9 +160,13 @@ internal class GpuBufferPoolManager(
             overlayUiSlots.destroy()
             targetUiSlots.values.forEach(UiMeshSlots::destroy)
             targetUiSlots.clear()
+            offscreenOverflowUiSlots.forEach(UiMeshSlots::destroy)
+            offscreenOverflowUiSlots.clear()
             uiTextureMeshPool.forEach { it.destroy() }
+            offscreenUiTextureMeshPool.forEach { it.destroy() }
             imagePassMeshPool.forEach { it.destroy() }
             uiTextureMeshPool.clear()
+            offscreenUiTextureMeshPool.clear()
             imagePassMeshPool.clear()
         }
         if (trimInstanceBuffers) {
@@ -170,6 +187,7 @@ internal class GpuBufferPoolManager(
         get() {
             var total = overlayUiSlots.liveMeshCount +
                 uiTextureMeshPool.size +
+                offscreenUiTextureMeshPool.size +
                 imagePassMeshPool.size +
                 instanceBufferPool.size +
                 skinnedInstanceBufferPool.size +
@@ -177,6 +195,7 @@ internal class GpuBufferPoolManager(
                 frameInstanceBufferPool.size +
                 sharedFallbacks.liveCount
             targetUiSlots.values.forEach { total += it.liveMeshCount }
+            offscreenOverflowUiSlots.forEach { total += it.liveMeshCount }
             return total
         }
 
@@ -184,8 +203,11 @@ internal class GpuBufferPoolManager(
         overlayUiSlots.destroy()
         targetUiSlots.values.forEach(UiMeshSlots::destroy)
         targetUiSlots.clear()
+        offscreenOverflowUiSlots.forEach(UiMeshSlots::destroy)
+        offscreenOverflowUiSlots.clear()
         retiredUiSlots.destroyAll()
         uiTextureMeshPool.forEach { it.destroy() }
+        offscreenUiTextureMeshPool.forEach { it.destroy() }
         imagePassMeshPool.forEach { it.destroy() }
         instanceBufferPool.forEach { it.destroy() }
         skinnedInstanceBufferPool.forEach { it.destroy() }
@@ -193,6 +215,7 @@ internal class GpuBufferPoolManager(
         frameInstanceBufferPool.forEach { it.destroy() }
         sharedFallbacks.destroy()
         uiTextureMeshPool.clear()
+        offscreenUiTextureMeshPool.clear()
         imagePassMeshPool.clear()
         instanceBufferPool.clear()
         skinnedInstanceBufferPool.clear()

@@ -82,4 +82,5 @@ suspend fun defaultUiShaderPairs(): UiShaderPairs = UiShaderPairs(
     texture = packShaderPair("ui_texture"),
     roundedQuad = packShaderPair("ui_rounded_quad"),
     decoratedGlyph = packShaderPair("ui_decorated_glyph"),
+    targetComposite = packShaderPair("ui_target_composite"),
 )

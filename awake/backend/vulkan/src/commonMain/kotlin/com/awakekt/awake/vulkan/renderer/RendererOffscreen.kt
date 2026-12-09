@@ -109,6 +109,7 @@ internal fun Renderer.performCreateRenderTarget(width: Int, height: Int): Render
         swapchainManager.imageFormat.value,
         sampleCount = renderPipeline.multisample.count,
         onDestroy = {
+            flushPendingOffscreenUiPassesIfReferencing(target)
             createdRenderTargets.remove(target)
             dropStagedUiSampling(target)
             bufferPools.releaseUiSlots(target)
@@ -119,6 +120,7 @@ internal fun Renderer.performCreateRenderTarget(width: Int, height: Int): Render
 }
 
 internal suspend fun Renderer.performReadPixels(target: RenderTarget): TextureAsset {
+    flushPendingOffscreenUiPassesSynchronously()
     val offscreen = target as OffscreenRenderTarget
     return readImageBytes(
         offscreen.colorImage,

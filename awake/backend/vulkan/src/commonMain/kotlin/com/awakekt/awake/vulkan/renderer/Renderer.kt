@@ -504,6 +504,17 @@ class Renderer internal constructor(
 
     /** How many times a presented frame had to block on outstanding offscreen work sharing its slot: for tests (#1709). */
     internal var offscreenWaitsForFrame: Long = 0L
+
+    /** Offscreen UI passes queued by `drawUiToTexture`/`compositeUiTargets` for inline frame recording. */
+    internal val pendingOffscreenUiPasses = ArrayList<PendingOffscreenUiPass>()
+    internal var pendingOffscreenOverflowSlots: Int = 0
+
+    /** How many offscreen UI passes were recorded inline into frame command buffers (zero fence stall). */
+    internal var inlineOffscreenUiPassesRecorded: Long = 0L
+
+    /** How many synchronous `runOffscreenCommands` (`vkWaitForFence`) submits occurred: for tests. */
+    internal var synchronousOffscreenCommandSubmits: Long = 0L
+
     internal var submittedOffscreenTiming: Long? = null
     internal var framebuffers: List<Long> = emptyList()
     internal var commandBuffers: LongArray = LongArray(maxFramesInFlight)
@@ -698,21 +709,21 @@ class Renderer internal constructor(
     override fun awaitFrameResources() = waitForCurrentFrameResourceSlot()
 
     override fun drawUiToTexture(target: RenderTarget, primitives: List<UiDrawPrimitive>, font: UiFont?) =
-        renderUiToTexture(target, primitives, font)
+        enqueueDrawUiToTexture(target, primitives, font)
 
     override fun drawUiToTexture(
         target: RenderTarget,
         primitives: List<UiDrawPrimitive>,
         font: UiFont?,
         imagePasses: List<ImagePassPlacement>,
-    ) = renderUiToTexture(target, primitives, font, imagePasses)
+    ) = enqueueDrawUiToTexture(target, primitives, font, imagePasses)
 
     override fun compositeUiTargets(
         destination: RenderTarget,
         source: RenderTarget,
         output: RenderTarget,
         mode: UiTargetCompositeMode,
-    ) = performCompositeUiTargets(destination, source, output, mode)
+    ) = enqueueCompositeUiTargets(destination, source, output, mode)
 
     /** Delegates to [performDrawDebugLines] ([RendererDraw3D.kt]) -- see [performDraw]'s doc
      * comment for why. */
@@ -882,12 +893,14 @@ class Renderer internal constructor(
         (dropExempt && layer == COVERING_EXEMPT_MASK_LAYER) || (dropOutlines && layer < MASK_LAYER_COUNT)
 
     override fun waitIdle() {
+        flushPendingOffscreenUiPassesSynchronously()
         VulkanBuffers.vkDeviceWaitIdle(device)
     }
 
     override fun trimMemory() = performTrimMemory()
 
     override fun destroy() {
+        clearPendingOffscreenUiPasses()
         // Presentation frames also own references to the resources freed below. Waiting only for
         // submitted offscreen work leaves those frame slots in flight during direct teardown.
         waitIdle()

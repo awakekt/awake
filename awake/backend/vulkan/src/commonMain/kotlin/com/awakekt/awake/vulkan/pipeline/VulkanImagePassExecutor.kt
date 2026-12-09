@@ -30,6 +30,7 @@ import com.awakekt.awake.vulkan.device.GraphicsDevice
 import com.awakekt.awake.vulkan.device.SMALL_UBO_REBAR_MIN_HEAP_BYTES
 import com.awakekt.awake.vulkan.device.allocateDeviceImageMemory
 import com.awakekt.awake.vulkan.device.allocateHostVisibleBufferMemory
+import com.awakekt.awake.vulkan.device.destroyOrRetire
 import com.awakekt.awake.vulkan.enums.VkAttachmentLoadOp
 import com.awakekt.awake.vulkan.enums.VkAttachmentStoreOp
 import com.awakekt.awake.vulkan.enums.VkBlendFactor
@@ -731,7 +732,10 @@ internal class VulkanImagePassExecutor(
                 return existing
             }
             invalidateImageView(existing.imageView)
-            existing.destroy(device)
+            val vkDevice = device
+            graphicsDevice.destroyOrRetire {
+                if (vkDevice != 0L) existing.destroy(vkDevice)
+            }
         }
         totalTargetAllocations += 1
         val created = createTransientTarget(width, height, vkFormat)
