@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.97.0] - 2026-12-09
+
+### Changed
+
+- **Main-pass depth reuse for `SceneDepth` in `:awake:engine:render:passes`, `:awake:asset:shaders`, `:awake:backend:vulkan`, and `:awake:backend:webgpu`.** Single-sample full-viewport frames whose `SceneDepth` consumers run after opaque geometry (such as depth fog, stylized water, and sun flare) now split the main scene pass into an opaque store-depth phase followed by a read-only-depth post-opaque phase sampling the main depth attachment directly, eliminating the duplicate opaque geometry depth pre-pass and keeping the standalone `sceneDepthTarget` dormant.
+- **Skinned crowd palette bandwidth, mobile `gpu:upscale`, and default PBR fragment optimizations across `:awake:engine:render:contract`, `:awake:scene:scene3d`, `:awake:engine:render:passes`, `:awake:engine:render:effects`, `:awake:asset:shader-pack`, `:awake:backend:vulkan`, and `:awake:backend:webgpu`.** Added monotonic `SkinnedPose.poseRevision` tracking, zero-copy `sourceJointPalette` forwarding in `SkinnedInstanceBatching`, unboxed float-bit comparison in `InstanceBatching`, and per-slot revision-tracked active-length GPU writes in Vulkan and WebGPU `SkinnedInstanceBuffer`; switched CAS upscale/sharpen and copy shaders to explicit LOD 0 (`textureSampleLevel`), adopted `VkAttachmentLoadOp.DONT_CARE` for full-target opaque swapchain upscale passes, and cached sampler bindings plus dirty-checked step uniforms in `VulkanImagePassExecutor`; and added `PbrChannelMask` encoding on `GpuMaterial` so textured and skinned PBR shaders skip neutral metallic-roughness, normal (+ screen-space TBN `perturbNormal`), occlusion, and emissive (+ `srgbToLinear` `pow`) work on albedo-only materials.
+
+### Fixed
+
+- **Android R8 binary-compatibility bridge for `JsonFloatArrayScope_desktopKt` in `:awake:core:io`.** Added `JsonFloatArrayScopeDesktopCompat.android.kt` mirroring `IoDispatcherDesktopCompat.android.kt` and `PlatformFileSystemDesktopCompat.android.kt`, resolving the `:awake:player:player-android:minifyReleaseWithR8` missing-class error when pure-JVM modules (`:awake:scene:document` `SceneLoader.decode`) inline `withExtractedJsonFloatArrays` against `io-desktop` and are consumed with `io-android`.
+
 ## [0.96.0] - 2026-12-09
 
 ### Added
