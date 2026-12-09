@@ -214,7 +214,6 @@ class ProjectRuntimeTest {
             game.touch(down = true, run)
             assertTrue(actions.isActive("run"), "holding the action button holds run")
             game.touch(down = false, run)
-            game.frames(1)
             assertTrue(actions.wasPressed("fire"), "letting go presses the release action")
 
             button.enabled = false
@@ -243,7 +242,6 @@ class ProjectRuntimeTest {
             assertEquals(-1f, actions.axisX("aim"), 0.01f, "dragging left aims left")
             assertFalse(actions.wasPressed("fire"), "nothing fires while aiming")
             game.touch(down = false, x - 100f to y)
-            game.frames(1)
             assertTrue(actions.wasPressed("fire"), "letting go fires")
             assertEquals(-1f, actions.axisX("aim"), 0.01f, "with the aim it was let go at")
         }

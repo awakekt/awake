@@ -340,7 +340,10 @@ class TextFocusBlocksGameplayTest {
         )
 
         assertEquals(1.5f, GameplayInput(snapshot, InputOwnership()).scrollDeltaX, "an unclaimed swipe reaches the world")
+        assertEquals(2f, GameplayInput(snapshot, InputOwnership()).scrollDeltaY, "an unclaimed wheel reaches the world")
         assertEquals(0f, GameplayInput(snapshot, InputOwnership(isScrollConsumed = true)).scrollDeltaX, "a scrollable under the pointer took it")
+        assertEquals(0f, GameplayInput(snapshot, InputOwnership(isPointerOverUi = true)).scrollDeltaX, "a UI panel under the pointer took horizontal scroll")
+        assertEquals(0f, GameplayInput(snapshot, InputOwnership(isPointerOverUi = true)).scrollDeltaY, "a UI panel under the pointer took vertical scroll")
         assertEquals(0f, GameplayInput(snapshot, InputOwnership(isModalOpen = true)).scrollDeltaX, "a modal layer took it")
         assertEquals(
             ScrollSource.Trackpad,

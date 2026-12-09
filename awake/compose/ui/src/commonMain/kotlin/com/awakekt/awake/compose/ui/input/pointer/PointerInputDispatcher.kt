@@ -87,6 +87,16 @@ class PointerInputDispatcher(
     private var hoverX = 0
     private var hoverY = 0
 
+    // Strength of the latest hover hit test (MISS / HELD / WATCHED / TAKEN).
+    private var hoverHitResult: Int = MISS
+
+    /**
+     * True when the mouse pointer is over an interactive UI node (blocking pointer handler,
+     * scrollable — even at its scroll end — focus target, cursor request, or modal/dismissable
+     * overlay layer), rather than transparent viewport background or passive observers.
+     */
+    val isPointerOverUi: Boolean get() = hoverHitResult == TAKEN
+
     // Reused rather than allocated per move: a synthesised event per node per frame is exactly the
     // per-frame allocation this engine exists to remove.
     private val enterEvent = PointerEvent(PointerEventType.Enter)
@@ -131,6 +141,22 @@ class PointerInputDispatcher(
     /** Clears per-frame modal occlusion before this frame's pointer input runs. */
     internal fun clearFrameModal() {
         isModalOpen = false
+    }
+
+    /** Clears hover state when the pointer leaves the window or the host disposes. */
+    internal fun clearHover(x: Int, y: Int) {
+        hoverHitResult = MISS
+        if (hovered.isEmpty()) return
+        for (i in hovered.indices) deliverTo(hovered[i], exitEvent, x, y)
+        hovered.clear()
+    }
+
+    /** Refreshes hover against the placed tree when the pointer is known and stationary. */
+    internal fun refreshHover(root: LayoutNode, x: Int, y: Int) {
+        val modal = root.activeModalLayer()
+        isModalOpen = modal != null
+        indexLayers(root)
+        updateHover(modal ?: root, x, y)
     }
 
     /** True if any node consumed the event. */
@@ -291,7 +317,7 @@ class PointerInputDispatcher(
         hoverX = x
         hoverY = y
         hoverPath.clear()
-        hitTest(hoverPath, root, x, y, searchLayers = true)
+        hoverHitResult = hitTest(hoverPath, root, x, y, searchLayers = true)
         for (i in hovered.indices) {
             val node = hovered[i]
             if (!hoverPath.contains(node)) deliverTo(node, exitEvent, x, y)
@@ -301,7 +327,7 @@ class PointerInputDispatcher(
             if (!hovered.contains(node)) deliverTo(node, enterEvent, x, y)
         }
         hovered.clear()
-        hovered.addAll(hoverPath)
+        for (i in hoverPath.indices) hovered.add(hoverPath[i])
     }
 
     private fun deliverTo(node: LayoutNode, event: PointerEvent, x: Int, y: Int) {

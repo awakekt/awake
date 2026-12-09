@@ -10,6 +10,7 @@ import com.awakekt.awake.compose.runtime.CompositionLocalProvider
 import com.awakekt.awake.compose.runtime.provides
 import com.awakekt.awake.compose.ui.graphics.ImageBitmap
 import com.awakekt.awake.compose.ui.platform.ComposeHost
+import com.awakekt.awake.compose.ui.platform.FrameInput
 import com.awakekt.awake.compose.ui.platform.InputOwnership
 import com.awakekt.awake.compose.ui.semantics.SemanticsNode
 import com.awakekt.awake.core.diagnostics.DebugRegistry
@@ -139,7 +140,7 @@ class SceneAppLifecycleRuntime internal constructor(
 
     // Kept apart from the property, and declared before it, so dispose can tell whether the host
     // was ever made.
-    private val uiHostHolder = lazy(::ComposeHost)
+    internal val uiHostHolder = lazy(::ComposeHost)
 
     /** Compatibility-only host for the legacy `content {}` DSL. New applications install an
      * app-level Compose module instead. */
@@ -498,7 +499,7 @@ class SceneAppLifecycleRuntime internal constructor(
     val sceneName: String
         get() = spec.sceneName ?: "scene"
 
-    private lateinit var services: AppServiceLookup
+    internal lateinit var services: AppServiceLookup
 
     /** The session's input accumulator, for writing focus state back at the end of a frame.
      * Reading this frame's input goes through [AppFrame.input] instead. Resolved once, not per
@@ -542,6 +543,11 @@ class SceneAppLifecycleRuntime internal constructor(
         stagedUiPrimitives.clear()
         uiJoin.reset()
 
+        // Dispatch this frame's UI pointer and wheel events against the previous frame's placed
+        // tree before systems run, so GameplayInput and CameraSystem see this frame's UI ownership
+        // rather than the previous frame's (#1851).
+        val preDispatchedUiInput = dispatchPreAdvanceUiInput(frame)
+
         // 1. Simulation & infrastructure pump. Rendering systems stage the scene and any
         // backend-neutral 2D overlay before the runtime composites the frame below.
         val pressureVersionBeforeAdvance = MemoryPressure.version
@@ -571,7 +577,7 @@ class SceneAppLifecycleRuntime internal constructor(
             platformDpi = frame.dpi
             installUiBuildStages()
             timePhase(SceneSystemObserver.UI_BUILD, { uiBuildMs = it }) {
-                buildUiFrameGuarded(snapshot, delta, viewportWidth, viewportHeight)
+                buildUiFrameGuarded(snapshot, delta, viewportWidth, viewportHeight, preDispatchedUiInput)
             }.also { builtFrame ->
                 // Timed on its own, before staging. `drawUi` waits on this fence anyway; taking it
                 // here first costs nothing and stops a GPU-bound frame from reading as an
@@ -634,7 +640,7 @@ class SceneAppLifecycleRuntime internal constructor(
     private var updateBlockFailed = false
 
     // Set while the UI build keeps throwing and the handler was told; cleared by the next build that succeeds.
-    private var uiBuildFailing = false
+    internal var uiBuildFailing = false
 
     /**
      * Runs the app's `onUpdate` block for one fixed step, so that a failure in it reaches the app's
@@ -685,17 +691,11 @@ class SceneAppLifecycleRuntime internal constructor(
         delta: Float,
         viewportWidth: Float,
         viewportHeight: Float,
+        preDispatchedUiInput: FrameInput?,
     ): SceneFrame = try {
-        buildUiFrame(snapshot, delta, viewportWidth, viewportHeight).also { uiBuildFailing = false }
+        buildUiFrame(snapshot, delta, viewportWidth, viewportHeight, preDispatchedUiInput).also { uiBuildFailing = false }
     } catch (failure: Exception) {
-        if (!uiBuildFailing) {
-            uiBuildFailing = true
-            if (!reportError(AppErrorSource.System, failure, subject = UI_BUILD)) {
-                uiBuildFailing = false
-                throw failure
-            }
-            log.error(failure) { "The UI build failed and draws nothing until it succeeds again: ${failure.message}" }
-        }
+        reportUiFailure(failure, "The UI build failed and draws nothing until it succeeds again: ${failure.message}")
         emptySceneFrame()
     }
 
@@ -707,11 +707,12 @@ class SceneAppLifecycleRuntime internal constructor(
         delta: Float,
         viewportWidth: Float,
         viewportHeight: Float,
+        preDispatchedUiInput: FrameInput?,
     ): SceneFrame {
         val hasCanvas = drawsSceneCanvas && world.family<CanvasElement>().size > 0
         if (!spec.hasUi && !hasCanvas) return emptySceneFrame()
         val frame = uiHost.frame(
-            snapshot.toFrameInput(viewportWidth.roundToInt(), viewportHeight.roundToInt(), delta),
+            preDispatchedUiInput ?: snapshot.toFrameInput(viewportWidth.roundToInt(), viewportHeight.roundToInt(), delta),
         ) {
             // Once, on the first frame with a source: the session scope exists from then on.
             if (uiAssets.needsImages) uiAssets.prepare(session.coroutineScope)
@@ -1239,3 +1240,46 @@ private val log = Logger("scene.runtime")
 /** These insets as the canvas's, the same dp from each edge. */
 private fun DisplayInsets.toCanvasInsets(): CanvasInsets =
     if (this == DisplayInsets.None) CanvasInsets.None else CanvasInsets(left, top, right, bottom)
+
+private fun SceneAppLifecycleRuntime.dispatchPreAdvanceUiInput(frame: AppFrame): FrameInput? {
+    val hasSceneUi = spec.hasUi || (drawsSceneCanvas && world.family<CanvasElement>().size > 0)
+    var dispatched: FrameInput? = null
+    if (hasSceneUi && uiHostHolder.isInitialized()) {
+        uiHost.density = frame.density
+        uiHost.applyInsets(frame)
+        val uiFrameInput = frame.input.toFrameInput(
+            frame.viewportWidth.roundToInt(),
+            frame.viewportHeight.roundToInt(),
+            frame.delta,
+        )
+        uiOwnership = dispatchUiPointerInputGuarded(uiFrameInput)
+        dispatched = uiFrameInput
+    } else if (!hasSceneUi) {
+        services.service(ComposeAppRuntime::class)?.let { composeRuntime ->
+            uiOwnership = if (composeRuntime.lastFrame != null) {
+                composeRuntime.dispatchPointerInput(frame)
+            } else {
+                composeRuntime.inputOwnership
+            }
+        }
+    }
+    return dispatched
+}
+
+@Suppress("TooGenericExceptionCaught")
+private fun SceneAppLifecycleRuntime.dispatchUiPointerInputGuarded(uiFrameInput: FrameInput): InputOwnership = try {
+    uiHost.dispatchPointerInput(uiFrameInput)
+} catch (failure: Exception) {
+    reportUiFailure(failure, "The UI input dispatch failed and is skipped until UI recovers: ${failure.message}")
+    InputOwnership()
+}
+
+private fun SceneAppLifecycleRuntime.reportUiFailure(failure: Exception, message: String) {
+    if (uiBuildFailing) return
+    uiBuildFailing = true
+    if (!reportError(AppErrorSource.System, failure, subject = UI_BUILD)) {
+        uiBuildFailing = false
+        throw failure
+    }
+    log.error(failure) { message }
+}

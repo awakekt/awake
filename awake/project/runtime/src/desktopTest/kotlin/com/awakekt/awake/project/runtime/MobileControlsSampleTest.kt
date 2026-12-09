@@ -109,13 +109,11 @@ class MobileControlsSampleTest {
 
         game.touch(THUMB, x, y)
         game.touch(THUMB, x, y, down = false)
-        game.frames(1)
         assertTrue(actions.wasPressed("skill1"), "a tap fires the skill")
         assertTrue(skill.coolingDown, "and starts its cooldown")
 
         game.touch(THUMB, x, y)
         game.touch(THUMB, x, y, down = false)
-        game.frames(1)
         assertFalse(actions.wasPressed("skill1"), "a cooling skill does not fire")
 
         val deadline = TimeSource.Monotonic.markNow() + 5.seconds
@@ -135,7 +133,6 @@ class MobileControlsSampleTest {
         game.touch(THUMB, x - AIM, y)
         assertTrue(actions.axisX("aim") < 0f, "dragging left aims left")
         game.touch(THUMB, x - AIM, y, down = false)
-        game.frames(1)
 
         assertTrue(actions.wasPressed("skill2"), "letting go fires")
         assertTrue(actions.axisX("aim") < 0f, "with the aim")

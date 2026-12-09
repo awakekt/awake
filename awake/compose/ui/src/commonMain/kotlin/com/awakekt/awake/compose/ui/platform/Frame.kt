@@ -138,6 +138,12 @@ data class InputOwnership(
      * Lets world input subtract only UI-captured pointers while allowing simultaneous uncaptured touches.
      */
     val capturedPointerIds: Set<Long> = emptySet(),
+    /**
+     * True when the pointer is over an interactive UI node (blocking pointer handler, scrollable
+     * even at its end, focus target, cursor request, or modal/dismissable overlay), rather than
+     * transparent viewport background.
+     */
+    val isPointerOverUi: Boolean = false,
 ) {
     /** [InputOwnership] as it was before [capturedPointerIds]: kept so older compiled callers still link. */
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -158,6 +164,30 @@ data class InputOwnership(
         isTextInputSingleLine,
         textInputPassThroughKeys,
         emptySet(),
+        false,
+    )
+
+    /** [InputOwnership] as it was before [isPointerOverUi]: kept so older compiled callers still link. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        isCaptured: Boolean = false,
+        isOverScrollable: Boolean = false,
+        isScrollConsumed: Boolean = false,
+        isTextInputFocused: Boolean = false,
+        isModalOpen: Boolean = false,
+        isTextInputSingleLine: Boolean = true,
+        textInputPassThroughKeys: Set<Key> = emptySet(),
+        capturedPointerIds: Set<Long> = emptySet(),
+    ) : this(
+        isCaptured,
+        isOverScrollable,
+        isScrollConsumed,
+        isTextInputFocused,
+        isModalOpen,
+        isTextInputSingleLine,
+        textInputPassThroughKeys,
+        capturedPointerIds,
+        false,
     )
 
     /** `copy` as it was before [capturedPointerIds]: kept so older compiled callers still link. */
@@ -179,6 +209,30 @@ data class InputOwnership(
         isTextInputSingleLine,
         textInputPassThroughKeys,
         capturedPointerIds,
+        isPointerOverUi,
+    )
+
+    /** `copy` as it was before [isPointerOverUi]: kept so older compiled callers still link. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        isCaptured: Boolean = this.isCaptured,
+        isOverScrollable: Boolean = this.isOverScrollable,
+        isScrollConsumed: Boolean = this.isScrollConsumed,
+        isTextInputFocused: Boolean = this.isTextInputFocused,
+        isModalOpen: Boolean = this.isModalOpen,
+        isTextInputSingleLine: Boolean = this.isTextInputSingleLine,
+        textInputPassThroughKeys: Set<Key> = this.textInputPassThroughKeys,
+        capturedPointerIds: Set<Long> = this.capturedPointerIds,
+    ): InputOwnership = InputOwnership(
+        isCaptured,
+        isOverScrollable,
+        isScrollConsumed,
+        isTextInputFocused,
+        isModalOpen,
+        isTextInputSingleLine,
+        textInputPassThroughKeys,
+        capturedPointerIds,
+        isPointerOverUi,
     )
 }
 

@@ -9,6 +9,7 @@ public final class com/awakekt/awake/engine/compose/ComposeAppModuleKt {
 }
 
 public final class com/awakekt/awake/engine/compose/ComposeAppRuntime {
+	public final fun dispatchPointerInput (Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;)Lcom/awakekt/awake/compose/ui/platform/InputOwnership;
 	public final fun getCursor ()Lcom/awakekt/awake/core/input/PointerCursor;
 	public final fun getCursorImage ()Lcom/awakekt/awake/core/input/CursorImage;
 	public final fun getEffectiveCursorImage ()Lcom/awakekt/awake/core/input/CursorImage;

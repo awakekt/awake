@@ -120,10 +120,15 @@ internal class AndroidSurfaceRenderLoop(
 
     /** Disposes the engine on the render thread (if created) and shuts down the render thread. */
     fun onDetachedFromWindow() {
+        var disposeWithoutThread = false
         val thread: Thread? = lock.withLock {
             disposeRequested = true
             pendingSurface = null
             if (surfaceAttached || attachInProgress) releaseRequested = true
+            if (renderThread == null && !disposed) {
+                disposed = true
+                disposeWithoutThread = true
+            }
             stateChanged.signalAll()
             renderThread
         }
@@ -137,14 +142,18 @@ internal class AndroidSurfaceRenderLoop(
                 }
             }
             if (interrupted) Thread.currentThread().interrupt()
+        } else if (disposeWithoutThread) {
+            lifecycle.dispose()
         }
         lock.withLock {
             renderThread = null
         }
     }
 
+    @Suppress("TooGenericExceptionCaught") // Must dispose engine and wake waiters before rethrowing any loop failure.
     private fun runLoop() {
         configureThreadPriority()
+        var failure: Throwable? = null
         try {
             var alive = true
             while (alive) {
@@ -155,17 +164,23 @@ internal class AndroidSurfaceRenderLoop(
                     LoopAction.Tick -> handleTick()
                 }
             }
-            if (engineCreated) {
-                engineCreated = false
-                lifecycle.dispose()
-            }
+        } catch (error: Throwable) {
+            failure = error
+            throw error
         } finally {
-            lock.withLock {
-                attachInProgress = false
-                surfaceAttached = false
-                releaseRequested = false
-                disposed = true
-                stateChanged.signalAll()
+            try {
+                if (engineCreated) {
+                    engineCreated = false
+                    disposeLifecycleSafely(lifecycle, failure)
+                }
+            } finally {
+                lock.withLock {
+                    attachInProgress = false
+                    surfaceAttached = false
+                    releaseRequested = false
+                    disposed = true
+                    stateChanged.signalAll()
+                }
             }
         }
     }
@@ -290,6 +305,19 @@ internal class AndroidSurfaceRenderLoop(
             // Keep the dedicated frame thread above default-priority Dispatchers.IO / decode pools
             // so background asset streaming and crypto do not starve loading or gameplay frames.
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }.let {}
+        }
+    }
+}
+
+@Suppress("TooGenericExceptionCaught") // Preserve primary loop failure if teardown also throws.
+private fun disposeLifecycleSafely(lifecycle: WindowLifecycle, primaryFailure: Throwable?) {
+    try {
+        lifecycle.dispose()
+    } catch (disposeError: Throwable) {
+        if (primaryFailure != null) {
+            primaryFailure.addSuppressed(disposeError)
+        } else {
+            throw disposeError
         }
     }
 }
