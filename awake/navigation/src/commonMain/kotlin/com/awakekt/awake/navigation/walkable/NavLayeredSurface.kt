@@ -274,7 +274,6 @@ private class LayeredSurfaceBake(
     }
 
     private fun addMeshSurface(surface: NavWalkableSurface.Mesh) {
-        val half = step * HALF
         val mesh = surface.footprint
         val verts = mesh.worldVertices
         val tris = mesh.triangleIndices
@@ -284,21 +283,19 @@ private class LayeredSurfaceBake(
             val b = tris[base + 1] * TRIANGLE_AXES
             val c = tris[base + 2] * TRIANGLE_AXES
             if (!isWalkableTriangleSlope(verts, a, b, c)) continue
-            rasterizeWalkableTriangle(mesh, verts, t, a, b, c, half, surface.thickness)
+            rasterizeWalkableTriangle(surface, t)
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun rasterizeWalkableTriangle(
-        mesh: NavFootprint.Mesh,
-        verts: FloatArray,
-        triIndex: Int,
-        a: Int,
-        b: Int,
-        c: Int,
-        half: Float,
-        thickness: Float,
-    ) {
+    private fun rasterizeWalkableTriangle(surface: NavWalkableSurface.Mesh, triIndex: Int) {
+        val half = step * HALF
+        val mesh = surface.footprint
+        val verts = mesh.worldVertices
+        val tris = mesh.triangleIndices
+        val base = triIndex * TRIANGLE_AXES
+        val a = tris[base] * TRIANGLE_AXES
+        val b = tris[base + 1] * TRIANGLE_AXES
+        val c = tris[base + 2] * TRIANGLE_AXES
         val x0 = ceil((minOf(verts[a], verts[b], verts[c]) - half - originX) / step).toInt().coerceAtLeast(0)
         val x1 = floor((maxOf(verts[a], verts[b], verts[c]) + half - originX) / step).toInt().coerceAtMost(width - 1)
         val z0 = ceil((minOf(verts[a + 2], verts[b + 2], verts[c + 2]) - half - originZ) / step).toInt().coerceAtLeast(0)
@@ -308,13 +305,8 @@ private class LayeredSurfaceBake(
             for (x in x0..x1) {
                 val wx = originX + x * step
                 if (!mesh.triangleOverlapsCell(triIndex, wx, wz, half)) continue
-                val y = sampleTriangleHeight(
-                    wx, wz,
-                    verts[a], verts[a + 1], verts[a + 2],
-                    verts[b], verts[b + 1], verts[b + 2],
-                    verts[c], verts[c + 1], verts[c + 2],
-                )
-                addLayer(x, z, CandidateLayer(y = y, undersideY = y - thickness, isTerrain = false))
+                val y = NavFootprintGeometry.sampleHeight(mesh, triIndex, wx, wz)
+                addLayer(x, z, CandidateLayer(y = y, undersideY = y - surface.thickness, isTerrain = false))
             }
         }
     }
