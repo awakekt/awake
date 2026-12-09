@@ -116,6 +116,12 @@ public final class com/awakekt/awake/core/io/ContentTooNewKt {
 	public static final fun isTooNew (Ljava/lang/Throwable;)Z
 }
 
+public final class com/awakekt/awake/core/io/ExtractedJsonFloatArrays {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public final fun getArrays ()Ljava/util/List;
+	public final fun getRewrittenJson ()Ljava/lang/String;
+}
+
 public abstract interface class com/awakekt/awake/core/io/FileChange {
 }
 
@@ -398,6 +404,20 @@ public final class com/awakekt/awake/core/io/InMemoryFileSystem : com/awakekt/aw
 public final class com/awakekt/awake/core/io/IoDispatcher_desktopKt {
 	public static final fun getDecodeDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
 	public static final fun getIoDispatcher ()Lkotlinx/coroutines/CoroutineDispatcher;
+}
+
+public final class com/awakekt/awake/core/io/JsonFloatArrayScannerKt {
+	public static final field EXTRACTED_FLOAT_ARRAY_SENTINEL F
+	public static final fun currentExtractedJsonFloatArrays ()Ljava/util/List;
+	public static final fun extractJsonFloatArrays (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/awakekt/awake/core/io/ExtractedJsonFloatArrays;
+	public static final fun parseJsonFloatArray (Ljava/lang/CharSequence;II)[F
+	public static synthetic fun parseJsonFloatArray$default (Ljava/lang/CharSequence;IIILjava/lang/Object;)[F
+	public static final fun withExtractedJsonFloatArrays (Ljava/util/List;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
+}
+
+public final class com/awakekt/awake/core/io/JsonFloatArrayScope_desktopKt {
+	public static final fun getExtractedJsonFloatArrays ()Ljava/util/List;
+	public static final fun setExtractedJsonFloatArrays (Ljava/util/List;)V
 }
 
 public final class com/awakekt/awake/core/io/OverlayFileSystem : com/awakekt/awake/core/io/FileSystem {

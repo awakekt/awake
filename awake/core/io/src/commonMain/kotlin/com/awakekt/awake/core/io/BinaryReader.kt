@@ -136,13 +136,27 @@ class BinaryReader(
         }
     }
 
+    private fun requireRangeAt(offset: Int, length: Int) {
+        require(offset in 0..bytes.size) { "startOffset must be within the byte buffer." }
+        val available = bytes.size - offset
+        if (length > available) {
+            throw IndexOutOfBoundsException(
+                "Need $length bytes at offset $offset, but only $available remain.",
+            )
+        }
+    }
+
     /**
      * Reads a 16-bit signed integer in little-endian byte order at the specified [offset].
      *
      * @param offset Absolute byte offset from which to read.
      * @return The 16-bit signed integer.
      */
-    fun readShortLeAt(offset: Int): Int = BinaryReader(bytes, offset).readShortLe()
+    fun readShortLeAt(offset: Int): Int {
+        requireRangeAt(offset, 2)
+        return (bytes[offset].toInt() and 0xFF) or
+            (bytes[offset + 1].toInt() shl 8)
+    }
 
     /**
      * Reads a 32-bit signed integer in little-endian byte order at the specified [offset].
@@ -150,7 +164,13 @@ class BinaryReader(
      * @param offset Absolute byte offset from which to read.
      * @return The 32-bit signed integer.
      */
-    fun readIntLeAt(offset: Int): Int = BinaryReader(bytes, offset).readIntLe()
+    fun readIntLeAt(offset: Int): Int {
+        requireRangeAt(offset, 4)
+        return (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+    }
 
     /**
      * Reads a 16-bit unsigned integer in little-endian byte order at the specified [offset].
@@ -158,7 +178,7 @@ class BinaryReader(
      * @param offset Absolute byte offset from which to read.
      * @return The unsigned 16-bit integer.
      */
-    fun readUnsignedShortLeAt(offset: Int): Int = BinaryReader(bytes, offset).readUnsignedShortLe()
+    fun readUnsignedShortLeAt(offset: Int): Int = readShortLeAt(offset) and 0xFFFF
 
     /**
      * Reads a 32-bit unsigned integer in little-endian byte order at the specified [offset].
@@ -166,7 +186,7 @@ class BinaryReader(
      * @param offset Absolute byte offset from which to read.
      * @return The unsigned 32-bit integer as a Long.
      */
-    fun readUnsignedIntLeAt(offset: Int): Long = BinaryReader(bytes, offset).readUnsignedIntLe()
+    fun readUnsignedIntLeAt(offset: Int): Long = readIntLeAt(offset).toLong() and 0xFFFF_FFFFL
 
     /**
      * Reads a 32-bit IEEE 754 floating-point number in little-endian byte order at the specified [offset].
@@ -174,5 +194,5 @@ class BinaryReader(
      * @param offset Absolute byte offset from which to read.
      * @return The 32-bit float value.
      */
-    fun readFloatLeAt(offset: Int): Float = BinaryReader(bytes, offset).readFloatLe()
+    fun readFloatLeAt(offset: Int): Float = Float.fromBits(readIntLeAt(offset))
 }
