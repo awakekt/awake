@@ -63,11 +63,15 @@ internal class ShadowCasterFolding {
 }
 
 /**
- * What a shadow depth pass of an opaque draw reads: the mesh, its material's depth binding, the
- * cull mode and the vertex animation. Not the extras, tint or fade the colour pass reads.
+ * What a shadow depth pass of an opaque draw reads: the mesh, the cull mode and the vertex
+ * animation. Opaque depth-only shaders have an empty fragment stage and sample no material
+ * textures, so copies of the same mesh carrying different opaque materials cast identical shadows
+ * and fold into one instanced caster. Masked (`AlphaMode.Masked`) and transparent draws are
+ * excluded by [folds] so alpha-tested foliage keeps its own material texture.
  */
 private object DepthCasterFold : FoldRule {
     override val keepsOthers = false
+    override val keysOrderByMaterial = false
 
     override fun folds(draw: RenderDrawCommand, instances: Boolean): Boolean =
         !draw.transparent &&
@@ -81,10 +85,9 @@ private object DepthCasterFold : FoldRule {
 
     override fun alike(first: RenderDrawCommand, second: RenderDrawCommand, tints: Boolean): Boolean =
         first.mesh === second.mesh &&
-            first.material === second.material &&
             first.cullMode == second.cullMode &&
             first.vertexAnimation.sameAnimation(second.vertexAnimation) &&
             first.timeSeconds == second.timeSeconds
 
-    override fun hash(draw: RenderDrawCommand): Int = draw.mesh.hashCode() * 31 + draw.material.hashCode()
+    override fun hash(draw: RenderDrawCommand): Int = draw.mesh.hashCode() * 31 + draw.cullMode.hashCode()
 }

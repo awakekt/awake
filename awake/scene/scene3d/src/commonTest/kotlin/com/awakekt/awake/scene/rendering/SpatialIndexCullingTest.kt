@@ -27,7 +27,9 @@ import com.awakekt.awake.render.renderer.Renderer
 import com.awakekt.awake.render.texture.PbrTextureSet
 import com.awakekt.awake.render.texture.RenderTarget
 import com.awakekt.awake.render.texture.TextureAsset
+import com.awakekt.awake.scene.core.transform.StaticTransform
 import com.awakekt.awake.scene.core.transform.Transform
+import com.awakekt.awake.scene.core.transform.TransformSystem
 import com.awakekt.awake.scene.rendering.Camera
 import com.awakekt.awake.scene.rendering.RenderSystem3D
 import com.awakekt.awake.scene.rendering.mesh.MeshBounds
@@ -113,6 +115,115 @@ class SpatialIndexCullingTest {
             "Nothing reports a destroyed entity, so the index reconciles against the live set -- " +
                 "without that, every query keeps returning an entity that no longer exists.",
         )
+    }
+
+    @Test
+    fun staticAndDynamicEntitiesStayAccurateAcrossTransformVersionsAndEntityRecycle() {
+        val world = worldWithCamera()
+        val staticEntity = world.create().also { entity ->
+            world.add(entity, Transform(position = Vec3f(0f, 0f, 0f)))
+            world.add(entity, StaticTransform)
+            world.add(entity, MeshRenderer(fakeMesh(), fakeMaterial()))
+            world.add(entity, MeshBounds(Aabb(Vec3f(-1f, -1f, -1f), Vec3f(1f, 1f, 1f))))
+        }
+        val movingEntity = world.create().also { entity ->
+            world.add(entity, Transform(position = Vec3f(0f, 0f, FAR_BEHIND)))
+            world.add(entity, MeshRenderer(fakeMesh(), fakeMaterial()))
+            world.add(entity, MeshBounds(Aabb(Vec3f(-1f, -1f, -1f), Vec3f(1f, 1f, 1f))))
+        }
+        val transforms = TransformSystem()
+        val index = SpatialIndexSystem()
+        val renderer = RecordingRenderer()
+        val render = RenderSystem3D(renderer)
+
+        transforms.update(world, DELTA)
+        index.update(world, DELTA)
+        render.update(world, DELTA)
+        assertEquals(1, renderer.lastDrawCalls.size, "only the static prop starts in view")
+
+        // Moving entity enters view via TransformSystem (bumping worldVersion); unchanged static stays visible.
+        requireNotNull(world.get<Transform>(movingEntity)).position.set(0f, 0f, -2f)
+        transforms.update(world, DELTA)
+        index.update(world, DELTA)
+        render.update(world, DELTA)
+        assertEquals(2, renderer.lastDrawCalls.size, "both static and newly moved entity must draw")
+
+        // Destroy static entity and immediately spawn a new one at a different location reusing its id.
+        world.destroy(staticEntity)
+        val replacement = world.create().also { entity ->
+            world.add(entity, Transform(position = Vec3f(0f, 0f, FAR_BEHIND)))
+            world.add(entity, StaticTransform)
+            world.add(entity, MeshRenderer(fakeMesh(), fakeMaterial()))
+            world.add(entity, MeshBounds(Aabb(Vec3f(-1f, -1f, -1f), Vec3f(1f, 1f, 1f))))
+        }
+        assertEquals(staticEntity.id, replacement.id, "entity arena must recycle the destroyed slot")
+        transforms.update(world, DELTA)
+        index.update(world, DELTA)
+        render.update(world, DELTA)
+        assertEquals(1, renderer.lastDrawCalls.size, "recycled entity placed behind camera must not inherit old static bounds")
+    }
+
+    @Test
+    fun externalGridRemoveReindexesStaticEntityOnNextUpdate() {
+        val world = worldWithCamera()
+        val first = world.create().also { entity ->
+            world.add(entity, Transform(position = Vec3f(0f, 0f, 0f)))
+            world.add(entity, StaticTransform)
+            world.add(entity, MeshRenderer(fakeMesh(), fakeMaterial()))
+            world.add(entity, MeshBounds(Aabb(Vec3f(-1f, -1f, -1f), Vec3f(1f, 1f, 1f))))
+        }
+        world.create().also { entity ->
+            world.add(entity, Transform(position = Vec3f(4f, 0f, 0f)))
+            world.add(entity, StaticTransform)
+            world.add(entity, MeshRenderer(fakeMesh(), fakeMaterial()))
+            world.add(entity, MeshBounds(Aabb(Vec3f(-1f, -1f, -1f), Vec3f(1f, 1f, 1f))))
+        }
+        val transforms = TransformSystem()
+        val index = SpatialIndexSystem()
+        val renderer = RecordingRenderer()
+        val render = RenderSystem3D(renderer)
+
+        transforms.update(world, DELTA)
+        index.update(world, DELTA)
+        render.update(world, DELTA)
+        assertEquals(2, renderer.lastDrawCalls.size)
+
+        // Simulate external mutation removing one entity from the shared SpatialGrid.
+        val grid = requireNotNull(world.findSpatialIndex()).grid.core
+        grid.remove(first.id)
+        assertEquals(1, grid.size)
+
+        index.update(world, DELTA)
+        render.update(world, DELTA)
+        assertEquals(2, grid.size, "SpatialIndexSystem must detect external grid.remove() drift and re-insert")
+        assertEquals(2, renderer.lastDrawCalls.size, "externally removed static entity must draw again after reconciliation")
+    }
+
+    @Test
+    fun closeClearsTrackingAndAllowsSubsequentUpdates() {
+        val world = worldWithCamera()
+        world.create().also { entity ->
+            world.add(entity, Transform(position = Vec3f(0f, 0f, 0f)))
+            world.add(entity, StaticTransform)
+            world.add(entity, MeshRenderer(fakeMesh(), fakeMaterial()))
+            world.add(entity, MeshBounds(Aabb(Vec3f(-1f, -1f, -1f), Vec3f(1f, 1f, 1f))))
+        }
+        val transforms = TransformSystem()
+        val system = SpatialIndexSystem()
+        val closeable: AutoCloseable = system
+        val renderer = RecordingRenderer()
+        val render = RenderSystem3D(renderer)
+
+        transforms.update(world, DELTA)
+        system.update(world, DELTA)
+        closeable.close()
+
+        val grid = requireNotNull(world.findSpatialIndex()).grid.core
+        grid.clear()
+        system.update(world, DELTA)
+        render.update(world, DELTA)
+        assertEquals(1, grid.size, "update() after close() must cleanly re-index live entities")
+        assertEquals(1, renderer.lastDrawCalls.size)
     }
 
     /**

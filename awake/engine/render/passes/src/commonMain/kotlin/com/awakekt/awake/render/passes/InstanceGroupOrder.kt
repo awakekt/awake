@@ -41,10 +41,15 @@ internal class InstanceGroupOrder {
      * Calls [emit] with each of [groups]' first [count], in place order, then frees the places no
      * group took this frame.
      */
-    inline fun emit(groups: List<InstanceGroup>, count: Int, emit: (InstanceGroup) -> Unit) {
+    inline fun emit(
+        groups: List<InstanceGroup>,
+        count: Int,
+        keyMaterial: Boolean = true,
+        emit: (InstanceGroup) -> Unit,
+    ) {
         if (emitted.size < count) emitted = IntArray(maxOf(count, emitted.size * 2))
         for (index in 0 until count) {
-            groups[index].place = placeOf(groups[index])
+            groups[index].place = placeOf(groups[index], keyMaterial)
             emitted[index] = index
         }
         sortByPlace(groups, count)
@@ -69,23 +74,24 @@ internal class InstanceGroupOrder {
 
     /** The place of [group]'s batch key, taken now if no earlier group had it. */
     @PublishedApi
-    internal fun placeOf(group: InstanceGroup): Int {
+    internal fun placeOf(group: InstanceGroup, keyMaterial: Boolean = true): Int {
         val draw = group.members[0]
+        val material = if (keyMaterial) draw.material else null
         if (placeCount * 2 >= table.size) rebuildTable(table.size * 2)
         val mask = table.size - 1
-        var slot = keyHash(draw.mesh, draw.material, group.tints, draw.cullMode, draw.alphaMode) and mask
+        var slot = keyHash(draw.mesh, material, group.tints, draw.cullMode, draw.alphaMode) and mask
         while (true) {
             val stored = table[slot]
             if (stored == 0) break
             val place = places[stored - 1]
-            if (place.holds(draw.mesh, draw.material, group.tints, draw.cullMode, draw.alphaMode)) {
+            if (place.holds(draw.mesh, material, group.tints, draw.cullMode, draw.alphaMode)) {
                 place.seen = true
                 return stored - 1
             }
             slot = (slot + 1) and mask
         }
         if (placeCount == places.size) places += Place()
-        places[placeCount].set(draw.mesh, draw.material, group.tints, draw.cullMode, draw.alphaMode)
+        places[placeCount].set(draw.mesh, material, group.tints, draw.cullMode, draw.alphaMode)
         table[slot] = ++placeCount
         return placeCount - 1
     }
@@ -132,11 +138,11 @@ internal class InstanceGroupOrder {
         var alphaMode = AlphaMode.Opaque
         var seen = false
 
-        fun holds(mesh: GpuMesh, material: GpuMaterial, tints: Boolean, cullMode: CullMode, alphaMode: AlphaMode) =
+        fun holds(mesh: GpuMesh, material: GpuMaterial?, tints: Boolean, cullMode: CullMode, alphaMode: AlphaMode) =
             this.mesh === mesh && this.material === material && this.tints == tints &&
                 this.cullMode == cullMode && this.alphaMode == alphaMode
 
-        fun set(mesh: GpuMesh, material: GpuMaterial, tints: Boolean, cullMode: CullMode, alphaMode: AlphaMode) {
+        fun set(mesh: GpuMesh, material: GpuMaterial?, tints: Boolean, cullMode: CullMode, alphaMode: AlphaMode) {
             this.mesh = mesh
             this.material = material
             this.tints = tints

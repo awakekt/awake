@@ -139,6 +139,9 @@ internal interface FoldRule {
     /** Whether a draw the rule does not fold is kept in the output as it is. */
     val keepsOthers: Boolean
 
+    /** Whether group place ordering includes material identity; false for material-agnostic depth casters. */
+    val keysOrderByMaterial: Boolean get() = true
+
     fun folds(draw: RenderDrawCommand, instances: Boolean): Boolean
 
     /** Whether [draw] folds as a single posed skinned draw when [skinnedInstances] is true. */

@@ -5,7 +5,6 @@
  */
 package com.awakekt.awake.scene.rendering
 
-import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.math.ClipSpace
 import com.awakekt.awake.ecs.World
 import com.awakekt.awake.render.command.GpuDrawPreparationContext
@@ -19,7 +18,6 @@ import com.awakekt.awake.render.passes.SceneDrawStats
 import com.awakekt.awake.render.passes.ScenePassCompiler
 import com.awakekt.awake.render.passes.ScenePassScratch
 import com.awakekt.awake.render.passes.ShadowCasterVolume
-import com.awakekt.awake.render.pipeline.CullMode
 import com.awakekt.awake.render.pipeline.EffectQuality
 import com.awakekt.awake.render.renderer.AntiAliasing
 import com.awakekt.awake.render.renderer.RenderDrawStage
@@ -213,13 +211,16 @@ private fun ArrayList<RenderDrawCommand>.append(draws: List<RenderDrawCommand>) 
 }
 
 /**
- * Counts the requests [delegate] rejects.
+ * Counts the requests [delegate] rejects while delegating every backend capability query
+ * (`canInstance`, `canInstanceSkinned`, `canTintInstances`, `clampsShadowDepth`,
+ * `redrawsPreparedFrames`) directly to [delegate] so no capability can fall back to the
+ * interface's default.
  *
  * Counted here because the requests it sees are the ones instancing produced. Comparing the
  * extracted draws with the resolved ones instead reported every entity folded into a batch as
  * unresolved.
  */
-private class RejectionCountingPreparer(private val delegate: GpuDrawPreparer) : GpuDrawPreparer {
+private class RejectionCountingPreparer(private val delegate: GpuDrawPreparer) : GpuDrawPreparer by delegate {
     var rejected = 0
 
     override fun prepare(
@@ -227,17 +228,4 @@ private class RejectionCountingPreparer(private val delegate: GpuDrawPreparer) :
         sourceIndex: Int,
         context: GpuDrawPreparationContext,
     ): GpuResolvedDraw? = delegate.prepare(request, sourceIndex, context).also { if (it == null) rejected += 1 }
-
-    override fun canInstance(format: VertexFormat): Boolean = delegate.canInstance(format)
-
-    // Forwarded, or the interface's default answers for unculled copies only, and copies of a
-    // back-culled prop never reach the back-culled instanced pipeline the backend built for them.
-    override fun canInstance(format: VertexFormat, cullMode: CullMode): Boolean = delegate.canInstance(format, cullMode)
-
-    // Forwarded too, or the compiler sees the interface's defaults rather than the backend's.
-    override val clampsShadowDepth: Boolean get() = delegate.clampsShadowDepth
-
-    override val redrawsPreparedFrames: Boolean get() = delegate.redrawsPreparedFrames
-
-    override fun canTintInstances(format: VertexFormat, cullMode: CullMode): Boolean = delegate.canTintInstances(format, cullMode)
 }

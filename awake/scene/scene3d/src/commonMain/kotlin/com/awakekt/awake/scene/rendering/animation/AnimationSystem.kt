@@ -8,6 +8,7 @@ package com.awakekt.awake.scene.rendering.animation
 import com.awakekt.awake.core.animation.AnimationPlayer
 import com.awakekt.awake.core.animation.DualQuaternionSkinning
 import com.awakekt.awake.core.animation.SkinningMode
+import com.awakekt.awake.ecs.FamilySpec
 import com.awakekt.awake.ecs.System
 import com.awakekt.awake.ecs.World
 import com.awakekt.awake.ecs.componentType
@@ -20,6 +21,9 @@ import com.awakekt.awake.scene.rendering.mesh.DetailPins
 /**
  * Advances scene animation before rendering reads [SkinnedPose]. Register before
  * [RenderSystem3D] and after any system that selects clips for the current frame.
+ *
+ * Entities carrying [ModularCharacterComponent] are excluded here because [ModularSkeletalSystem]
+ * owns their clock, culling, update-rate throttling, and shared pose palette.
  *
  * A model the renderer culled last frame, and drew nowhere, only advances its clock: its pose is
  * computed again once it is drawn. One drawn after being culled shows its old pose for one frame,
@@ -67,7 +71,7 @@ class AnimationSystem(
             return
         }
         val pins = detailPins.attach(world)
-        world.family(ANIMATOR, SKINNED_POSE).forEach { entity, animator, skinnedPose ->
+        world.family(ANIMATOR_CLASS, SKINNED_POSE_CLASS, EXCLUDE_MODULAR).forEach { entity, animator, skinnedPose ->
             val unseen = skinnedPose.culled && !skinnedPose.drawn
             skinnedPose.culled = false
             skinnedPose.drawn = false
@@ -97,7 +101,7 @@ class AnimationSystem(
         world.family(SOCKET).forEach { _, socket ->
             if (socket.enabled) world.get(socket.targetEntity, SKINNED_POSE)?.boneRead = true
         }
-        world.family(ANIMATOR, SKINNED_POSE).forEach { entity, animator, skinnedPose ->
+        world.family(ANIMATOR_CLASS, SKINNED_POSE_CLASS, EXCLUDE_MODULAR).forEach { entity, animator, skinnedPose ->
             val read = skinnedPose.boneRead || world.has(entity, POSED_WITHOUT_RENDERER)
             skinnedPose.boneRead = false
             if (read) pose(animator, skinnedPose, delta) else animator.player.advance(delta)
@@ -125,7 +129,9 @@ class AnimationSystem(
     }
 
     private companion object {
-        val ANIMATOR = componentType<Animator>()
+        val ANIMATOR_CLASS = Animator::class
+        val SKINNED_POSE_CLASS = SkinnedPose::class
+        val EXCLUDE_MODULAR = FamilySpec.exclude(ModularCharacterComponent::class)
         val SKINNED_POSE = componentType<SkinnedPose>()
         val SOCKET = componentType<SocketAttachmentComponent>()
         val POSED_WITHOUT_RENDERER = componentType<PosedWithoutRenderer>()
