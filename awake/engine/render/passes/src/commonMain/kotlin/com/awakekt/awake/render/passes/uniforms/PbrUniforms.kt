@@ -329,7 +329,7 @@ internal fun applyTexturedChannelMask(payload: FloatArray, channelMask: Int): Fl
 
 /**
  * Textured PBR payload for a skinned-instanced draw whose `extraUniformFloats` carries either
- * `SkinnedInstanceBatching`'s 4-float `[metallic, roughness, 0, 0]` shared factors or an empty
+ * `SkinnedInstanceBatching`'s 4-float `[metallic, roughness, 0, unlit]` shared factors or an empty
  * array (bare joint palettes, defaulting to `roughness = 1.0` matching `skinnedDrawBlockFloats`).
  */
 internal fun skinnedInstancedTexturedPayload(
@@ -342,15 +342,19 @@ internal fun skinnedInstancedTexturedPayload(
     val output = into ?: FloatArray(layout.total)
     copyFloatRange(DEFAULT_PBR_TEXTURED_MATERIAL, output, layout.total, 0, 0)
     val pbrAt = TEXTURED_PBR_FACTORS_AT
+    val unlit: Boolean
     if (values.size >= PBR_MATERIAL_FLOATS) {
         output[pbrAt] = values[0]
         output[pbrAt + VEC4_Y] = values[1]
+        unlit = values[VEC4_W] > FLAG_ROUNDING
     } else {
         output[pbrAt] = DEFAULT_METALLIC_FACTOR
         output[pbrAt + VEC4_Y] = SKINNED_BARE_ROUGHNESS
+        unlit = false
     }
     output[pbrAt + VEC4_Z] = alphaCutoff
-    output[pbrAt + VEC4_W] = PbrChannelMask.encode(TexturedBlend.Covers.code, channelMask)
+    val blendCode = if (unlit) TexturedBlend.Unlit.code else TexturedBlend.Covers.code
+    output[pbrAt + VEC4_W] = PbrChannelMask.encode(blendCode, channelMask)
     return output
 }
 

@@ -13,18 +13,25 @@ import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.math.Vec4
 import com.awakekt.awake.render.command.SkinnedPaletteMetadata
 import com.awakekt.awake.render.material.Material
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.mesh.Mesh
 import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
+import com.awakekt.awake.render.passes.uniforms.TexturedBlend
 import com.awakekt.awake.render.passes.uniforms.drawBlockFloats
 import com.awakekt.awake.render.passes.uniforms.pbrMaterialFloats
 import com.awakekt.awake.render.passes.uniforms.planDrawBlockFloats
 import com.awakekt.awake.render.passes.uniforms.skinnedMaterialFloats
 import com.awakekt.awake.render.pipeline.AlphaMode
 import com.awakekt.awake.render.pipeline.CullMode
+import com.awakekt.awake.render.pipeline.DepthCasterKind
+import com.awakekt.awake.render.pipeline.DepthRenderKey
 import com.awakekt.awake.render.pipeline.InstancedDrawKind
+import com.awakekt.awake.render.pipeline.depthRenderKey
+import com.awakekt.awake.render.pipeline.usesSolidOpaquePipeline
 import com.awakekt.awake.render.renderer.UniformFields
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -402,6 +409,169 @@ class SkinnedInstanceBatchingTest {
         assertEquals(100L + MAX_SKINNED_BATCHED_INSTANCES, secondMeta.instanceRevisions!![secondMeta.instanceRevisionOffset])
     }
 
+    @Test
+    fun foldsUnlitOpaqueTexturedSkinnedDrawsAndPreservesSolidOpaqueAndChannelMask() {
+        val albedoOnlyMaterial = fakeMaterial(channelMask = PbrChannelMask.NONE)
+        val pbrAt = MaterialUniformLayouts.PbrTexturedDraw.offsetOf(UniformFields.PbrFactors)
+        val unlitOpaque = List(3) { i ->
+            texturedDraw(
+                material = albedoOnlyMaterial,
+                x = i.toFloat(),
+                poseOffset = i * 0.2f,
+                unlit = true,
+                metallic = 0.15f,
+                roughness = 0.8f,
+            )
+        }
+        val batched = batchInstances(unlitOpaque, noPlain, allowTexturedSkinned)
+        assertEquals(1, batched.size)
+        val draw = batched[0]
+        assertEquals(3, draw.instanceModels?.size)
+        assertEquals(1f, draw.extraUniformFloats[3])
+        assertTrue(draw.usesSolidOpaquePipeline(), "unlit opaque skinned batch must keep discard-free solidOpaque Early-Z")
+        assertEquals(DepthRenderKey(DepthCasterKind.SkinnedInstanced, AlphaMode.Opaque), draw.depthRenderKey())
+
+        val packed = draw.drawBlockFloats(
+            MaterialUniformLayouts.PbrTexturedDraw.total,
+            alphaToCoverageEnabled = false,
+            instancedKind = InstancedDrawKind.Skinned,
+        )
+        assertEquals(0.15f, packed[pbrAt])
+        assertEquals(0.8f, packed[pbrAt + 1])
+        assertEquals(0f, packed[pbrAt + 2])
+        assertEquals(PbrChannelMask.encode(TexturedBlend.Unlit.code, PbrChannelMask.NONE), packed[pbrAt + 3])
+    }
+
+    @Test
+    fun foldsUnlitMaskedTexturedSkinnedDrawsWithAlphaCutoffAndMaskedDepthKey() {
+        val pbrAt = MaterialUniformLayouts.PbrTexturedDraw.offsetOf(UniformFields.PbrFactors)
+        val unlitMasked = List(3) { i ->
+            texturedDraw(
+                x = i.toFloat(),
+                poseOffset = i * 0.2f,
+                unlit = true,
+                alphaMode = AlphaMode.Masked,
+                alphaCutoff = 0.5f,
+            )
+        }
+        val batched = batchInstances(unlitMasked, noPlain, allowTexturedSkinned)
+        assertEquals(1, batched.size)
+        val draw = batched[0]
+        assertEquals(3, draw.instanceModels?.size)
+        assertEquals(AlphaMode.Masked, draw.alphaMode)
+        assertEquals(0.5f, draw.alphaCutoff)
+        assertEquals(1f, draw.extraUniformFloats[3])
+        assertFalse(draw.usesSolidOpaquePipeline(), "masked skinned batch must route to alpha-tested pipeline")
+        assertEquals(DepthRenderKey(DepthCasterKind.SkinnedInstanced, AlphaMode.Masked), draw.depthRenderKey())
+
+        val packed = draw.drawBlockFloats(
+            MaterialUniformLayouts.PbrTexturedDraw.total,
+            alphaToCoverageEnabled = false,
+            instancedKind = InstancedDrawKind.Skinned,
+        )
+        assertEquals(0.5f, packed[pbrAt + 2])
+        assertEquals(PbrChannelMask.encode(TexturedBlend.Unlit.code, PbrChannelMask.ALL), packed[pbrAt + 3])
+
+        val stats = SceneDrawStats().also {
+            diagnoseInstanceFolds(unlitMasked, noPlain, it, canInstanceSkinned = allowTexturedSkinned)
+        }
+        assertEquals(1, stats.foldedDraws)
+        assertEquals(3, stats.foldedCopies)
+        assertEquals(0, stats.totalMisses)
+    }
+
+    @Test
+    fun separatesLitFromUnlitOpaqueFromMaskedAndDistinctAlphaCutoffs() {
+        val litOpaque = List(2) { i -> texturedDraw(x = i.toFloat(), poseOffset = i * 0.1f, unlit = false) }
+        val unlitOpaque = List(2) { i -> texturedDraw(x = i.toFloat(), poseOffset = i * 0.1f, unlit = true) }
+        val litMaskedHalf = List(2) { i ->
+            texturedDraw(x = i.toFloat(), poseOffset = i * 0.1f, unlit = false, alphaMode = AlphaMode.Masked, alphaCutoff = 0.5f)
+        }
+        val unlitMaskedHalf = List(2) { i ->
+            texturedDraw(x = i.toFloat(), poseOffset = i * 0.1f, unlit = true, alphaMode = AlphaMode.Masked, alphaCutoff = 0.5f)
+        }
+        val unlitMaskedHigh = List(2) { i ->
+            texturedDraw(x = i.toFloat(), poseOffset = i * 0.1f, unlit = true, alphaMode = AlphaMode.Masked, alphaCutoff = 0.75f)
+        }
+
+        assertEquals(SkinnedInstanceFold.hash(litOpaque[0]), SkinnedInstanceFold.hash(litOpaque[1]))
+        assertEquals(SkinnedInstanceFold.hash(unlitMaskedHalf[0]), SkinnedInstanceFold.hash(unlitMaskedHalf[1]))
+        assertFalse(SkinnedInstanceFold.alike(litOpaque[0], unlitOpaque[0]))
+        assertFalse(SkinnedInstanceFold.alike(unlitOpaque[0], unlitMaskedHalf[0]))
+        assertFalse(SkinnedInstanceFold.alike(unlitMaskedHalf[0], unlitMaskedHigh[0]))
+
+        val combined = litOpaque + unlitOpaque + litMaskedHalf + unlitMaskedHalf + unlitMaskedHigh
+        val batched = batchInstances(combined, noPlain, allowTexturedSkinned)
+
+        assertEquals(5, batched.size)
+        assertTrue(batched.all { it.instanceModels?.size == 2 && it.instanceJointPalettes?.size == 2 })
+    }
+
+    @Test
+    fun keepsTransparentEmissiveReflectiveTexturedAndUnlitMaskedUntexturedDrawsSingle() {
+        val transparentOpaque = List(2) { i ->
+            texturedDraw(x = i.toFloat(), poseOffset = i.toFloat(), unlit = true).copy(transparent = true)
+        }
+        val transparentMasked = List(2) { i ->
+            texturedDraw(x = i.toFloat(), poseOffset = i.toFloat(), unlit = true, alphaMode = AlphaMode.Masked, alphaCutoff = 0.5f)
+                .copy(transparent = true)
+        }
+        val emissive = List(2) { i ->
+            texturedDraw(x = i.toFloat(), poseOffset = i.toFloat(), unlit = true, emissive = Color(0.5f, 0f, 0f, 0f))
+        }
+        val reflective = List(2) { i ->
+            texturedDraw(x = i.toFloat(), poseOffset = i.toFloat(), unlit = true, reflectance = 0.5f)
+        }
+        val unlitUntextured = List(2) { i ->
+            texturedDraw(mesh = skinnedMesh, x = i.toFloat(), poseOffset = i.toFloat(), unlit = true)
+        }
+        val maskedUntextured = List(2) { i ->
+            RenderDrawCommand(
+                mesh = skinnedMesh,
+                material = material,
+                alphaMode = AlphaMode.Masked,
+                alphaCutoff = 0.5f,
+                extraUniformFloats = palette(i.toFloat()),
+            )
+        }
+
+        assertEquals(2, batchInstances(transparentOpaque, noPlain, allowTexturedSkinned).size)
+        assertEquals(2, batchInstances(transparentMasked, noPlain, allowTexturedSkinned).size)
+        assertEquals(2, batchInstances(emissive, noPlain, allowTexturedSkinned).size)
+        assertEquals(2, batchInstances(reflective, noPlain, allowTexturedSkinned).size)
+        assertEquals(2, batchInstances(unlitUntextured, noPlain, allowSkinned).size)
+        assertEquals(2, batchInstances(maskedUntextured, noPlain, allowSkinned).size)
+    }
+
+    private fun texturedDraw(
+        mesh: Mesh = texturedSkinnedMesh,
+        material: Material = this.material,
+        x: Float,
+        poseOffset: Float,
+        unlit: Boolean = false,
+        alphaMode: AlphaMode = AlphaMode.Opaque,
+        alphaCutoff: Float = 0f,
+        metallic: Float = 0.2f,
+        roughness: Float = 0.6f,
+        emissive: Color = Color(0f, 0f, 0f, 0f),
+        reflectance: Float = 0f,
+    ): RenderDrawCommand = RenderDrawCommand(
+        mesh = mesh,
+        material = material,
+        model = Mat4().translate(x, 0f, 0f),
+        alphaMode = alphaMode,
+        alphaCutoff = alphaCutoff,
+        extraUniformFloats = skinnedMaterialFloats(
+            palette = palette(poseOffset),
+            baseColorFactor = Color.White,
+            emissiveFactor = emissive,
+            unlit = unlit,
+            metallic = metallic,
+            roughness = roughness,
+            reflectance = reflectance,
+        ),
+    )
+
     private fun palette(yOffset: Float): FloatArray = Mat4().data + Mat4().translate(0f, yOffset, 0f).data
 
     private fun fakeMesh(format: VertexFormat) = object : Mesh {
@@ -410,7 +580,8 @@ class SkinnedInstanceBatchingTest {
         override fun destroy() = Unit
     }
 
-    private fun fakeMaterial() = object : Material {
+    private fun fakeMaterial(channelMask: Int = PbrChannelMask.ALL) = object : Material {
+        override val pbrChannelMask: Int = channelMask
         override fun updateUniformBuffer(uniformFloats: FloatArray) = Unit
         override fun destroy() = Unit
     }
