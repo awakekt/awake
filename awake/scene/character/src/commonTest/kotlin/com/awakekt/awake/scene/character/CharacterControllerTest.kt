@@ -408,6 +408,77 @@ class CharacterControllerTest {
         assertFalse(arena.ground.grounded)
     }
 
+    @Test
+    fun standingHeldJumpLandsIntoIdleAndDoesNotBounce() = runTest {
+        val arena = arena(jumpSpeed = 5f)
+        arena.run(STEPS)
+        val groundY = arena.position.y
+        val rig = RigHarness(arena)
+        rig.step(10)
+        assertEquals("stand", rig.playing)
+
+        // Hold jump continuously while standing still well past the full jump arc.
+        arena.intent.jump = true
+        var sawLand = false
+        var sawAirborne = false
+        var bouncedAfterLanding = false
+        var landed = false
+        repeat(120) {
+            val clip = rig.step(1).single()
+            if (clip == "land") sawLand = true
+            if (!arena.ground.grounded) {
+                sawAirborne = true
+                if (landed) bouncedAfterLanding = true
+            } else if (sawAirborne) {
+                landed = true
+            }
+        }
+
+        assertTrue(sawAirborne, "standing jump must leave the ground")
+        assertTrue(landed, "standing held jump must land cleanly")
+        assertFalse(bouncedAfterLanding, "holding jump while standing must not pogo-hop on touchdown")
+        assertTrue(sawLand, "standing held jump plays the land clip on touchdown")
+        assertTrue(arena.character.jumpWasHeld, "jumpWasHeld stays true while jump remains held")
+        assertEquals(groundY, arena.position.y, GROUND_TOLERANCE)
+        assertEquals("stand", rig.playing, "standing held jump settles cleanly back into idle")
+    }
+
+    @Test
+    fun jumpWasHeldSurvivesTeleportAndSupportsReplaySnapshotRestore() = runTest {
+        val arena = arena(jumpSpeed = 5f)
+        arena.run(STEPS)
+        val groundY = arena.position.y
+
+        // Launch a jump while holding jump.
+        arena.intent.jump = true
+        arena.run(2)
+        assertFalse(arena.ground.grounded)
+        assertTrue(arena.character.jumpWasHeld)
+
+        // Reconciliation/respawn teleports must preserve jumpWasHeld.
+        val transform = arena.world.get<Transform>(arena.player)!!
+        arena.character.teleport(transform, Vec3f(1f, arena.position.y, 0f))
+        assertTrue(arena.character.jumpWasHeld, "teleport must not clear jumpWasHeld")
+
+        // Snapshot jumpWasHeld before a synthetic missing-input tick (intent.jump = false) clears it,
+        // then restore jumpWasHeld before touchdown so held jump lands cleanly instead of re-jumping.
+        val savedJumpHeld = arena.character.jumpWasHeld
+        arena.intent.jump = false
+        arena.run(1)
+        assertFalse(arena.character.jumpWasHeld)
+        arena.character.jumpWasHeld = savedJumpHeld
+        arena.intent.jump = true
+        arena.run(90)
+        assertTrue(arena.ground.grounded, "restoring jumpWasHeld across a missing-input tick prevents touchdown re-jump")
+        assertEquals(groundY, arena.position.y, GROUND_TOLERANCE)
+
+        // Clearing jumpWasHeld lets a bunched release+press edge launch immediately on the next step.
+        arena.character.jumpWasHeld = false
+        arena.intent.jump = true
+        arena.run(1)
+        assertFalse(arena.ground.grounded, "clearing jumpWasHeld allows an explicit rising-edge jump to launch")
+    }
+
     private suspend fun arena(jumpSpeed: Float): Arena {
         val world = World()
         SceneLoader.decode(scene(jumpSpeed)).instantiate(world = world, componentRegistry = registry)

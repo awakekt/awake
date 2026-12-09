@@ -82,7 +82,17 @@ class CharacterController(
             value?.staticLayer = staticLayer
         }
     internal var verticalVelocity: Float = 0f
-    internal var jumpWasHeld: Boolean = false
+
+    /**
+     * Whether [com.awakekt.awake.scene.controls.movement.MovementControl.jump] was held on the
+     * previous step: [CharacterControllerSystem] requires a release before launching another
+     * grounded jump, so holding jump through touchdown lands cleanly instead of pogo-hopping.
+     *
+     * Exposed as run-time state (like [motionMode] and [steppedYaw], not saved with the scene) so
+     * authoritative servers and rollback/replay code can snapshot, restore, or preserve held-jump
+     * state across missing-input ticks and bunched input edges without client/server desync.
+     */
+    var jumpWasHeld: Boolean = false
 
     /**
      * How it moves: [CharacterMotionMode.Grounded], walking, or [CharacterMotionMode.Free], moved
