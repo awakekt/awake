@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.vulkan.material
 
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.passes.DrawUniformInputs
 import com.awakekt.awake.render.pipeline.FRAME_UNIFORM_BINDING
 import com.awakekt.awake.render.pipeline.GroupBindings
@@ -66,6 +67,10 @@ class Material internal constructor(
     private val device get() = graphicsDevice.device
     internal var onDestroy: (() -> Unit)? = null
     private var destroyed = false
+
+    /** Bitmask of optional PBR maps bound on this material beyond baseColor. */
+    override var pbrChannelMask: Int = PbrChannelMask.ALL
+        internal set
 
     /** Whether [destroy] has already retired this material's Vulkan resources. */
     internal val isDestroyed: Boolean get() = destroyed

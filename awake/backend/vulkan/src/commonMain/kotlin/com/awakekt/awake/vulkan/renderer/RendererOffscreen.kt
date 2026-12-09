@@ -8,6 +8,7 @@ package com.awakekt.awake.vulkan.renderer
 import com.awakekt.awake.core.geometry.MeshGeometry
 import com.awakekt.awake.render.capture.FramebufferAttachment
 import com.awakekt.awake.render.capture.FramebufferAttachmentData
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.texture.PbrTextureSet
 import com.awakekt.awake.render.texture.RenderTarget
 import com.awakekt.awake.render.texture.TextureAsset
@@ -50,6 +51,7 @@ internal fun Renderer.performCreateMaterial(
 ): RenderMaterial {
     require(texture == null || renderTarget == null) { "Pass at most one of texture/renderTarget." }
     val material = Material.createSharedLayout(graphicsDevice, uniformFloatCount)
+    material.pbrChannelMask = PbrChannelMask.from(pbrTextures)
     val ownedTextures = ArrayList<Texture>(MAX_MATERIAL_TEXTURES)
     val pbrViews = pbrImageViews(pbrTextures, ownedTextures)
     if (renderTarget != null) {

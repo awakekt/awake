@@ -155,7 +155,7 @@ class ModularSkeletalSystem(private val hasRenderer: Boolean) : Family2System<Mo
         if (skinnedPose == null) {
             val pose = player.update(delta)
             // Adding SkinnedPose does not change the (character, animator) family being walked.
-            world.add(entity, SkinnedPose(pose.jointPalette(skin)))
+            world.add(entity, SkinnedPose(pose.jointPalette(skin)).also(SkinnedPose::markPoseDirty))
             return
         }
         val palette = skinnedPose.jointPalette
@@ -170,6 +170,7 @@ class ModularSkeletalSystem(private val hasRenderer: Boolean) : Family2System<Mo
         } else {
             pose.jointPalette(skin, mode)
         }
+        skinnedPose.markPoseDirty()
     }
 
     override fun update(world: World, delta: Float) = runTick(world, delta) { entity, first, second ->

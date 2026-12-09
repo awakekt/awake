@@ -250,6 +250,7 @@ internal class InstanceGroup {
         models.clear()
         for (index in 0 until members.size) models += members[index].model
         val palettes = groupSkinned.palettesOf(members)
+        val revisions = groupSkinned.revisionsOf(members)
         val colors = groupSkinned.colorsOf(members)
         val sharedExtras = groupSkinned.sharedExtras(members[0])
         var chunk = 0
@@ -258,8 +259,10 @@ internal class InstanceGroup {
             val to = min(from + MAX_SKINNED_BATCHED_INSTANCES, models.size)
             val whole = from == 0 && to == models.size
             val chunkModels = if (whole) models else models.subList(from, to)
-            val draw = instancedChunk(chunk++, from, to, chunkModels)
+            val chunkIndex = chunk++
+            val draw = instancedChunk(chunkIndex, from, to, chunkModels)
             draw.instanceJointPalettes = if (whole) palettes else palettes.subList(from, to)
+            draw.skinnedPaletteMetadata = revisions?.let { groupSkinned.chunkMetadata(chunkIndex, it, from) }
             draw.instanceColors = colors?.let { if (whole) it else it.subList(from, to) }
             draw.extraUniformFloats = sharedExtras
             out += draw

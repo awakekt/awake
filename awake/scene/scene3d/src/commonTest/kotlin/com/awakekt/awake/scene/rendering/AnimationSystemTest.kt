@@ -18,11 +18,13 @@ import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Quat
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.ecs.World
+import com.awakekt.awake.render.command.NO_PALETTE_REVISION
 import com.awakekt.awake.scene.rendering.animation.AnimationSystem
 import com.awakekt.awake.scene.rendering.animation.Animator
 import com.awakekt.awake.scene.rendering.animation.SkinnedPose
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class AnimationSystemTest {
     @Test
@@ -54,8 +56,18 @@ class AnimationSystemTest {
         world.add(entity, Animator(player, skin))
         world.add(entity, SkinnedPose(FloatArray(16)))
 
-        AnimationSystem().update(world, delta = 0f)
+        val pose = requireNotNull(world.get<SkinnedPose>(entity))
+        assertEquals(NO_PALETTE_REVISION, pose.poseRevision)
 
-        assertEquals(4f, requireNotNull(world.get<SkinnedPose>(entity)).jointPalette[12])
+        val system = AnimationSystem()
+        system.update(world, delta = 0f)
+
+        assertEquals(4f, pose.jointPalette[12])
+        val firstRevision = pose.poseRevision
+        assertTrue(firstRevision > 0L, "posing must assign a tracked monotonic poseRevision")
+
+        // Held single-keyframe clip returns early without rewriting the palette -> revision stays steady.
+        system.update(world, delta = 0.016f)
+        assertEquals(firstRevision, pose.poseRevision, "held pose must keep poseRevision unchanged")
     }
 }

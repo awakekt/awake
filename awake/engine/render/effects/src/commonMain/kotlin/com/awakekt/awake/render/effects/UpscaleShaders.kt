@@ -24,7 +24,7 @@ import com.awakekt.awake.asset.shaderdsl.sampler
 import com.awakekt.awake.asset.shaderdsl.shader
 import com.awakekt.awake.asset.shaderdsl.sqrt
 import com.awakekt.awake.asset.shaderdsl.texture2d
-import com.awakekt.awake.asset.shaderdsl.textureSample
+import com.awakekt.awake.asset.shaderdsl.textureSampleLevel
 import com.awakekt.awake.asset.shaderdsl.times
 import com.awakekt.awake.asset.shaderdsl.vec2
 import com.awakekt.awake.asset.shaderdsl.vec3
@@ -106,12 +106,13 @@ object UpscaleShaders {
             // SPDX-SnippetCopyrightText: 2017-2019 Advanced Micro Devices, Inc.
             // SPDX-License-Identifier: MIT
             // Adapted from AMD FidelityFX CAS (ffx-cas/ffx_cas.h); see docs/reference/source-provenance.json.
-            val b = let("b", textureSample(sourceTexture, sourceSampler, uv - stepY).rgb)
-            val d = let("d", textureSample(sourceTexture, sourceSampler, uv - stepX).rgb)
-            val center = let("center", textureSample(sourceTexture, sourceSampler, uv))
+            // Scaled scene targets have a single mip level; explicit LOD 0 skips implicit derivative/LOD ALU.
+            val b = let("b", textureSampleLevel(sourceTexture, sourceSampler, uv - stepY, 0f.lit).rgb)
+            val d = let("d", textureSampleLevel(sourceTexture, sourceSampler, uv - stepX, 0f.lit).rgb)
+            val center = let("center", textureSampleLevel(sourceTexture, sourceSampler, uv, 0f.lit))
             val e = let("e", center.rgb)
-            val f = let("f", textureSample(sourceTexture, sourceSampler, uv + stepX).rgb)
-            val h = let("h", textureSample(sourceTexture, sourceSampler, uv + stepY).rgb)
+            val f = let("f", textureSampleLevel(sourceTexture, sourceSampler, uv + stepX, 0f.lit).rgb)
+            val h = let("h", textureSampleLevel(sourceTexture, sourceSampler, uv + stepY, 0f.lit).rgb)
             val cross = casCrossStats("c", b.g, d.g, e.g, f.g, h.g, casParams.z)
             val rcpWeight = let("rcpWeight", 1f.lit / (1f.lit + 4f.lit * cross.weight))
             val filtered = let(
@@ -156,7 +157,7 @@ object UpscaleShaders {
             val invSize = let("invSize", scaleParams.zw)
             fun tap(name: String, dx: Float, dy: Float): AslExpr = let(
                 name,
-                textureSample(sourceTexture, sourceSampler, (fp + vec2((dx + 0.5f).lit, (dy + 0.5f).lit)) * invSize),
+                textureSampleLevel(sourceTexture, sourceSampler, (fp + vec2((dx + 0.5f).lit, (dy + 0.5f).lit)) * invSize, 0f.lit),
             )
             val b = let("b", tap("tb", 0f, -1f).rgb)
             val c = let("c", tap("tc", 1f, -1f).rgb)

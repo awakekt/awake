@@ -7,6 +7,7 @@ package com.awakekt.awake.render.passes
 
 import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.math.Vec3f
+import com.awakekt.awake.render.command.SkinnedPaletteMetadata
 import com.awakekt.awake.render.pipeline.CullMode
 
 /**
@@ -59,14 +60,23 @@ internal fun MutableList<RenderDrawCommand>.addSplitToCapacity(draw: RenderDrawC
     }
     for (from in models.indices step capacity) {
         val to = minOf(from + capacity, models.size)
-        add(
-            draw.copy(
-                instanceModels = models.subList(from, to),
-                instanceJointPalettes = draw.instanceJointPalettes?.subList(from, to),
-                instanceColors = draw.instanceColors?.subList(from, to),
-                instanceFrames = draw.instanceFrames?.subList(from, to),
-            ),
+        val split = draw.copy(
+            instanceModels = models.subList(from, to),
+            instanceJointPalettes = draw.instanceJointPalettes?.subList(from, to),
+            instanceColors = draw.instanceColors?.subList(from, to),
+            instanceFrames = draw.instanceFrames?.subList(from, to),
         )
+        split.fadeOpacity = draw.fadeOpacity
+        split.depthWrite = draw.depthWrite
+        split.surfaceDepositScale = draw.surfaceDepositScale
+        split.surfaceDepositSeed = draw.surfaceDepositSeed
+        draw.skinnedPaletteMetadata?.let { meta ->
+            split.skinnedPaletteMetadata = SkinnedPaletteMetadata(
+                instanceRevisions = meta.instanceRevisions,
+                instanceRevisionOffset = meta.instanceRevisionOffset + from,
+            )
+        }
+        add(split)
     }
 }
 
@@ -112,7 +122,7 @@ internal fun Vec3f.sameAnimation(other: Vec3f): Boolean = this === other || (x =
 
 /** Equal extras; with [tints], equal but for the tint a tinting pipeline carries per instance. */
 private fun RenderDrawCommand.extrasAlike(other: RenderDrawCommand, tints: Boolean): Boolean =
-    if (tints) InstanceTints.sameBesidesTint(extraUniformFloats, other.extraUniformFloats) else extraUniformFloats.contentEquals(other.extraUniformFloats)
+    if (tints) InstanceTints.sameBesidesTint(extraUniformFloats, other.extraUniformFloats) else InstanceTints.sameAll(extraUniformFloats, other.extraUniformFloats)
 
 /** A map key for [instancesWith] (or [SkinnedInstanceFold.alike] when [skinned]): equal keys render alike. */
 internal class InstanceKey(

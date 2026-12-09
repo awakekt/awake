@@ -82,20 +82,14 @@ internal fun Renderer.recordUpscaleAndUi(
         (!hasUiDraws || uiRuns.none { it is DrawRun.ImagePassRun }) &&
         imagePassExecutor.drawsOnlyOnActiveTarget(upscale)
     if (!merges) return false
-    val renderPass = imagePassExecutor.ensureSwapchainPresentRenderPass(swapchain.imageFormat)
-    val clearRgba = environment.clearColorOr(clearColor)
+    val overwrites = imagePassExecutor.overwritesFullTarget(upscale)
+    val renderPass = if (overwrites) {
+        imagePassExecutor.ensureSwapchainPresentDontCareRenderPass(swapchain.imageFormat)
+    } else {
+        imagePassExecutor.ensureSwapchainPresentRenderPass(swapchain.imageFormat)
+    }
     statsCounter.recordPass()
-    VulkanCommands.vkCmdBeginRenderPassColor(
-        commandBuffer = commandBuffer,
-        renderPass = renderPass,
-        framebuffer = framebuffer,
-        width = swapchain.extent.width,
-        height = swapchain.extent.height,
-        r = clearRgba.r,
-        g = clearRgba.g,
-        b = clearRgba.b,
-        a = clearRgba.a,
-    )
+    beginSwapchainColorPass(commandBuffer, renderPass, framebuffer, overwrites, environment)
     imagePassExecutor.recordInOpenPass(
         commandBuffer = commandBuffer,
         frameIndex = frameIndex,
@@ -122,4 +116,37 @@ internal fun Renderer.recordUpscaleAndUi(
     }
     Vulkan.vkCmdEndRenderPass(commandBuffer)
     return true
+}
+
+internal fun Renderer.beginSwapchainColorPass(
+    commandBuffer: Long,
+    renderPass: Long,
+    framebuffer: Long,
+    overwritesFullTarget: Boolean,
+    environment: GpuEnvironmentState,
+) {
+    val width = swapchainManager.extent.width
+    val height = swapchainManager.extent.height
+    if (overwritesFullTarget) {
+        VulkanCommands.vkCmdBeginRenderPassEmpty(
+            commandBuffer = commandBuffer,
+            renderPass = renderPass,
+            framebuffer = framebuffer,
+            width = width,
+            height = height,
+        )
+    } else {
+        val clearRgba = environment.clearColorOr(clearColor)
+        VulkanCommands.vkCmdBeginRenderPassColor(
+            commandBuffer = commandBuffer,
+            renderPass = renderPass,
+            framebuffer = framebuffer,
+            width = width,
+            height = height,
+            r = clearRgba.r,
+            g = clearRgba.g,
+            b = clearRgba.b,
+            a = clearRgba.a,
+        )
+    }
 }

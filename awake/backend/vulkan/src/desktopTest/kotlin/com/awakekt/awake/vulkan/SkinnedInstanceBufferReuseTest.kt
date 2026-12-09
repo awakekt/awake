@@ -47,10 +47,54 @@ class SkinnedInstanceBufferReuseTest {
                 assertEquals(4L, buffer.uploads, "steady frame after updates skips both uploads again")
 
                 buffer.update(0, listOf(idleA), listOf(Vec4(1f, 0.5f, 0.5f, 1f)))
-                assertEquals(6L, buffer.uploads, "shrinking instance count re-uploads the shorter slice")
+                assertEquals(5L, buffer.uploads, "shrinking count skips slot 0 palette re-upload while uploading shorter tints")
 
                 buffer.update(0, listOf(idleA), listOf(Vec4(1f, 0.5f, 0.5f, 1f)))
-                assertEquals(6L, buffer.uploads, "steady frame at the shrunk count skips uploads")
+                assertEquals(5L, buffer.uploads, "steady frame at the shrunk count skips uploads")
+            } finally {
+                buffer.destroy()
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun revisionTrackedPalettesUploadOnlyDirtySlotsAcrossChunks() {
+        val session = vulkanHeadlessScene(SIZE, SIZE)
+        try {
+            val device = (session.renderer as VulkanRenderer).graphicsDevice
+            val buffer = SkinnedInstanceBuffer(device, maxInstances = 4, framesInFlight = 1)
+            try {
+                val poseA = identityPalette(joints = 2)
+                val poseB = identityPalette(joints = 2)
+                val poseC = identityPalette(joints = 2)
+                val white = listOf(Vec4(1f, 1f, 1f, 1f), Vec4(1f, 1f, 1f, 1f))
+                val revisions = longArrayOf(99L, 10L, 20L)
+
+                // Slice starting at offset 1 (poses B and C, revisions 10 and 20).
+                buffer.update(0, listOf(poseB, poseC), white, revisions, revisionOffset = 1)
+                assertEquals(2L, buffer.uploads, "first frame uploads palettes and tints")
+                assertEquals(2L, buffer.slotUploads, "first frame writes both active slots")
+
+                // Mutate poseB in place WITHOUT bumping revision -> revision fast path skips both scan and upload.
+                poseB[12] = 0.25f
+                buffer.update(0, listOf(poseB, poseC), white, revisions, revisionOffset = 1)
+                assertEquals(2L, buffer.uploads, "unchanged revisions skip palette upload")
+                assertEquals(2L, buffer.slotUploads, "unchanged revisions write zero slots")
+
+                // Bump only slot 1 (poseC) -> writes ONLY that single slot, leaving slot 0 untouched.
+                revisions[2] = 21L
+                poseC[13] = 0.75f
+                buffer.update(0, listOf(poseB, poseC), white, revisions, revisionOffset = 1)
+                assertEquals(3L, buffer.uploads, "bumping one revision counts one palette upload batch")
+                assertEquals(3L, buffer.slotUploads, "only the single dirty slot is written to GPU memory")
+
+                // Verify slot 0 replacement with poseA carrying a new revision writes only slot 0.
+                revisions[1] = 11L
+                buffer.update(0, listOf(poseA, poseC), white, revisions, revisionOffset = 1)
+                assertEquals(4L, buffer.uploads)
+                assertEquals(4L, buffer.slotUploads)
             } finally {
                 buffer.destroy()
             }

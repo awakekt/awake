@@ -222,6 +222,7 @@ public final class com/awakekt/awake/vulkan/material/Material : com/awakekt/awak
 	public final fun getDescriptorSetLayout-Nw-FEcA ()J
 	public final fun getHasTexture ()Z
 	public final fun getImageViewHandle ()J
+	public fun getPbrChannelMask ()I
 	public final fun getSamplerHandle ()J
 	public final fun getUniformBuffer-S5jrj6I ()J
 	public final fun getUniformBufferMemory-2Tv7bSw ()J
@@ -335,6 +336,8 @@ public final class com/awakekt/awake/vulkan/mesh/SkinnedInstanceBuffer {
 	public final fun destroy ()V
 	public final fun update (ILjava/util/List;)V
 	public final fun update (ILjava/util/List;Ljava/util/List;)V
+	public final fun update (ILjava/util/List;Ljava/util/List;[JI)V
+	public static synthetic fun update$default (Lcom/awakekt/awake/vulkan/mesh/SkinnedInstanceBuffer;ILjava/util/List;Ljava/util/List;[JIILjava/lang/Object;)V
 }
 
 public final class com/awakekt/awake/vulkan/mesh/SkinnedInstanceBuffer$Companion {

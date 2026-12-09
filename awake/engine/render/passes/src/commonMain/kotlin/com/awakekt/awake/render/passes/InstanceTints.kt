@@ -28,6 +28,18 @@ internal object InstanceTints {
 
     private fun isTintLane(extras: FloatArray, index: Int): Boolean = hasTint(extras) && index in tintAt until tintAt + RGB
 
+    /** [first] and [second] equal in every lane by raw float bits, without Kotlin/Wasm Float boxing. */
+    fun sameAll(first: FloatArray, second: FloatArray): Boolean {
+        if (first === second) return true
+        var same = first.size == second.size
+        var index = 0
+        while (same && index < first.size) {
+            same = first[index].toRawBits() == second[index].toRawBits()
+            index += 1
+        }
+        return same
+    }
+
     /** [first] and [second] equal in every lane but the tint's rgb. */
     fun sameBesidesTint(first: FloatArray, second: FloatArray): Boolean {
         var same = first.size == second.size

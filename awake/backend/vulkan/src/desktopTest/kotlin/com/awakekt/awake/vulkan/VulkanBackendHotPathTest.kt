@@ -14,11 +14,17 @@ import com.awakekt.awake.core.graphics2d.UiDrawPrimitive
 import com.awakekt.awake.core.math.Lens
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.passes.RenderDrawCommand
+import com.awakekt.awake.render.passes.ScenePassCompiler
+import com.awakekt.awake.render.passes.SceneUpscale
 import com.awakekt.awake.render.passes.shadowCascadeUniforms
+import com.awakekt.awake.render.passes.uniforms.EnvironmentUniforms
 import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
 import com.awakekt.awake.render.passes.uniforms.SceneLight
+import com.awakekt.awake.render.renderer.SceneUpscaling
 import com.awakekt.awake.render.renderer.createMaterial
+import com.awakekt.awake.render.texture.PbrTextureSet
 import com.awakekt.awake.render.texture.TextureAsset
 import com.awakekt.awake.testing.allocation.assertAllocatesNothing
 import com.awakekt.awake.testing.allocation.readAllocation
@@ -178,6 +184,65 @@ class VulkanBackendHotPathTest {
             material.destroy()
             target.destroy()
             session.close()
+        }
+    }
+
+    @Test
+    fun materialPbrChannelMaskAndUpscaleDontCareAndUniformReuse() {
+        withPresentableUiRenderer(SIZE, framesInFlight = 2) { renderer ->
+            val white = TextureAsset(data = byteArrayOf(-1, -1, -1, -1), width = 1, height = 1)
+            val albedoOnly = renderer.createMaterial(texture = white, uniformFloatCount = MaterialUniformLayouts.PbrTextured.total, pbrTextures = null)
+            val normalAndEmissive = renderer.createMaterial(
+                texture = white,
+                uniformFloatCount = MaterialUniformLayouts.PbrTextured.total,
+                pbrTextures = PbrTextureSet(normal = white, emissive = white),
+            )
+            val scaledTarget = renderer.createRenderTarget(SIZE / 2, SIZE / 2)
+            try {
+                assertEquals(PbrChannelMask.NONE, albedoOnly.pbrChannelMask)
+                assertEquals(
+                    PbrChannelMask.NORMAL or PbrChannelMask.EMISSIVE,
+                    normalAndEmissive.pbrChannelMask,
+                )
+                for (upscaling in listOf(
+                    SceneUpscaling.Off,
+                    SceneUpscaling.sharpen(),
+                    SceneUpscaling.upscaleAndSharpen(),
+                )) {
+                    val chain = SceneUpscale.chain(scaledTarget, SIZE, SIZE, upscaling)
+                    assertTrue(
+                        renderer.imagePassExecutor.overwritesFullTarget(chain),
+                        "fullscreen opaque upscale chain ($upscaling) must qualify for DONT_CARE loadOp",
+                    )
+                }
+                renderer.renderScale = 0.5f
+                renderer.sceneUpscaling = SceneUpscaling.upscaleAndSharpen()
+                val camera = Lens(eye = Vec3f(0f, 2f, 4f), center = Vec3f.ZERO, fovYRadians = 1f, near = 0.1f, far = 20f)
+                val light = SceneLight(direction = Vec3f(0.4f, 1f, 0.3f), color = Vec3f(1f, 1f, 1f))
+                val passInput = ScenePassCompiler.compile(
+                    lens = camera,
+                    drawCalls = emptyList(),
+                    light = light,
+                    environment = EnvironmentUniforms.Default,
+                    clipSpace = renderer.clipSpace,
+                    aspect = 1f,
+                    drawPreparer = renderer.gpuDrawPreparer,
+                )
+                // Warm every in-flight frame slot, then verify steady frames skip upscale uniform uploads.
+                repeat(4) { renderer.draw(passInput) }
+                val uploadsAfterWarm = renderer.imagePassExecutor.uniformUploadCount
+                repeat(4) { renderer.draw(passInput) }
+                assertEquals(
+                    uploadsAfterWarm,
+                    renderer.imagePassExecutor.uniformUploadCount,
+                    "steady scaled frames must skip redundant upscale uniform mapped-memory writes",
+                )
+            } finally {
+                renderer.waitIdle()
+                scaledTarget.destroy()
+                normalAndEmissive.destroy()
+                albedoOnly.destroy()
+            }
         }
     }
 

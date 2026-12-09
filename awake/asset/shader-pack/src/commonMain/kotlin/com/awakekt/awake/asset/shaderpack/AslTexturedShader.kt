@@ -69,6 +69,7 @@ import com.awakekt.awake.core.geometry.GpuDataShape
 import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.geometry.VertexSemantic
 import com.awakekt.awake.core.math.ClipSpace
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.passes.uniforms.MAX_POINT_LIGHTS
 import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
 import com.awakekt.awake.render.passes.uniforms.TexturedBlend
@@ -267,16 +268,19 @@ private fun textured(
 
         fragment {
             val (sampleUv, uvDx, uvDy) = animatedTextureUv(uv, textureFrames, textureScroll)
-            // Compute screen-space derivatives in uniform control flow so the lit branch can skip TBN/PBR on unlit draws.
+            // Compute screen-space derivatives in uniform control flow; normalTexture fetch and
+            // TBN perturbNormal still skip completely when pbrFlags.hasNormal is false.
             val dPosDx = let("dPosDx", dpdx(worldPos))
             val dPosDy = let("dPosDy", dpdy(worldPos))
             val dSurfaceUvDx = let("dSurfaceUvDx", dpdx(uv))
             val dSurfaceUvDy = let("dSurfaceUvDy", dpdy(uv))
             val baseColorSample = let("baseColorSample", textureSampleGrad(baseColorTexture, baseColorSampler, sampleUv, uvDx, uvDy))
             val sourceAlpha = let("sourceAlpha", baseColorSample.a * baseColorFactor.a)
-            // pbrFactors.w is the draw's TexturedBlend (uniform per draw). Guard unlit and unlit-additive
-            // draws before PBR texture fetches, TBN normal perturbation, GGX BRDF, shadows, and point lights.
-            val blendCode = let("blendCode", toU32(pbrFactors.w + 0.5f.lit))
+            // pbrFactors.w packs the draw's TexturedBlend (bits 0..1) and optional bound PbrChannelMask
+            // (bits 2..5 when bit 6 is set). All checks are draw-uniform, letting unlit and albedo-only
+            // materials skip neutral texture fetches, screen-space TBN, and emissive pow() ALU.
+            val pbrFlags = decodePbrFactorFlags(pbrFactors)
+            val blendCode = pbrFlags.blendCode
             val materialUnlit = blendCode eq TexturedBlend.Unlit.code.toUInt().lit
             val addsUnlit = blendCode eq TexturedBlend.AddsUnlit.code.toUInt().lit
             val noDebugView = toU32(debugView.w + 0.5f.lit) eq 0u.lit
@@ -300,26 +304,45 @@ private fun textured(
                 }
                 iff(addsUnlit) {
                     val unlitAlbedo = let("unlitAlbedo", srgbToLinear(baseColorSample.rgb) * color * baseColorFactor.rgb)
-                    val unlitEmissive =
-                        let("unlitEmissive", srgbToLinear(textureSampleGrad(emissiveTexture, baseColorSampler, sampleUv, uvDx, uvDy).rgb) * emissiveFactor.rgb)
+                    val unlitEmissive = variable("unlitEmissive", emissiveFactor.rgb)
+                    iff(pbrFlags.hasEmissive) {
+                        assign(
+                            unlitEmissive,
+                            srgbToLinear(textureSampleGrad(emissiveTexture, baseColorSampler, sampleUv, uvDx, uvDy).rgb) * emissiveFactor.rgb,
+                        )
+                    }
                     assign(fastRgb, applyFog(displayTransform.display(unlitAlbedo + unlitEmissive, exposure.x), worldPos, vec3(0f.lit)))
                 }
                 assign(finalColor, vec4(fastRgb, sourceAlpha))
             }
             iff(needsLit) {
                 val albedo = variable("albedo", srgbToLinear(baseColorSample.rgb) * color * baseColorFactor.rgb)
-                // glTF convention: G = roughness, B = metalness; factor * texture channel.
-                val metallicRoughness =
-                    let("metallicRoughness", textureSampleGrad(metallicRoughnessTexture, baseColorSampler, sampleUv, uvDx, uvDy))
-                val metallic = variable("metallic", clamp(metallicRoughness.b * pbrFactors.x, 0f.lit, 1f.lit))
-                val roughness = variable("roughness", clamp(metallicRoughness.g * pbrFactors.y, minRoughness, 1f.lit))
-                val occlusion = let("occlusion", textureSampleGrad(occlusionTexture, baseColorSampler, sampleUv, uvDx, uvDy).r)
-                val emissive =
-                    let("emissive", srgbToLinear(textureSampleGrad(emissiveTexture, baseColorSampler, sampleUv, uvDx, uvDy).rgb) * emissiveFactor.rgb)
-                val tangentNormal =
-                    let("tangentNormal", textureSampleGrad(normalTexture, baseColorSampler, sampleUv, uvDx, uvDy).xyz * 2f.lit - vec3(1f.lit))
-
-                val n = variable("n", perturbNormal(normalize(normal), dPosDx, dPosDy, dSurfaceUvDx, dSurfaceUvDy, tangentNormal))
+                // glTF convention: G = roughness, B = metalness; factor * texture channel (neutral = 1.0).
+                val metallic = variable("metallic", clamp(pbrFactors.x, 0f.lit, 1f.lit))
+                val roughness = variable("roughness", clamp(pbrFactors.y, minRoughness, 1f.lit))
+                iff(pbrFlags.hasMetallicRoughness) {
+                    val metallicRoughness =
+                        let("metallicRoughness", textureSampleGrad(metallicRoughnessTexture, baseColorSampler, sampleUv, uvDx, uvDy))
+                    assign(metallic, clamp(metallicRoughness.b * pbrFactors.x, 0f.lit, 1f.lit))
+                    assign(roughness, clamp(metallicRoughness.g * pbrFactors.y, minRoughness, 1f.lit))
+                }
+                val occlusion = variable("occlusion", 1f.lit)
+                iff(pbrFlags.hasOcclusion) {
+                    assign(occlusion, textureSampleGrad(occlusionTexture, baseColorSampler, sampleUv, uvDx, uvDy).r)
+                }
+                val emissive = variable("emissive", emissiveFactor.rgb)
+                iff(pbrFlags.hasEmissive) {
+                    assign(
+                        emissive,
+                        srgbToLinear(textureSampleGrad(emissiveTexture, baseColorSampler, sampleUv, uvDx, uvDy).rgb) * emissiveFactor.rgb,
+                    )
+                }
+                val n = variable("n", normalize(normal))
+                iff(pbrFlags.hasNormal) {
+                    val tangentNormal =
+                        let("tangentNormal", textureSampleGrad(normalTexture, baseColorSampler, sampleUv, uvDx, uvDy).xyz * 2f.lit - vec3(1f.lit))
+                    assign(n, perturbNormal(n, dPosDx, dPosDy, dSurfaceUvDx, dSurfaceUvDy, tangentNormal))
+                }
                 if (includeSurfaceDeposit) {
                     applyLitSurfaceDeposit(albedo, metallic, roughness, n, worldPos, cameraPosition, surfaceDeposit, drawFade, simplexFn = depositNoise)
                 }
@@ -488,5 +511,48 @@ internal fun AslBlockBuilder.animatedTextureUv(uv: AslExpr, frames: AslExpr, scr
         let("sampleUv", vec2(animated.x, 1f.lit - animated.y)),
         let("uvDx", dpdx(uv) / sheet),
         let("uvDy", dpdy(uv) / sheet),
+    )
+}
+
+/** Draw-uniform blend code and bound PBR texture channel flags unpacked from `pbrFactors.w`. */
+internal class PbrFactorFlags(
+    val blendCode: AslExpr,
+    val hasMetallicRoughness: AslExpr,
+    val hasNormal: AslExpr,
+    val hasOcclusion: AslExpr,
+    val hasEmissive: AslExpr,
+)
+
+/** Unpacks the low 2-bit `TexturedBlend` (or single-draw skinned unlit) code from `pbrFactors.w`. */
+internal fun AslBlockBuilder.decodeBlendCode(pbrFactors: AslExpr): AslExpr {
+    val rawCode = let("pbrRawCode", toU32(pbrFactors.w + 0.5f.lit))
+    return let("blendCode", rawCode - (rawCode / 4u.lit) * 4u.lit)
+}
+
+/**
+ * Unpacks both the low 2-bit blend/unlit code and the optional 4-bit [PbrChannelMask] from
+ * `pbrFactors.w`. Legacy unencoded values (`< 64`) decode with every channel enabled (`15u`).
+ */
+internal fun AslBlockBuilder.decodePbrFactorFlags(pbrFactors: AslExpr): PbrFactorFlags {
+    val rawCode = let("pbrRawCode", toU32(pbrFactors.w + 0.5f.lit))
+    val blendCode = let("blendCode", rawCode - (rawCode / 4u.lit) * 4u.lit)
+    val flagBit = PbrChannelMask.ENCODED_FLAG.toUInt().lit
+    val encoded = rawCode ge flagBit
+    val mask = let(
+        "pbrChannelMask",
+        select(
+            PbrChannelMask.ALL.toUInt().lit,
+            (select(flagBit, rawCode, encoded) - flagBit) / 4u.lit,
+            encoded,
+        ),
+    )
+    val m1 = let("pbrMaskShift1", mask / 2u.lit)
+    val m2 = let("pbrMaskShift2", mask / 4u.lit)
+    return PbrFactorFlags(
+        blendCode = blendCode,
+        hasMetallicRoughness = (mask - m1 * 2u.lit) eq 1u.lit,
+        hasNormal = (m1 - m2 * 2u.lit) eq 1u.lit,
+        hasOcclusion = (m2 - (m2 / 2u.lit) * 2u.lit) eq 1u.lit,
+        hasEmissive = mask ge PbrChannelMask.EMISSIVE.toUInt().lit,
     )
 }

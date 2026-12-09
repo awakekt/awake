@@ -11,6 +11,7 @@ import com.awakekt.awake.core.math.Aabb
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.math.Vec4
+import com.awakekt.awake.render.command.SkinnedPaletteMetadata
 import com.awakekt.awake.render.material.Material
 import com.awakekt.awake.render.mesh.Mesh
 import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
@@ -357,6 +358,48 @@ class SkinnedInstanceBatchingTest {
         }
         assertEquals(0, uncapableStats.foldedDraws)
         assertEquals(5, uncapableStats.misses(InstanceFoldMiss.SkinnedNotInstanced))
+    }
+
+    @Test
+    fun sourceJointPaletteAvoidsCopyAndPropagatesRevisionsAcrossChunks() {
+        val count = MAX_SKINNED_BATCHED_INSTANCES + 3
+        val compactPalettes = List(count) { i -> palette(i * 0.05f) }
+        val draws = List(count) { i ->
+            RenderDrawCommand(
+                mesh = texturedSkinnedMesh,
+                material = material,
+                model = Mat4().translate(i.toFloat(), 0f, 0f),
+                extraUniformFloats = skinnedMaterialFloats(
+                    palette = compactPalettes[i],
+                    baseColorFactor = Color.White,
+                    emissiveFactor = Color(0f, 0f, 0f, 0f),
+                ),
+            ).also { cmd ->
+                cmd.skinnedPaletteMetadata = SkinnedPaletteMetadata(
+                    paletteRevision = 100L + i,
+                    sourceJointPalette = compactPalettes[i],
+                )
+            }
+        }
+
+        val batched = batchInstances(draws, noPlain, allowTexturedSkinned)
+        assertEquals(2, batched.size)
+        val firstChunk = batched[0]
+        val secondChunk = batched[1]
+        assertTrue(
+            firstChunk.instanceJointPalettes!![0] === compactPalettes[0],
+            "must reference compact sourceJointPalette directly without 4 KB copy",
+        )
+        assertTrue(
+            secondChunk.instanceJointPalettes!![0] === compactPalettes[MAX_SKINNED_BATCHED_INSTANCES],
+            "second chunk must also reference compact sourceJointPalette directly",
+        )
+        val firstMeta = assertNotNull(firstChunk.skinnedPaletteMetadata)
+        val secondMeta = assertNotNull(secondChunk.skinnedPaletteMetadata)
+        assertEquals(0, firstMeta.instanceRevisionOffset)
+        assertEquals(MAX_SKINNED_BATCHED_INSTANCES, secondMeta.instanceRevisionOffset)
+        assertEquals(100L, firstMeta.instanceRevisions!![0])
+        assertEquals(100L + MAX_SKINNED_BATCHED_INSTANCES, secondMeta.instanceRevisions!![secondMeta.instanceRevisionOffset])
     }
 
     private fun palette(yOffset: Float): FloatArray = Mat4().data + Mat4().translate(0f, yOffset, 0f).data

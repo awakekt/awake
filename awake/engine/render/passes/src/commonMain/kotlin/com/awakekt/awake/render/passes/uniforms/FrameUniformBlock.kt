@@ -15,6 +15,7 @@ import com.awakekt.awake.render.command.GpuDrawPreparationContext
 import com.awakekt.awake.render.command.GpuEnvironmentState
 import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.GpuShadowCascadeData
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.pipeline.InstancedDrawKind
 import com.awakekt.awake.render.renderer.MAX_SHADOW_CASCADES
@@ -327,14 +328,18 @@ private fun RenderDrawCommand.sharedLayoutDrawBlockFloats(
                             extraUniformFloats,
                             sceneCoverageCutoff(alphaToCoverageEnabled),
                             writers?.texturedPayload,
+                            channelMask = material.pbrChannelMask,
                         )
                     } else {
-                        texturedMaterialPayload(
-                            extraUniformFloats,
-                            sceneCoverageCutoff(alphaToCoverageEnabled),
-                            blendsAdditively,
-                            timeSeconds,
-                            writers?.texturedPayload,
+                        applyTexturedChannelMask(
+                            texturedMaterialPayload(
+                                extraUniformFloats,
+                                sceneCoverageCutoff(alphaToCoverageEnabled),
+                                blendsAdditively,
+                                timeSeconds,
+                                writers?.texturedPayload,
+                            ),
+                            material.pbrChannelMask,
                         )
                     },
                 )
@@ -420,8 +425,16 @@ private fun RenderDrawCommand.skinnedDrawBlockFloats(
         roughness = 1f
         unlit = 0f
     }
+    val flagsLane = if (mesh.format == VertexFormat.PositionNormalColorUvSkin) {
+        PbrChannelMask.encode(
+            blendCode = if (unlit > SKINNED_UNLIT_THRESHOLD) 1 else 0,
+            channelMask = material.pbrChannelMask,
+        )
+    } else {
+        unlit
+    }
     return writer
-        .put(UniformFields.PbrFactors, metallic, roughness, alphaCutoff, unlit)
+        .put(UniformFields.PbrFactors, metallic, roughness, alphaCutoff, flagsLane)
         .put(UniformFields.DrawFade, fade, depositMod, depositSeed, 0f)
         .build()
 }
@@ -473,5 +486,6 @@ private val SKINNED_EMISSIVE_AT = SkinnedMaterialLayout.offsetOf(UniformFields.E
 private val SKINNED_PBR_FACTORS_AT = SkinnedMaterialLayout.offsetOf(UniformFields.PbrFactors)
 private const val SKINNED_ROUGHNESS_LANE = 1
 private const val SKINNED_UNLIT_LANE = 3
+private const val SKINNED_UNLIT_THRESHOLD = 0.5f
 private const val MAX_SURFACE_DEPOSIT_SCALE = 2f
 private val NO_LIGHTS = FloatArray(0)
