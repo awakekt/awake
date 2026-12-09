@@ -144,6 +144,14 @@ public final class com/awakekt/awake/compose/runtime/PhaseReadsKt {
 	public static final fun recording (Lcom/awakekt/awake/compose/runtime/PhaseReads;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 }
 
+public abstract class com/awakekt/awake/compose/runtime/PolledIntState : com/awakekt/awake/compose/runtime/State {
+	public fun <init> ()V
+	public final fun getIntValue ()I
+	public final fun getValue ()Ljava/lang/Integer;
+	public synthetic fun getValue ()Ljava/lang/Object;
+	protected abstract fun readInt ()I
+}
+
 public abstract class com/awakekt/awake/compose/runtime/PolledState : com/awakekt/awake/compose/runtime/State {
 	public fun <init> ()V
 	public final fun getValue ()Ljava/lang/Object;
@@ -220,6 +228,7 @@ public abstract interface class com/awakekt/awake/compose/runtime/State {
 }
 
 public final class com/awakekt/awake/compose/runtime/StateKt {
+	public static final fun getValue (Lcom/awakekt/awake/compose/runtime/PolledIntState;Ljava/lang/Object;Lkotlin/reflect/KProperty;)I
 	public static final fun getValue (Lcom/awakekt/awake/compose/runtime/State;Ljava/lang/Object;Lkotlin/reflect/KProperty;)Ljava/lang/Object;
 	public static final fun mutableStateOf (Ljava/lang/Object;)Lcom/awakekt/awake/compose/runtime/MutableState;
 	public static final fun mutableStateOf (Ljava/lang/Object;Ljava/lang/String;)Lcom/awakekt/awake/compose/runtime/MutableState;

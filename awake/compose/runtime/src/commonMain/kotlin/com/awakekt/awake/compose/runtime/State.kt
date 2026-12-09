@@ -99,6 +99,11 @@ fun <T> mutableStateOf(value: T, label: String): MutableState<T> = SnapshotMutab
 operator fun <T> State<T>.getValue(thisRef: Any?, property: KProperty<*>): T = value
 
 /**
+ * Permits using [PolledIntState] as a primitive-`Int` property delegate without boxing.
+ */
+operator fun PolledIntState.getValue(thisRef: Any?, property: KProperty<*>): Int = intValue
+
+/**
  * Permits using [MutableState] as a mutable property delegate.
  *
  * Example:

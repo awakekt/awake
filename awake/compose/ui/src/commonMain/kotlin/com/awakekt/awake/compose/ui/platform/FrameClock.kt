@@ -5,7 +5,7 @@
  */
 package com.awakekt.awake.compose.ui.platform
 
-import com.awakekt.awake.compose.runtime.PolledState
+import com.awakekt.awake.compose.runtime.PolledIntState
 import com.awakekt.awake.compose.runtime.compositionLocalOf
 import com.awakekt.awake.compose.runtime.readsAreTracked
 
@@ -45,8 +45,8 @@ class FrameClock {
      */
     val frame: Long get() = frames
 
-    private val time = object : PolledState<Int>() {
-        override fun read(): Int = revision
+    private val time = object : PolledIntState() {
+        override fun readInt(): Int = revision
     }
 
     /**
@@ -57,14 +57,14 @@ class FrameClock {
      */
     val deltaSeconds: Float
         get() {
-            if (readsAreTracked) time.value
+            if (readsAreTracked) time.intValue
             return delta
         }
 
     /** Seconds since the host's first frame. Monotonic, and the same for every reader in a pass. Tracked like [deltaSeconds]. */
     val totalSeconds: Float
         get() {
-            if (readsAreTracked) time.value
+            if (readsAreTracked) time.intValue
             return total
         }
 
