@@ -54,13 +54,13 @@ class PathRequestSystem(
     private var nextSearchId = 0L
 
     override fun begin(world: World, delta: Float) {
-        applyAnswers(world)
+        if (searchScope != null) applyAnswers(world)
     }
 
     override fun process(world: World, delta: Float, entity: Entity, component: PathRequest) {
         when {
             component.status != PathStatus.Pending -> abandon(entity)
-            searchScope == null -> answer(component, navMesh.findPath(component.start, component.goal))
+            searchScope == null -> answerInline(component)
             entity !in inFlight -> issue(entity, component)
         }
     }
@@ -116,13 +116,19 @@ class PathRequestSystem(
         if (current) answer(request, answer.waypoints)
     }
 
+    private fun answerInline(request: PathRequest) {
+        navMesh.findPath(request.start, request.goal, request.path)
+        request.applyBufferAnswer()
+    }
+
     private fun answer(request: PathRequest, waypoints: List<Vec3f>) {
         request.waypoints = waypoints
         request.status = if (waypoints.isEmpty()) PathStatus.Unreachable else PathStatus.Ready
     }
 
-    /** Stops [entity]'s search, if it has one. Cheap and idempotent for the common no-search case. */
+    /** Stops [entity]'s search, if it has one. Short-circuits before boxing [entity] when none are in flight. */
     private fun abandon(entity: Entity) {
+        if (inFlight.isEmpty()) return
         inFlight.remove(entity)?.job?.cancel()
     }
 

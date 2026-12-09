@@ -14,7 +14,8 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation(project(":awake:core:math"))
+            // Vec3f and Mat4 are part of the public navigation API (NavMesh, PathRequest, NavFootprint.Mesh).
+            api(project(":awake:core:math"))
             implementation(project(":awake:core:color"))
             // BinaryReader, for NavSurfaceCodec: a baked surface is cached as bytes.
             implementation(project(":awake:core:io"))

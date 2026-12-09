@@ -19,17 +19,24 @@ public final class com/awakekt/awake/navigation/AliasesKt {
 
 public abstract interface class com/awakekt/awake/navigation/NavMesh {
 	public abstract fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)Ljava/util/List;
+	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/navigation/walkable/NavPath;)Lcom/awakekt/awake/navigation/walkable/NavPathStatus;
+}
+
+public final class com/awakekt/awake/navigation/NavMesh$DefaultImpls {
+	public static fun findPath (Lcom/awakekt/awake/navigation/NavMesh;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/navigation/walkable/NavPath;)Lcom/awakekt/awake/navigation/walkable/NavPathStatus;
 }
 
 public final class com/awakekt/awake/navigation/PathRequest : com/awakekt/awake/ecs/Poolable {
 	public fun <init> ()V
 	public final fun cancel ()V
 	public final fun getGoal ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getPath ()Lcom/awakekt/awake/navigation/walkable/NavPath;
 	public final fun getQueryGeneration ()I
 	public final fun getStart ()Lcom/awakekt/awake/core/math/Vec3f;
 	public final fun getStatus ()Lcom/awakekt/awake/navigation/PathStatus;
 	public final fun getWaypoints ()Ljava/util/List;
 	public final fun requestPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)V
+	public final fun requestPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/navigation/walkable/NavPath;)V
 	public fun reset ()V
 	public final fun setStatus (Lcom/awakekt/awake/navigation/PathStatus;)V
 	public final fun setWaypoints (Ljava/util/List;)V
@@ -89,6 +96,7 @@ public final class com/awakekt/awake/navigation/grid/CoarseNavGraph {
 public final class com/awakekt/awake/navigation/grid/HierarchicalNavGrid : com/awakekt/awake/navigation/NavMesh {
 	public fun <init> (Lcom/awakekt/awake/navigation/grid/StreamedNavGrid;Lcom/awakekt/awake/navigation/grid/CoarseNavGraph;)V
 	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)Ljava/util/List;
+	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/navigation/walkable/NavPath;)Lcom/awakekt/awake/navigation/walkable/NavPathStatus;
 }
 
 public final class com/awakekt/awake/navigation/grid/NavCellSummary {
@@ -143,6 +151,7 @@ public final class com/awakekt/awake/navigation/grid/NavFieldSearch {
 public final class com/awakekt/awake/navigation/grid/NavGrid : com/awakekt/awake/navigation/NavMesh {
 	public fun <init> (Lcom/awakekt/awake/navigation/grid/NavGridTile;)V
 	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)Ljava/util/List;
+	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/navigation/walkable/NavPath;)Lcom/awakekt/awake/navigation/walkable/NavPathStatus;
 	public final fun getTile ()Lcom/awakekt/awake/navigation/grid/NavGridTile;
 }
 
@@ -227,6 +236,7 @@ public final class com/awakekt/awake/navigation/grid/StreamedNavGrid : com/awake
 	public fun <init> (IF)V
 	public final fun clear ()V
 	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)Ljava/util/List;
+	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/navigation/walkable/NavPath;)Lcom/awakekt/awake/navigation/walkable/NavPathStatus;
 	public final fun getResidentCells ()Ljava/util/Set;
 	public final fun getSampleSize ()F
 	public final fun getSamplesPerCell ()I
@@ -314,6 +324,19 @@ public final class com/awakekt/awake/navigation/walkable/NavFootprint$Circle : c
 	public final fun getRadius ()F
 }
 
+public final class com/awakekt/awake/navigation/walkable/NavFootprint$Mesh : com/awakekt/awake/navigation/walkable/NavFootprint {
+	public fun <init> ([F[ILcom/awakekt/awake/core/math/Mat4;)V
+	public synthetic fun <init> ([F[ILcom/awakekt/awake/core/math/Mat4;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun contains (FF)Z
+	public fun getMaxX ()F
+	public final fun getMaxY ()F
+	public fun getMaxZ ()F
+	public fun getMinX ()F
+	public final fun getMinY ()F
+	public fun getMinZ ()F
+	public final fun getTriangleCount ()I
+}
+
 public final class com/awakekt/awake/navigation/walkable/NavFootprint$Rect : com/awakekt/awake/navigation/walkable/NavFootprint {
 	public fun <init> (FFFF)V
 	public fun contains (FF)Z
@@ -323,7 +346,29 @@ public final class com/awakekt/awake/navigation/walkable/NavFootprint$Rect : com
 	public fun getMinZ ()F
 }
 
+public final class com/awakekt/awake/navigation/walkable/NavLayeredSurfaceKt {
+	public static final fun bakeLayeredNavSurface (Lcom/awakekt/awake/navigation/walkable/NavRegion;Lcom/awakekt/awake/navigation/grid/NavGroundHeight;Lcom/awakekt/awake/navigation/walkable/NavAgent;Lcom/awakekt/awake/navigation/walkable/NavAreas;Ljava/util/List;F)Lcom/awakekt/awake/navigation/walkable/NavLayeredSurfaceTile;
+	public static synthetic fun bakeLayeredNavSurface$default (Lcom/awakekt/awake/navigation/walkable/NavRegion;Lcom/awakekt/awake/navigation/grid/NavGroundHeight;Lcom/awakekt/awake/navigation/walkable/NavAgent;Lcom/awakekt/awake/navigation/walkable/NavAreas;Ljava/util/List;FILjava/lang/Object;)Lcom/awakekt/awake/navigation/walkable/NavLayeredSurfaceTile;
+}
+
+public final class com/awakekt/awake/navigation/walkable/NavLayeredSurfaceTile : com/awakekt/awake/navigation/walkable/NavSurface {
+	public fun clearance (II)I
+	public final fun getDepth ()I
+	public fun getMaxLayerStep ()F
+	public fun getOriginX ()F
+	public fun getOriginZ ()F
+	public fun getSampleSize ()F
+	public final fun getTotalLayerCount ()I
+	public final fun getWalkableColumnCount ()I
+	public final fun getWidth ()I
+	public fun isLayered ()Z
+	public fun layerClearance (III)I
+	public fun layerCount (II)I
+	public fun layerHeight (III)F
+}
+
 public final class com/awakekt/awake/navigation/walkable/NavObstacle {
+	public fun <init> (Lcom/awakekt/awake/navigation/walkable/NavFootprint$Mesh;)V
 	public fun <init> (Lcom/awakekt/awake/navigation/walkable/NavFootprint;FF)V
 	public final fun blocks (FLcom/awakekt/awake/navigation/walkable/NavAgent;)Z
 	public final fun getFootprint ()Lcom/awakekt/awake/navigation/walkable/NavFootprint;
@@ -417,9 +462,22 @@ public final class com/awakekt/awake/navigation/walkable/NavRegion {
 
 public abstract interface class com/awakekt/awake/navigation/walkable/NavSurface {
 	public abstract fun clearance (II)I
+	public fun getMaxLayerStep ()F
 	public abstract fun getOriginX ()F
 	public abstract fun getOriginZ ()F
 	public abstract fun getSampleSize ()F
+	public fun isLayered ()Z
+	public fun layerClearance (III)I
+	public fun layerCount (II)I
+	public fun layerHeight (III)F
+}
+
+public final class com/awakekt/awake/navigation/walkable/NavSurface$DefaultImpls {
+	public static fun getMaxLayerStep (Lcom/awakekt/awake/navigation/walkable/NavSurface;)F
+	public static fun isLayered (Lcom/awakekt/awake/navigation/walkable/NavSurface;)Z
+	public static fun layerClearance (Lcom/awakekt/awake/navigation/walkable/NavSurface;III)I
+	public static fun layerCount (Lcom/awakekt/awake/navigation/walkable/NavSurface;II)I
+	public static fun layerHeight (Lcom/awakekt/awake/navigation/walkable/NavSurface;III)F
 }
 
 public final class com/awakekt/awake/navigation/walkable/NavSurfaceBakeKt {
@@ -434,6 +492,33 @@ public final class com/awakekt/awake/navigation/walkable/NavSurfaceCodec {
 	public final fun encode (Lcom/awakekt/awake/navigation/walkable/NavSurfaceTile;)[B
 }
 
+public final class com/awakekt/awake/navigation/walkable/NavSurfaceDebugLinesKt {
+	public static final fun getSURFACE_CLEAR_COLOR ()Lcom/awakekt/awake/core/color/Color;
+	public static final fun getSURFACE_ELEVATED_LAYER_COLOR ()Lcom/awakekt/awake/core/color/Color;
+	public static final fun getSURFACE_NARROW_COLOR ()Lcom/awakekt/awake/core/color/Color;
+	public static final fun getSURFACE_PATH_COLOR ()Lcom/awakekt/awake/core/color/Color;
+	public static final fun navSurfaceDebugLines (Lcom/awakekt/awake/navigation/walkable/NavSurface;Lcom/awakekt/awake/navigation/walkable/NavRegion;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;Z)Ljava/util/List;
+	public static final fun navSurfaceDebugLines (Lcom/awakekt/awake/navigation/walkable/NavSurfaceTile;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;Z)Ljava/util/List;
+	public static final fun navSurfaceDebugLines (Lcom/awakekt/awake/navigation/walkable/NavTiledSurface;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;Z)Ljava/util/List;
+	public static synthetic fun navSurfaceDebugLines$default (Lcom/awakekt/awake/navigation/walkable/NavSurface;Lcom/awakekt/awake/navigation/walkable/NavRegion;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;ZILjava/lang/Object;)Ljava/util/List;
+	public static synthetic fun navSurfaceDebugLines$default (Lcom/awakekt/awake/navigation/walkable/NavSurfaceTile;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;ZILjava/lang/Object;)Ljava/util/List;
+	public static synthetic fun navSurfaceDebugLines$default (Lcom/awakekt/awake/navigation/walkable/NavTiledSurface;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;ZILjava/lang/Object;)Ljava/util/List;
+}
+
+public final class com/awakekt/awake/navigation/walkable/NavSurfaceDebugWriter {
+	public fun <init> ()V
+	public fun <init> (Lcom/awakekt/awake/navigation/grid/NavGroundHeight;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/navigation/grid/NavGroundHeight;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun write (Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavSurface;Lcom/awakekt/awake/navigation/walkable/NavRegion;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;Z)V
+	public final fun write (Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavSurfaceTile;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;Z)V
+	public final fun write (Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavTiledSurface;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;Z)V
+	public static synthetic fun write$default (Lcom/awakekt/awake/navigation/walkable/NavSurfaceDebugWriter;Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavSurface;Lcom/awakekt/awake/navigation/walkable/NavRegion;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;ZILjava/lang/Object;)V
+	public static synthetic fun write$default (Lcom/awakekt/awake/navigation/walkable/NavSurfaceDebugWriter;Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavSurfaceTile;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;ZILjava/lang/Object;)V
+	public static synthetic fun write$default (Lcom/awakekt/awake/navigation/walkable/NavSurfaceDebugWriter;Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavTiledSurface;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/navigation/walkable/NavAgent;ZILjava/lang/Object;)V
+	public final fun writePath (Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/core/color/Color;)V
+	public static synthetic fun writePath$default (Lcom/awakekt/awake/navigation/walkable/NavSurfaceDebugWriter;Lcom/awakekt/awake/core/diagnostics/DebugLines;Lcom/awakekt/awake/navigation/walkable/NavPath;Lcom/awakekt/awake/core/color/Color;ILjava/lang/Object;)V
+}
+
 public final class com/awakekt/awake/navigation/walkable/NavSurfaceKt {
 	public static final fun toNavSurface (Lcom/awakekt/awake/navigation/grid/NavGridTile;)Lcom/awakekt/awake/navigation/walkable/NavSurfaceTile;
 }
@@ -442,6 +527,7 @@ public final class com/awakekt/awake/navigation/walkable/NavSurfaceMesh : com/aw
 	public fun <init> (Lcom/awakekt/awake/navigation/walkable/NavSurface;Lcom/awakekt/awake/navigation/walkable/NavAgent;Lcom/awakekt/awake/navigation/grid/NavGroundHeight;I)V
 	public synthetic fun <init> (Lcom/awakekt/awake/navigation/walkable/NavSurface;Lcom/awakekt/awake/navigation/walkable/NavAgent;Lcom/awakekt/awake/navigation/grid/NavGroundHeight;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;)Ljava/util/List;
+	public fun findPath (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/navigation/walkable/NavPath;)Lcom/awakekt/awake/navigation/walkable/NavPathStatus;
 }
 
 public final class com/awakekt/awake/navigation/walkable/NavSurfaceTile : com/awakekt/awake/navigation/walkable/NavSurface {
@@ -449,27 +535,69 @@ public final class com/awakekt/awake/navigation/walkable/NavSurfaceTile : com/aw
 	public fun clearance (II)I
 	public final fun copyClearance ()[B
 	public final fun getDepth ()I
+	public fun getMaxLayerStep ()F
 	public fun getOriginX ()F
 	public fun getOriginZ ()F
 	public fun getSampleSize ()F
 	public final fun getWalkableCount ()I
 	public final fun getWidth ()I
+	public fun isLayered ()Z
+	public fun layerClearance (III)I
+	public fun layerCount (II)I
+	public fun layerHeight (III)F
 }
 
 public final class com/awakekt/awake/navigation/walkable/NavTiledSurface : com/awakekt/awake/navigation/walkable/NavSurface {
 	public fun <init> (IIIFFF)V
 	public synthetic fun <init> (IIIFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun clearance (II)I
+	public fun getMaxLayerStep ()F
 	public fun getOriginX ()F
 	public fun getOriginZ ()F
 	public fun getSampleSize ()F
 	public final fun getTileSamples ()I
 	public final fun getTilesX ()I
 	public final fun getTilesZ ()I
+	public fun isLayered ()Z
+	public fun layerClearance (III)I
+	public fun layerCount (II)I
+	public fun layerHeight (III)F
 	public final fun put (IILcom/awakekt/awake/navigation/walkable/NavSurfaceTile;)V
 	public final fun regionOf (II)Lcom/awakekt/awake/navigation/walkable/NavRegion;
 	public final fun remove (II)V
 	public final fun tileAt (II)Lcom/awakekt/awake/navigation/walkable/NavSurfaceTile;
+}
+
+public abstract class com/awakekt/awake/navigation/walkable/NavWalkableSurface {
+	public abstract fun getMaxX ()F
+	public abstract fun getMaxZ ()F
+	public abstract fun getMinX ()F
+	public abstract fun getMinZ ()F
+}
+
+public final class com/awakekt/awake/navigation/walkable/NavWalkableSurface$Deck : com/awakekt/awake/navigation/walkable/NavWalkableSurface {
+	public fun <init> (Lcom/awakekt/awake/navigation/walkable/NavFootprint;FF)V
+	public synthetic fun <init> (Lcom/awakekt/awake/navigation/walkable/NavFootprint;FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getElevationY ()F
+	public final fun getFootprint ()Lcom/awakekt/awake/navigation/walkable/NavFootprint;
+	public fun getMaxX ()F
+	public fun getMaxZ ()F
+	public fun getMinX ()F
+	public fun getMinZ ()F
+	public final fun getThickness ()F
+}
+
+public final class com/awakekt/awake/navigation/walkable/NavWalkableSurface$Mesh : com/awakekt/awake/navigation/walkable/NavWalkableSurface {
+	public fun <init> (Lcom/awakekt/awake/navigation/walkable/NavFootprint$Mesh;F)V
+	public synthetic fun <init> (Lcom/awakekt/awake/navigation/walkable/NavFootprint$Mesh;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> ([F[ILcom/awakekt/awake/core/math/Mat4;F)V
+	public synthetic fun <init> ([F[ILcom/awakekt/awake/core/math/Mat4;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFootprint ()Lcom/awakekt/awake/navigation/walkable/NavFootprint$Mesh;
+	public fun getMaxX ()F
+	public fun getMaxZ ()F
+	public fun getMinX ()F
+	public fun getMinZ ()F
+	public final fun getThickness ()F
 }
 
 public final class com/awakekt/awake/navigation/walkable/NavWater {

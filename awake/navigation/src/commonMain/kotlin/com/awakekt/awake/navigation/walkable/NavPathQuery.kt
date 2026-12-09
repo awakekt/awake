@@ -47,6 +47,7 @@ class NavPathQuery(
 ) {
     private val nodes = NavNodeTable()
     private val open = NavOpenHeap()
+    private var layeredSearch: NavLayeredPathQuery? = null
     private var required = 1
     private var goalX = 0
     private var goalZ = 0
@@ -66,7 +67,9 @@ class NavPathQuery(
      * Writes a route for [agent] from [from] to [to] into [out], replacing what it held.
      *
      * The first waypoint is [from] and, when [NavPathStatus.Complete], the last is [to]; the corners
-     * between sit on sample centres. Only X and Z of [from] and [to] are read.
+     * between sit on sample centres. On single-layer surfaces only X and Z of [from] and [to] are
+     * read; on layered surfaces ([NavSurface.isLayered]) their Y coordinates select the starting
+     * and target elevation layers.
      *
      * @param from Where the agent stands.
      * @param to Where it wants to go.
@@ -75,6 +78,14 @@ class NavPathQuery(
      * @return How the query answered, also left in [NavPath.status].
      */
     fun findPath(from: Vec3f, to: Vec3f, agent: NavAgent, out: NavPath): NavPathStatus {
+        if (surface.isLayered) {
+            val layered = layeredSearch ?: NavLayeredPathQuery(surface, nodes, open, maxExpandedNodes, snapSamples).also {
+                layeredSearch = it
+            }
+            val status = layered.findPath(from, to, agent, out)
+            lastExpandedNodes = layered.lastExpandedNodes
+            return status
+        }
         out.clear()
         required = agent.requiredClearance(surface.sampleSize)
         val fromX = surface.sampleOf(from.x, surface.originX)

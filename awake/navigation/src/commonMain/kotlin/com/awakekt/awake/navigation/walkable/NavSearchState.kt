@@ -182,7 +182,7 @@ internal class NavOpenHeap {
     }
 }
 
-/** Packs a sample coordinate into a positive key ordered by Z then X; see [unpackX], [unpackZ]. */
+/** Packs a sample coordinate into a key ordered by Z then X; see [unpackX], [unpackZ]. */
 internal fun packSample(x: Int, z: Int): Long =
     ((z.toLong() + COORDINATE_BIAS) shl COORDINATE_SHIFT) or (x.toLong() + COORDINATE_BIAS)
 
@@ -190,11 +190,32 @@ internal fun unpackX(key: Long): Int = ((key and COORDINATE_MASK) - COORDINATE_B
 
 internal fun unpackZ(key: Long): Int = ((key ushr COORDINATE_SHIFT) - COORDINATE_BIAS).toInt()
 
-/** No packed key is negative, so this cannot collide with a node. */
+/**
+ * Packs a layered sample `(x, z, layer)` into a non-negative 63-bit key (never collides with
+ * [NO_PARENT]). Supports coordinates in `±134,217,727` and layers `0..127`.
+ */
+internal fun packLayeredSample(x: Int, z: Int, layer: Int): Long =
+    ((layer.toLong() and LAYERED_LAYER_MASK) shl LAYERED_LAYER_SHIFT) or
+        (((z.toLong() + LAYERED_COORD_BIAS) and LAYERED_COORD_MASK) shl LAYERED_Z_SHIFT) or
+        ((x.toLong() + LAYERED_COORD_BIAS) and LAYERED_COORD_MASK)
+
+internal fun unpackLayeredX(key: Long): Int = ((key and LAYERED_COORD_MASK) - LAYERED_COORD_BIAS).toInt()
+
+internal fun unpackLayeredZ(key: Long): Int =
+    (((key ushr LAYERED_Z_SHIFT) and LAYERED_COORD_MASK) - LAYERED_COORD_BIAS).toInt()
+
+internal fun unpackLayer(key: Long): Int = ((key ushr LAYERED_LAYER_SHIFT) and LAYERED_LAYER_MASK).toInt()
+
+/** Sentinel key indicating no parent node. */
 internal const val NO_PARENT = -1L
 private const val COORDINATE_SHIFT = 32
 private const val COORDINATE_BIAS = 0x8000_0000L
 private const val COORDINATE_MASK = 0xFFFF_FFFFL
+private const val LAYERED_Z_SHIFT = 28
+private const val LAYERED_LAYER_SHIFT = 56
+private const val LAYERED_COORD_BIAS = 0x0800_0000L
+private const val LAYERED_COORD_MASK = 0x0FFF_FFFFL
+private const val LAYERED_LAYER_MASK = 0x7FL
 private const val INITIAL_HEAP_CAPACITY = 256
 private const val INITIAL_TABLE_CAPACITY = 1024
 private const val LOAD_NUMERATOR = 3
