@@ -57,12 +57,20 @@ class CanvasItem(
  * [safeArea] insets in host dp.
  */
 internal class CanvasBoxMetrics(
-    val width: Float = 0f,
-    val height: Float = 0f,
-    val hostDensity: Float = 1f,
-    val dpi: Float = CanvasScaler.DP_PER_INCH,
-    val safeArea: CanvasInsets = CanvasInsets.None,
+    var width: Float = 0f,
+    var height: Float = 0f,
+    var hostDensity: Float = 1f,
+    var dpi: Float = CanvasScaler.DP_PER_INCH,
+    var safeArea: CanvasInsets = CanvasInsets.None,
 ) {
+    fun update(width: Float, height: Float, hostDensity: Float, dpi: Float, safeArea: CanvasInsets) {
+        this.width = width
+        this.height = height
+        this.hostDensity = hostDensity
+        this.dpi = dpi
+        this.safeArea = safeArea
+    }
+
     /** The positive finite scale [scaler] gives for this host box, or 1. */
     fun scaleOf(scaler: CanvasScaler): Float {
         val scale = scaler.scaleFor(width, height, hostDensity, dpi)
@@ -120,41 +128,65 @@ interface CanvasResolver {
  * the frame less where the canvas sits in it, [origin].
  */
 internal class CanvasTree(
-    val items: List<CanvasItem>,
-    private val showTouchControls: Boolean,
-    val images: Map<String, ImageBitmap>,
-    val resolver: CanvasResolver,
+    items: List<CanvasItem> = emptyList(),
+    showTouchControls: Boolean = false,
+    images: Map<String, ImageBitmap> = emptyMap(),
+    resolver: CanvasResolver = CanvasResolver.None,
     val origin: CanvasOrigin = CanvasOrigin(),
-    private val fonts: Map<String, UiFont> = emptyMap(),
-    private val strings: Strings? = null,
-    val controls: CanvasControls = CanvasControls.Default,
+    fonts: Map<String, UiFont> = emptyMap(),
+    strings: Strings? = null,
+    controls: CanvasControls = CanvasControls.Default,
     val tooltips: CanvasTooltips = CanvasTooltips(),
     internal val followers: FollowerPlans = FollowerPlans(),
     internal val premultiplied: PremultipliedImages = PremultipliedImages(),
     // Kept across frames by CanvasOverlay; a tree made on its own builds its own.
     internal val structure: CanvasStructure = CanvasStructure(),
 ) {
+    var items: List<CanvasItem> = items
+        private set
+    private var showTouchControls: Boolean = showTouchControls
+    var images: Map<String, ImageBitmap> = images
+        private set
+    var resolver: CanvasResolver = resolver
+        private set
+    private var fonts: Map<String, UiFont> = fonts
+    private var strings: Strings? = strings
+    var controls: CanvasControls = controls
+        private set
+
     init {
-        structure.update(items)
+        prepareCanvasTreeItems(items)
+    }
+
+    /** Rebinds this retained tree's frame items, visibility, resolver, and controls without allocating. */
+    fun bindFrame(
+        items: List<CanvasItem>,
+        showTouchControls: Boolean,
+        resolver: CanvasResolver,
+        controls: CanvasControls,
+    ) {
+        this.items = items
+        this.showTouchControls = showTouchControls
+        this.resolver = resolver
+        this.controls = controls
+        prepareCanvasTreeItems(items)
+    }
+
+    /** Rebinds this retained tree's image, font, and localization resources without allocating. */
+    fun bindResources(
+        images: Map<String, ImageBitmap>,
+        fonts: Map<String, UiFont>,
+        strings: Strings?,
+    ) {
+        this.images = images
+        this.fonts = fonts
+        this.strings = strings
     }
 
     val roots: List<CanvasItem> get() = structure.roots
 
     /** The frame's [CanvasInput.moveHandle]s and the windows they move. */
     internal val windows: CanvasWindows get() = structure.windows
-
-    init {
-        // Cleared up front so an element not composed this frame -- hidden, or a follower with
-        // nowhere to land -- reports null rather than where it last was.
-        for (item in items) {
-            val element = item.element
-            element.screenBounds = null
-            // A control hidden mid-press, by its own visibility or its parent's, lets go of its
-            // pointer, so a stick does not stay deflected while the controls are hidden.
-            val parent = item.parent
-            if (!shows(element) || parent != null && !shows(parent)) element.dropPointers()
-        }
-    }
 
     fun childrenOf(element: CanvasElement): List<CanvasItem> = structure.childrenOf(element)
 
@@ -219,30 +251,30 @@ internal class CanvasTree(
         return strings.text(key, argumentsOf(element))
     }
 
-    /** [element]'s own [CanvasElement.textArgs], with each its binding reads from a field in place of its own. */
-    private fun argumentsOf(element: CanvasElement): Map<String, Any?> {
-        val bind = element.bind?.takeIf { it.textArgs.isNotEmpty() } ?: return element.textArgs
-        val arguments = HashMap<String, Any?>(element.textArgs)
-        for ((name, path) in bind.textArgs) resolver.field(bind.node, path)?.let { arguments[name] = it }
-        return arguments
-    }
-
     /**
      * The drop target, other than [exclude], drawn topmost at canvas point ([x], [y]) by its last
      * placed box, or null: a child over its parent, a later sibling over an earlier one.
      */
     fun dropTargetAt(x: Float, y: Float, exclude: CanvasElement): CanvasElement? = dropTargetIn(roots, x, y, exclude)
+}
 
-    private fun dropTargetIn(entries: List<CanvasItem>, x: Float, y: Float, exclude: CanvasElement): CanvasElement? {
-        var found: CanvasElement? = null
-        for (item in entries) {
-            val element = item.element
-            if (!shows(element)) continue
-            val here = element !== exclude && element.dropTarget && element.screenBounds?.contains(x, y) == true
-            found = dropTargetIn(childrenOf(element), x, y, exclude) ?: (if (here) element else found)
-        }
-        return found
+/** [element]'s own [CanvasElement.textArgs], with each its binding reads from a field in place of its own. */
+private fun CanvasTree.argumentsOf(element: CanvasElement): Map<String, Any?> {
+    val bind = element.bind?.takeIf { it.textArgs.isNotEmpty() } ?: return element.textArgs
+    val arguments = HashMap<String, Any?>(element.textArgs)
+    for ((name, path) in bind.textArgs) resolver.field(bind.node, path)?.let { arguments[name] = it }
+    return arguments
+}
+
+private fun CanvasTree.dropTargetIn(entries: List<CanvasItem>, x: Float, y: Float, exclude: CanvasElement): CanvasElement? {
+    var found: CanvasElement? = null
+    for (item in entries) {
+        val element = item.element
+        if (!shows(element)) continue
+        val here = element !== exclude && element.dropTarget && element.screenBounds?.contains(x, y) == true
+        found = dropTargetIn(childrenOf(element), x, y, exclude) ?: (if (here) element else found)
     }
+    return found
 }
 
 /** Records the host [box] and whole-canvas [canvasDensity], resolves every item's subtree density, and keeps windows on the canvas. */
@@ -254,6 +286,32 @@ internal fun CanvasTree.measureBox(box: CanvasBoxMetrics, canvasDensity: Float) 
 
 /** The pixels per dp [element]'s subtree lays out at this pass. */
 internal fun CanvasTree.densityOf(element: CanvasElement): Float = structure.densityOf(element)
+
+/** Drops external item, image, font, and resolver references when the owning canvas leaves composition. */
+internal fun CanvasTree.clear() {
+    bindResources(images = emptyMap(), fonts = emptyMap(), strings = null)
+    bindFrame(
+        items = emptyList(),
+        showTouchControls = false,
+        resolver = CanvasResolver.None,
+        controls = CanvasControls.Default,
+    )
+}
+
+internal fun CanvasTree.prepareCanvasTreeItems(items: List<CanvasItem>) {
+    structure.update(items)
+    // Cleared up front so an element not composed this frame -- hidden, or a follower with
+    // nowhere to land -- reports null rather than where it last was.
+    for (i in items.indices) {
+        val item = items[i]
+        val element = item.element
+        element.screenBounds = null
+        // A control hidden mid-press, by its own visibility or its parent's, lets go of its
+        // pointer, so a stick does not stay deflected while the controls are hidden.
+        val parent = item.parent
+        if (!shows(element) || parent != null && !shows(parent)) element.dropPointers()
+    }
+}
 
 private val keyLog = Logger("ui-canvas")
 

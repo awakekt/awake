@@ -66,6 +66,11 @@ private class PlacementOffsetNode(var offset: Density.() -> IntOffset) :
         }
     }
 
+    override fun onDetach() {
+        placeable = null
+        scope = null
+    }
+
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val content = measurable.measure(constraints)
         placeable = content

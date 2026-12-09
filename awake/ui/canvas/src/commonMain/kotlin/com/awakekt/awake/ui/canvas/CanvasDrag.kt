@@ -15,7 +15,6 @@ import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.runtime.CompositionLocalProvider
 import com.awakekt.awake.compose.runtime.compositionLocalOf
 import com.awakekt.awake.compose.runtime.key
-import com.awakekt.awake.compose.runtime.provides
 import com.awakekt.awake.compose.ui.Modifier
 import com.awakekt.awake.compose.ui.draw.alpha
 import com.awakekt.awake.compose.ui.platform.LocalDensity
@@ -70,10 +69,19 @@ internal val LocalCanvasGhost = compositionLocalOf { false }
 /** A picture of every dragging element, at its drag point, for the pointer to drag visibly. */
 context(_: Composer)
 internal fun Ghosts(tree: CanvasTree) {
-    val canvasUnits = tree.canvasDensity.takeIf { it > 0f } ?: 1f
-    CompositionLocalProvider(LocalCanvasGhost provides true) {
-        for (item in tree.items) {
-            val element = item.element
+    val items = tree.items
+    var hasDragging = false
+    for (i in items.indices) {
+        if (items[i].element.dragging) {
+            hasDragging = true
+            break
+        }
+    }
+    if (!hasDragging) return
+    val canvasUnits = if (tree.canvasDensity > 0f) tree.canvasDensity else 1f
+    CompositionLocalProvider(LocalCanvasGhost, true) {
+        for (i in items.indices) {
+            val element = items[i].element
             if (!element.dragging) continue
             key(element) {
                 val itemDensity = tree.densityOf(element)
@@ -85,7 +93,7 @@ internal fun Ghosts(tree: CanvasTree) {
                         (element.dragPointCanvasY - element.height * ratio / 2f).dp,
                     ).alpha(GHOST_ALPHA),
                 ) {
-                    CompositionLocalProvider(LocalDensity provides itemDensity) {
+                    CompositionLocalProvider(LocalDensity, itemDensity) {
                         CanvasElementView(element, Modifier.size(element.width.dp, element.height.dp), tree, tree.childrenOf(element))
                     }
                 }

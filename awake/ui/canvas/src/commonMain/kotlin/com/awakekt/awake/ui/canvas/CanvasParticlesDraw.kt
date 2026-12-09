@@ -58,6 +58,12 @@ internal class PremultipliedImages {
 
     /** How many copies it holds, for tests. */
     val size: Int get() = copies.size
+
+    /** Drops the source image map reference and all cached premultiplied copies. */
+    fun clear() {
+        source = null
+        copies.clear()
+    }
 }
 
 internal class CanvasParticlesClock {
@@ -85,8 +91,9 @@ internal val LocalCanvasParticlesClock = compositionLocalOf { CanvasParticlesClo
  * continue advancing while off-screen without composing a visible node.
  */
 internal fun stepUncomposedVisibleFollowers(tree: CanvasTree, clock: CanvasParticlesClock) {
-    for (item in tree.roots) {
-        val element = item.element
+    val roots = tree.roots
+    for (i in roots.indices) {
+        val element = roots[i].element
         val particles = element.particles
         val isUncomposedVisibleFollower =
             particles != null &&
@@ -162,6 +169,11 @@ private class CanvasParticlesDrawNode(
 ) : Modifier.Node(),
     DrawModifierNode {
     private val pictureMask = PictureMask()
+
+    override fun onDetach() {
+        pictureMask.clear()
+        images = emptyMap()
+    }
 
     override fun DrawScope.draw(drawContent: () -> Unit) {
         val particles = element.particles

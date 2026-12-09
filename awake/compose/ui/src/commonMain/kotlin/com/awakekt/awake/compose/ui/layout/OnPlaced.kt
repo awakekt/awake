@@ -49,6 +49,11 @@ private class OnPlacedNode :
     var callback: ((Int, Int, Int, Int) -> Unit)? = null
     var listener: OnPlacedListener? = null
 
+    override fun onDetach() {
+        callback = null
+        listener = null
+    }
+
     override fun onPlaced(x: Int, y: Int, width: Int, height: Int) {
         val unboxed = listener
         if (unboxed != null) unboxed.onPlaced(x, y, width, height) else callback?.invoke(x, y, width, height)
@@ -85,15 +90,21 @@ private class OnSizeChangedElement(
 private class OnSizeChangedNode :
     Modifier.Node(),
     OnPlacedModifierNode {
-    lateinit var callback: (Int, Int) -> Unit
+    var callback: ((Int, Int) -> Unit)? = null
     private var lastWidth = -1
     private var lastHeight = -1
+
+    override fun onDetach() {
+        callback = null
+        lastWidth = -1
+        lastHeight = -1
+    }
 
     override fun onPlaced(x: Int, y: Int, width: Int, height: Int) {
         if (width == lastWidth && height == lastHeight) return
         lastWidth = width
         lastHeight = height
-        callback.invoke(width, height)
+        callback?.invoke(width, height)
     }
 
     override fun toString(): String = "onSizeChanged()"

@@ -126,10 +126,40 @@ class SemanticsTreeBuilder {
             if (!config.isClearingDescendants) absorbDescendants(node, config, depth + 1)
             SemanticsNode(config, node.absoluteX, node.absoluteY, node.width, node.height, emptyList())
         } else {
-            val children = mutableListOf<SemanticsNode>()
-            forEachChild(node) { collect(it, children, depth + 1) }
+            val children = collectChildren(node, depth + 1)
             SemanticsNode(config, node.absoluteX, node.absoluteY, node.width, node.height, children)
         }
+    }
+
+    /** Collects child semantics nodes, allocating a list only when at least one child declares semantics. */
+    private fun collectChildren(node: LayoutNode, depth: Int): List<SemanticsNode> {
+        var children: MutableList<SemanticsNode>? = null
+        forEachChild(node) { child ->
+            if (children == null) {
+                children = collectIntoOptional(child, depth)
+            } else {
+                collect(child, children, depth)
+            }
+        }
+        return children ?: emptyList()
+    }
+
+    /** Allocates a list only once a descendant actually emits a semantics node. */
+    private fun collectIntoOptional(node: LayoutNode, depth: Int): MutableList<SemanticsNode>? {
+        if (node.semanticsModifiers.isNotEmpty()) {
+            val out = ArrayList<SemanticsNode>()
+            collect(node, out, depth)
+            return out
+        }
+        var out: MutableList<SemanticsNode>? = null
+        forEachChild(node) { child ->
+            if (out == null) {
+                out = collectIntoOptional(child, depth)
+            } else {
+                collect(child, out, depth)
+            }
+        }
+        return out
     }
 
     /**

@@ -17,6 +17,7 @@ import com.awakekt.awake.compose.ui.draw.BackdropSourceState
 import com.awakekt.awake.compose.ui.draw.backdropEffect
 import com.awakekt.awake.compose.ui.draw.backdropSource
 import com.awakekt.awake.compose.ui.draw.clip
+import com.awakekt.awake.compose.ui.draw.drawBehind
 import com.awakekt.awake.compose.ui.draw.drawWithContent
 import com.awakekt.awake.compose.ui.draw.dropShadow
 import com.awakekt.awake.compose.ui.draw.zIndex
@@ -26,6 +27,7 @@ import com.awakekt.awake.compose.ui.graphics.Painter
 import com.awakekt.awake.compose.ui.graphics.RoundedCornerShape
 import com.awakekt.awake.compose.ui.graphics.Shape
 import com.awakekt.awake.compose.ui.graphics.ShapeOutline
+import com.awakekt.awake.compose.ui.graphics.drawscope.withTranslationAndAlpha
 import com.awakekt.awake.compose.ui.graphics.shadow.Shadow
 import com.awakekt.awake.compose.ui.layout.Layer
 import com.awakekt.awake.compose.ui.layout.LayerKind
@@ -44,6 +46,7 @@ import com.awakekt.awake.core.math2d.Rectangle
 import com.awakekt.awake.core.math2d.Size2D
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -322,6 +325,46 @@ class ShapeCacheAndLayerPaintTest {
         root.children.truncateFrom(0)
         assertEquals(0, root.subtreeLayerCount)
         assertEquals(0, branch.subtreeLayerCount)
+    }
+
+    @Test
+    fun withTranslationAndAlphaComposesAndRestoresOnNormalAndThrowingBlocks() {
+        val root = LayoutNode(ColumnMeasurePolicy())
+        val painter = Painter()
+        var shouldThrow = false
+
+        fun render(): List<UiDrawPrimitive.Quad> {
+            composeInto(root) {
+                Box(
+                    Modifier.size(40.dp).drawBehind {
+                        withTranslationAndAlpha(3f, 5f, 0.5f) {
+                            drawRect(x = 1f, y = 2f, width = 10f, height = 10f, color = RED)
+                            if (shouldThrow) error("expected")
+                        }
+                        drawRect(x = 0f, y = 0f, width = 4f, height = 4f, color = BLUE)
+                    },
+                )
+            }
+            root.layoutTree(Constraints.of(0, 100, 0, 100))
+            return painter.paint(root).filterIsInstance<UiDrawPrimitive.Quad>()
+        }
+
+        val quads = render()
+        assertEquals(2, quads.size)
+        assertEquals(4f, quads[0].x)
+        assertEquals(7f, quads[0].y)
+        assertEquals(0.5f, quads[0].color.a, 1e-4f)
+        assertEquals(0f, quads[1].x)
+        assertEquals(0f, quads[1].y)
+        assertEquals(1f, quads[1].color.a, 1e-4f)
+
+        shouldThrow = true
+        assertFailsWith<IllegalStateException> { render() }
+        shouldThrow = false
+        val recovered = render()
+        assertEquals(0.5f, recovered[0].color.a, 1e-4f)
+        assertEquals(1f, recovered[1].color.a, 1e-4f)
+        root.dispose()
     }
 
     private fun List<UiDrawPrimitive>.quadColors(): List<Color> =

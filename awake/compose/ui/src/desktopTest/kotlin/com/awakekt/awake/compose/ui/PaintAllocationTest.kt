@@ -20,6 +20,7 @@ import com.awakekt.awake.compose.ui.graphics.RoundedCornerShape
 import com.awakekt.awake.compose.ui.graphics.ShapeOutlineCache
 import com.awakekt.awake.compose.ui.graphics.drawscope.DrawScope
 import com.awakekt.awake.compose.ui.graphics.drawscope.PaintScope
+import com.awakekt.awake.compose.ui.graphics.drawscope.withTranslationAndAlpha
 import com.awakekt.awake.compose.ui.graphics.shadow.Shadow
 import com.awakekt.awake.compose.ui.layout.composeInto
 import com.awakekt.awake.compose.ui.layout.layoutTree
@@ -331,6 +332,24 @@ class PaintAllocationTest {
         root.dispose()
         clipRoot.dispose()
         backdropRoot.dispose()
+    }
+
+    @Test
+    fun withTranslationAndAlphaAllocatesNothingOnPaintScope() {
+        val scope = PaintScope()
+        val drawScope: DrawScope = scope
+        val inner: () -> Unit = {}
+        repeat(WARMUP) {
+            scope.reset()
+            drawScope.withTranslationAndAlpha(1.5f, 2.5f, 0.5f, inner)
+        }
+        val reading = readAllocation(unitsPerWindow = FRAMES) {
+            repeat(FRAMES) {
+                scope.reset()
+                drawScope.withTranslationAndAlpha(1.5f, 2.5f, 0.5f, inner)
+            }
+        }
+        assertAllocatesNothing(reading, "DrawScope.withTranslationAndAlpha on PaintScope")
     }
 
     private fun sampleDecoration(): GlyphDecoration = GlyphDecoration(
