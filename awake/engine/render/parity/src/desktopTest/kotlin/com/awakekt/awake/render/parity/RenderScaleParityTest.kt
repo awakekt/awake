@@ -35,8 +35,11 @@ import kotlin.test.assertTrue
  * them.
  *
  * Measured on lavapipe (wgpu-native over Mesa): at 0.5, 0 of the 384 stripe pixels differ from
- * scale 1, the worst scene pixel away from edges is 1/255 off, and 530 edge pixels change. On Vulkan an
- * unscaled 1x frame merges scene and UI into 1 pass, and a scaled frame takes 2 (scaled scene + merged upscale/UI).
+ * scale 1, the worst scene pixel away from edges is 1/255 off, and 530 edge pixels change. On
+ * Vulkan with `EngineShowcaseRenderPlan` (which includes `DepthFog`), main-pass depth reuse splits
+ * the scene into opaque + post-opaque passes while eliminating the duplicate `SceneDepth` pre-pass:
+ * an unscaled 1x frame merges UI into post-opaque phase 2 (2 passes), and a scaled frame takes 3
+ * (scaled opaque + scaled fog + merged upscale/UI).
  */
 class RenderScaleParityTest {
     @Test
@@ -81,12 +84,15 @@ class RenderScaleParityTest {
         println("$backend render scale 0.5: ui differing=$uiDiffering, worst away from edges=$awayWorst/255, edge pixels changed=$edgeChanged")
 
         assertEquals(0, uiDiffering, "$backend: the UI is drawn at full resolution over the upscaled scene")
-        // Unscaled 1x merges scene + UI into 1 pass on Vulkan; scaled frames render 3D into the
-        // offscreen target and merge upscale + UI into a second pass on the surface (#1709).
-        // Recorded apart, scaled took 4 passes (scene + clear + upscale + UI). WebGPU counts 0.
+        // EngineShowcaseRenderPlan includes DepthFog, which reuses main-pass depth via a 2-phase
+        // scene split (opaque store-depth + post-opaque read-only depth), eliminating the duplicate
+        // SceneDepth pre-pass. Unscaled 1x merges UI into post-opaque phase 2 (2 passes); scaled
+        // 0.5x renders the 2-phase scene offscreen and merges upscale + UI into a 3rd pass (#1709).
+        // Without DepthFog, unscaled 1x merges into 1 pass (covered by VulkanUnscaledSceneUiMergeTest).
+        // WebGPU counts 0.
         if (fullPasses > 0) {
-            assertEquals(1, fullPasses, "$backend: an unscaled 1x frame merges scene and UI into 1 render pass")
-            assertEquals(2, halfPasses, "$backend: a scaled frame merges upscale and UI into 2 render passes")
+            assertEquals(2, fullPasses, "$backend: unscaled 1x with depth fog splits opaque + fog/UI into 2 render passes")
+            assertEquals(3, halfPasses, "$backend: scaled 0.5x with depth fog merges upscale + UI into 3 render passes")
         } else {
             assertEquals(0, halfPasses, "$backend: WebGPU counts no render passes")
         }

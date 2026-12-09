@@ -99,6 +99,7 @@ internal fun Renderer.performCreateRenderTarget(width: Int, height: Int): Render
         height,
         onDestroy = {
             createdRenderTargets.remove(target)
+            target.activeDepthView?.let { bufferPools.dropMainSceneDepthView(it) }
             bufferPools.releaseUiSlots(target)
         },
         sampleCount = renderPipeline.multisample.count,

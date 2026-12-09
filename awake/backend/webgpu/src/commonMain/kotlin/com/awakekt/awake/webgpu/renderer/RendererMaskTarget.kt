@@ -12,11 +12,13 @@ import com.awakekt.awake.render.command.GpuShadowCascadeData
 import com.awakekt.awake.render.command.GpuSubPass
 import com.awakekt.awake.render.command.MASK_LAYER_COUNT
 import com.awakekt.awake.render.command.MASK_TARGET_LAYER_COUNT
+import com.awakekt.awake.render.passes.canSplitSceneForMainDepthReuse
 import com.awakekt.awake.render.passes.maskExtentHeight
 import com.awakekt.awake.render.passes.maskExtentWidth
 import com.awakekt.awake.render.pipeline.BindingSemantic
 import com.awakekt.awake.render.pipeline.EffectQuality
 import com.awakekt.awake.webgpu.pipeline.DepthPrePassFeature
+import com.awakekt.awake.webgpu.pipeline.WebGpuPipelineHandle
 import com.awakekt.awake.webgpu.pipeline.resetLayerState
 import com.awakekt.awake.webgpu.texture.DepthTarget
 import io.ygdrasil.webgpu.GPUCommandEncoder
@@ -26,11 +28,14 @@ import io.ygdrasil.webgpu.GPURenderPipeline
  * Settles the scene-depth and mask targets before a presented frame's [input] is recorded (#1709):
  * each stays at a dormant 1x1 stand-in until a frame actually needs it, grows immediately to the
  * rectangular scene extent (`surfaceWidth x surfaceHeight`) on demand, and releases back to 1x1
- * once a residency window passes with no active consumer.
+ * once a residency window passes with no active consumer. When [canReuseMainDepthForSceneDepth]
+ * holds, the standalone scene-depth target stays dormant.
  */
 internal fun Renderer.settleMaskTarget(input: GpuPassInput) {
     sceneDepthPass?.let { pass ->
-        val needed = if (needsSceneDepth(input.environment)) 1 else 0
+        val standaloneNeeded = needsSceneDepth(input.environment) &&
+            !canReuseMainDepthForSceneDepth(input, swapchainManager.sampleCount)
+        val needed = if (standaloneNeeded) 1 else 0
         val hold = sceneDepthResidency.frame(needed, if (pass.depthTarget.resident) 1 else 0)
         val extent = if (hold > 0) {
             sceneDepthSizing.presentedExtent(pass.depthTarget.width, pass.depthTarget.height, surfaceWidth, surfaceHeight)
@@ -57,9 +62,16 @@ internal fun Renderer.settleMaskTarget(input: GpuPassInput) {
  * Grows the scene-depth and/or mask targets for an offscreen render of [input] at
  * [width] x [height] pixels when needed, never shrinking either target.
  */
-internal fun Renderer.ensureMaskTarget(width: Int, height: Int, input: GpuPassInput) {
+internal fun Renderer.ensureMaskTarget(
+    width: Int,
+    height: Int,
+    input: GpuPassInput,
+    sampleCount: Int = renderPipeline.multisample.count,
+) {
     sceneDepthPass?.let { pass ->
-        val needed = if (needsSceneDepth(input.environment)) 1 else 0
+        val standaloneNeeded = needsSceneDepth(input.environment) &&
+            !canReuseMainDepthForSceneDepth(input, sampleCount, width, height)
+        val needed = if (standaloneNeeded) 1 else 0
         val hold = sceneDepthResidency.layersFor(needed, if (pass.depthTarget.resident) 1 else 0)
         val extent = if (hold > 0) {
             sceneDepthSizing.offscreenExtent(pass.depthTarget.width, pass.depthTarget.height, width, height)
@@ -84,15 +96,16 @@ internal fun Renderer.ensureMaskTarget(width: Int, height: Int, input: GpuPassIn
 
 /**
  * Records the camera-space scene-depth pre-pass only when an active feature or scene pipeline
- * reads scene depth; otherwise initializes/clears any dirty layer once so idle frames pay zero
- * render passes.
+ * reads scene depth and cannot reuse main-pass depth; otherwise initializes/clears any dirty layer
+ * once so idle or main-depth-reusing frames pay zero depth pre-passes.
  */
 internal fun Renderer.recordSceneDepthPass(
     encoder: GPUCommandEncoder,
     input: GpuPassInput,
+    reuseMainDepth: Boolean = false,
 ) {
     val pass = sceneDepthPass ?: return
-    if (!needsSceneDepth(input.environment)) {
+    if (reuseMainDepth || !needsSceneDepth(input.environment)) {
         pass.clearLayers(encoder, onlyDirty = true)
     } else {
         // Transparent draws write no depth in the main pass and must never populate SceneDepth.
@@ -125,6 +138,39 @@ internal fun Renderer.recordMaskPass(encoder: GPUCommandEncoder, input: GpuPassI
     } else {
         pass.clearLayers(encoder, onlyDirty = true)
     }
+}
+
+/**
+ * Whether [input] can split the main 1x scene pass after opaque geometry and sample its own depth
+ * attachment read-only as `SceneDepth`, eliminating the duplicate camera-space depth pre-pass.
+ */
+internal fun Renderer.canReuseMainDepthForSceneDepth(
+    input: GpuPassInput,
+    sampleCount: Int = renderPipeline.multisample.count,
+    targetWidth: Int = outputWidth,
+    targetHeight: Int = outputHeight,
+): Boolean {
+    val viewport = input.viewport
+    val fullViewport = viewport == null || (
+        viewport.x == 0f &&
+            viewport.y == 0f &&
+            viewport.width == targetWidth.toFloat() &&
+            viewport.height == targetHeight.toFloat()
+        )
+    var reusable = sceneDepthPass != null &&
+        sampleCount == 1 &&
+        !anyScenePipelineSamplesSceneDepth &&
+        fullViewport &&
+        canSplitSceneForMainDepthReuse(renderFeatures, input.environment)
+    val transparentDraws = input.resolvedTransparentDraws
+    var i = 0
+    while (reusable && i < transparentDraws.size) {
+        if ((transparentDraws[i].pipeline as? WebGpuPipelineHandle)?.depthWriteEnabled == true) {
+            reusable = false
+        }
+        i += 1
+    }
+    return reusable
 }
 
 internal fun Renderer.needsSceneDepth(environment: GpuEnvironmentState): Boolean {

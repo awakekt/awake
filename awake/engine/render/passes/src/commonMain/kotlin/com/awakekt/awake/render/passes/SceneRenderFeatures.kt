@@ -137,25 +137,26 @@ class OpaqueRenderFeature<C : RenderFrameContext>(
             anyNeedsCoveringExemptMask(beforeTransparent, environment)
 
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean =
+        needsSceneDepthBeforeSplit(environment) || needsSceneDepthAfterSplit(environment)
+
+    /** Whether any feature drawn before the post-opaque split (`opaqueGeometry` or `afterOpaque`) samples scene depth. */
+    fun needsSceneDepthBeforeSplit(environment: GpuEnvironmentState): Boolean =
         anyNeedsSceneDepth(opaqueGeometry, environment) ||
-            anyNeedsSceneDepth(afterOpaque, environment) ||
-            anyNeedsSceneDepth(beforeTransparent, environment)
+            anyNeedsSceneDepth(afterOpaque, environment)
 
-    private fun anyNeedsCoveringExemptMask(features: List<RenderFeature<C>>, environment: GpuEnvironmentState): Boolean {
-        for (i in features.indices) {
-            if (features[i].needsCoveringExemptMask(environment)) return true
-        }
-        return false
-    }
+    /** Whether any feature drawn after the post-opaque split (`beforeTransparent`) samples scene depth. */
+    fun needsSceneDepthAfterSplit(environment: GpuEnvironmentState): Boolean =
+        anyNeedsSceneDepth(beforeTransparent, environment)
 
-    private fun anyNeedsSceneDepth(features: List<RenderFeature<C>>, environment: GpuEnvironmentState): Boolean {
-        for (i in features.indices) {
-            if (features[i].needsSceneDepth(environment)) return true
-        }
-        return false
-    }
+    /** Whether any feature drawn after the post-opaque split (`beforeTransparent`) writes depth. */
+    fun writesSceneDepthAfterSplit(environment: GpuEnvironmentState): Boolean =
+        anyWritesSceneDepth(beforeTransparent, environment)
 
-    override fun recordCommands(context: C): Unit = with(context) {
+    /**
+     * Records the depth-writing half of the scene pass: opaque meshes, opaque geometry content
+     * features (terrain), wireframe edges, and `afterOpaque` sky/celestials.
+     */
+    override fun recordOpaquePhase(context: C): Unit = with(context) {
         // Debug lines are already in world space (no per-line model matrix), so their MVP is
         // exactly this frame's viewProjection.
         lines.writeMvp(frameIndex, viewProjection.data)
@@ -173,6 +174,14 @@ class OpaqueRenderFeature<C : RenderFrameContext>(
         // Far-plane skyboxes and celestial bodies draw after all opaque geometry with LESS_EQUAL
         // depth testing so Early-Z rejects every sky pixel covered by terrain or meshes.
         for (i in afterOpaque.indices) afterOpaque[i].recordCommands(this)
+    }
+
+    /**
+     * Records the post-opaque half of the scene pass: `beforeTransparent` surfaces (water, clouds),
+     * sorted transparent draws, and debug lines. When main-pass depth is reused for `SceneDepth`,
+     * backends execute this phase in a read-only-depth render pass with the main depth bound.
+     */
+    override fun recordPostOpaquePhase(context: C): Unit = with(context) {
         // World-space blended surfaces (such as water and cloud sheets) paint after opaque geometry
         // and sky, and before transparent scene draws so particles and splashes blend over them.
         for (i in beforeTransparent.indices) beforeTransparent[i].recordCommands(this)
@@ -187,10 +196,143 @@ class OpaqueRenderFeature<C : RenderFrameContext>(
         shared.recordLines(recorder, lines.lineDraw(context))
     }
 
+    override fun recordCommands(context: C) {
+        recordOpaquePhase(context)
+        recordPostOpaquePhase(context)
+    }
+
     override fun destroy() {
         lines.destroy()
         for (i in opaqueGeometry.indices) opaqueGeometry[i].destroy()
         for (i in afterOpaque.indices) afterOpaque[i].destroy()
         for (i in beforeTransparent.indices) beforeTransparent[i].destroy()
     }
+}
+
+private fun <C : RenderFrameContext> anyNeedsCoveringExemptMask(
+    features: List<RenderFeature<C>>,
+    environment: GpuEnvironmentState,
+): Boolean {
+    for (i in features.indices) {
+        if (features[i].needsCoveringExemptMask(environment)) return true
+    }
+    return false
+}
+
+private fun <C : RenderFrameContext> anyNeedsSceneDepth(
+    features: List<RenderFeature<C>>,
+    environment: GpuEnvironmentState,
+): Boolean {
+    for (i in features.indices) {
+        if (features[i].needsSceneDepth(environment)) return true
+    }
+    return false
+}
+
+private fun <C : RenderFrameContext> anyWritesSceneDepth(
+    features: List<RenderFeature<C>>,
+    environment: GpuEnvironmentState,
+): Boolean {
+    for (i in features.indices) {
+        if (features[i].writesSceneDepth(environment)) return true
+    }
+    return false
+}
+
+/**
+ * Whether [features]'s scene pass can split after opaque geometry to sample the main depth
+ * attachment directly as `SceneDepth`, skipping the duplicate camera-space depth pre-pass.
+ *
+ * True when an [OpaqueRenderFeature] is present, at least one post-split scene feature reads
+ * `SceneDepth`, no pre-split scene feature reads `SceneDepth`, and no post-split scene feature
+ * writes to depth.
+ */
+fun <C : RenderFrameContext> canSplitSceneForMainDepthReuse(
+    features: List<RenderFeature<C>>,
+    environment: GpuEnvironmentState,
+): Boolean {
+    var state = SPLIT_STATE_INITIAL
+    var index = 0
+    while (index < features.size && (state and SPLIT_BLOCKED) == 0) {
+        val feature = features[index]
+        if (feature.pass == RenderPassSlot.Scene) {
+            state = updateMainDepthSplitState(state, feature, environment)
+        }
+        index += 1
+    }
+    return (state and SPLIT_SEEN_OPAQUE) != 0 &&
+        (state and SPLIT_POST_NEEDS_DEPTH) != 0 &&
+        (state and SPLIT_BLOCKED) == 0
+}
+
+private const val SPLIT_STATE_INITIAL = 0
+private const val SPLIT_SEEN_OPAQUE = 1
+private const val SPLIT_POST_NEEDS_DEPTH = 2
+private const val SPLIT_BLOCKED = 4
+
+private fun <C : RenderFrameContext> updateMainDepthSplitState(
+    state: Int,
+    feature: RenderFeature<C>,
+    environment: GpuEnvironmentState,
+): Int = when {
+    feature is OpaqueRenderFeature<*> -> {
+        var next = state or SPLIT_SEEN_OPAQUE
+        if (feature.needsSceneDepthBeforeSplit(environment) || feature.writesSceneDepthAfterSplit(environment)) {
+            next = next or SPLIT_BLOCKED
+        } else if (feature.needsSceneDepthAfterSplit(environment)) {
+            next = next or SPLIT_POST_NEEDS_DEPTH
+        }
+        next
+    }
+    (state and SPLIT_SEEN_OPAQUE) == 0 ->
+        if (feature.needsSceneDepth(environment)) state or SPLIT_BLOCKED else state
+    feature.writesSceneDepth(environment) -> state or SPLIT_BLOCKED
+    feature.needsSceneDepth(environment) -> state or SPLIT_POST_NEEDS_DEPTH
+    else -> state
+}
+
+/**
+ * Records all scene features up to and including [OpaqueRenderFeature.recordOpaquePhase], ending
+ * right after opaque geometry, edges, and `afterOpaque` sky/celestials so the main depth buffer is
+ * complete and ready to transition to read-only.
+ */
+fun <C : RenderFrameContext> recordSceneOpaquePhase(
+    features: List<RenderFeature<C>>,
+    context: C,
+) {
+    context.stats?.countAs(RenderPassKind.Other)
+    var done = false
+    var index = 0
+    while (index < features.size && !done) {
+        val feature = features[index]
+        if (feature.pass == RenderPassSlot.Scene) {
+            feature.recordOpaquePhase(context)
+            done = feature is OpaqueRenderFeature<*>
+        }
+        index += 1
+    }
+    context.stats?.countAs(RenderPassKind.Other)
+}
+
+/**
+ * Records [OpaqueRenderFeature.recordPostOpaquePhase] followed by every scene feature registered
+ * after it (`AfterGeometry` fog, sun flare, outlines) against the main pass's read-only depth.
+ */
+fun <C : RenderFrameContext> recordScenePostOpaquePhase(
+    features: List<RenderFeature<C>>,
+    context: C,
+) {
+    context.stats?.countAs(RenderPassKind.Other)
+    var afterOpaque = false
+    for (index in features.indices) {
+        val feature = features[index]
+        if (feature.pass != RenderPassSlot.Scene) continue
+        if (feature is OpaqueRenderFeature<*>) {
+            feature.recordPostOpaquePhase(context)
+            afterOpaque = true
+        } else if (afterOpaque) {
+            feature.recordPostOpaquePhase(context)
+        }
+    }
+    context.stats?.countAs(RenderPassKind.Other)
 }

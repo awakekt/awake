@@ -15,6 +15,7 @@ import com.awakekt.awake.render.renderer.LineSegment
 import com.awakekt.awake.webgpu.pipeline.WebGpuImagePassParentTarget
 import io.ygdrasil.webgpu.GPUCommandEncoder
 import io.ygdrasil.webgpu.GPURenderPassEncoder
+import io.ygdrasil.webgpu.GPUTextureView
 
 /** 3D lowering helpers used by [RendererGpuPassExecutor]. The packet entrypoint is executor-owned;
  * all scene lowering has already happened before this file is reached. */
@@ -37,6 +38,7 @@ internal fun Renderer.sceneContext(
     commandEncoder: GPUCommandEncoder? = null,
     parentTarget: WebGpuImagePassParentTarget? = null,
     retained: com.awakekt.awake.webgpu.pipeline.bundles.RetainedPassBundles? = null,
+    activeSceneDepthView: GPUTextureView? = null,
 ): WebGpuFrameContext = WebGpuFrameContext(
     renderer = this,
     encoder = encoder,
@@ -52,6 +54,7 @@ internal fun Renderer.sceneContext(
     commandEncoder = commandEncoder,
     parentTarget = parentTarget,
     retained = retained,
+    activeSceneDepthView = activeSceneDepthView,
 )
 
 /** What a pass is drawing into, so [sceneContext] takes one argument for it rather than two. */

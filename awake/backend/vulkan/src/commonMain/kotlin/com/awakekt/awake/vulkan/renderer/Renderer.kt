@@ -488,6 +488,7 @@ class Renderer internal constructor(
     internal var sceneToPresentRenderPass: Long = 0
     internal var sceneToPresentRenderPassFormat: com.awakekt.awake.vulkan.enums.VkFormat =
         com.awakekt.awake.vulkan.enums.VkFormat.VK_FORMAT_UNDEFINED
+    internal val splitMainDepth = SplitMainDepthState(graphicsDevice, sceneDepthTarget)
 
     // Reused every call, NOT transferContext.runOneTimeCommands() -- that allocates a fresh
     // command buffer it never frees, fine for one-time startup uploads but not for
@@ -916,6 +917,7 @@ class Renderer internal constructor(
         // is the only thing that knows the list's full membership.
         renderFeatures.forEach { it.destroy() }
         depthPrePass?.destroy()
+        mainDepthDescriptorCache?.destroy()
         sceneDepthPass?.destroy()
         maskPass?.destroy()
         var index = 0
@@ -926,10 +928,7 @@ class Renderer internal constructor(
         }
         swapchainColorFramebuffers.forEach { Vulkan.vkDestroyFramebuffer(device, it) }
         uiFramebuffers.forEach { Vulkan.vkDestroyFramebuffer(device, it) }
-        if (sceneToPresentRenderPass != 0L) {
-            Vulkan.vkDestroyRenderPass(device, sceneToPresentRenderPass)
-            sceneToPresentRenderPass = 0L
-        }
+        destroyCachedSceneRenderPasses()
         uiRenderPipeline?.destroy()
         uiGlyphRenderPipeline?.destroy()
         offscreenGlyphRenderPipeline?.destroy()

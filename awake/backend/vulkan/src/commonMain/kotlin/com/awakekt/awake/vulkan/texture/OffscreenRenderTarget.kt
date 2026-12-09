@@ -89,6 +89,12 @@ class OffscreenRenderTarget(
     private var colorBytes = 0L
     private var scene: SceneAttachments? = null
 
+    /** Opts the lazily created 1x depth attachment into `SAMPLED_BIT` so post-opaque features can sample it directly. */
+    internal var sampleableDepth: Boolean = false
+
+    /** Depth image view of [scene], or 0 before the first scene pass allocates it. */
+    internal val depthImageView: Long get() = scene?.depthView ?: 0L
+
     /**
      * Framebuffer binding [colorImageView] and the target's own depth attachment, built for the
      * render pass passed at construction. The first read allocates the scene attachments: depth
@@ -97,8 +103,17 @@ class OffscreenRenderTarget(
     val framebuffer: Long
         get() {
             check(!destroyed) { "The render target was destroyed." }
-            return (scene ?: SceneAttachments(graphicsDevice, renderPass, VkExtent2D(width, height), colorFormat, colorImageView, sampleCount))
-                .also { scene = it }
+            return (
+                scene ?: SceneAttachments(
+                    graphicsDevice,
+                    renderPass,
+                    VkExtent2D(width, height),
+                    colorFormat,
+                    colorImageView,
+                    sampleCount,
+                    sampleableDepth = sampleableDepth,
+                )
+                ).also { scene = it }
                 .framebuffer
         }
 

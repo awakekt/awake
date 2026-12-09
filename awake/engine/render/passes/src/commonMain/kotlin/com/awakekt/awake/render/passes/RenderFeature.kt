@@ -179,6 +179,25 @@ interface RenderFeature<in C : RenderFrameContext> {
      */
     fun needsSceneDepth(environment: GpuEnvironmentState): Boolean = false
 
+    /**
+     * Whether this feature writes to the scene depth attachment during [environment]'s frame.
+     * Post-opaque features must leave depth read-only so backends can sample the main pass's depth
+     * directly without a separate camera-space depth pre-pass.
+     */
+    fun writesSceneDepth(environment: GpuEnvironmentState): Boolean = false
+
+    /**
+     * Records this feature's opaque (depth-writing) phase when a backend splits the scene pass to
+     * sample main-pass depth directly. Defaults to [recordCommands] for non-splitting features.
+     */
+    fun recordOpaquePhase(context: C) = recordCommands(context)
+
+    /**
+     * Records this feature's post-opaque (read-only depth) phase when a backend splits the scene
+     * pass to sample main-pass depth directly. Defaults to [recordCommands] for non-splitting features.
+     */
+    fun recordPostOpaquePhase(context: C) = recordCommands(context)
+
     /** Records drawing commands for this feature into the command buffer using [context]. */
     fun recordCommands(context: C)
 

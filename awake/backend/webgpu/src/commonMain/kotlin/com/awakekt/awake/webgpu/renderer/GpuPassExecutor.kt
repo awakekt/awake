@@ -11,6 +11,8 @@ import com.awakekt.awake.render.command.PreparedDraw
 import com.awakekt.awake.render.command.drawsForRecording
 import com.awakekt.awake.render.passes.RenderPassSlot
 import com.awakekt.awake.render.passes.recordPassFeatures
+import com.awakekt.awake.render.passes.recordSceneOpaquePhase
+import com.awakekt.awake.render.passes.recordScenePostOpaquePhase
 import com.awakekt.awake.render.renderer.RenderDrawStage
 import com.awakekt.awake.render.renderer.RenderDrawStages
 import com.awakekt.awake.render.texture.RenderTarget
@@ -51,6 +53,13 @@ internal class RendererGpuPassExecutor(
             settleMaskTarget(input)
             val scaled = sceneScale.resolve(outputWidth, outputHeight, renderScale)
             val sceneInput = if (scaled == null) input else sceneScale.sceneInput(input, scaled, outputWidth, outputHeight)
+            val sceneSampleCount = scaled?.sampleCount ?: swapchainManager.sampleCount
+            val reuseMainDepth = canReuseMainDepthForSceneDepth(
+                sceneInput,
+                sceneSampleCount,
+                scaled?.width ?: outputWidth,
+                scaled?.height ?: outputHeight,
+            )
             val sorted = input.drawsForRecording()
             val encoder = createRenderEncoder()
             stages.next(RenderDrawStage.Prepare, RenderDrawStage.Upload)
@@ -64,7 +73,7 @@ internal class RendererGpuPassExecutor(
             stages.next(RenderDrawStage.Upload, RenderDrawStage.Record)
             val colorTexture = renderingContext.getCurrentTexture()
             val colorView = colorTexture.createView()
-            recordDepthPasses(encoder, input, view = swapchainManager)
+            recordDepthPasses(encoder, input, view = swapchainManager, reuseMainDepth = reuseMainDepth)
             val output = com.awakekt.awake.webgpu.pipeline.WebGpuImagePassParentTarget(
                 colorTexture = colorTexture,
                 colorView = colorView,
@@ -75,15 +84,24 @@ internal class RendererGpuPassExecutor(
                 sampleable = true,
             )
             if (scaled == null) {
-                recordScene(
-                    encoder,
-                    SceneAttachment(swapchainManager.multisampleColorView, requireNotNull(swapchainManager.depthTextureView), output, swapchainManager.sampleCount),
-                    input,
-                    sorted,
-                    primary,
+                val sceneAttachment = SceneAttachment(
+                    swapchainManager.multisampleColorView,
+                    requireNotNull(swapchainManager.depthTextureView),
+                    output,
+                    swapchainManager.sampleCount,
                 )
+                if (reuseMainDepth) {
+                    recordSplitMainDepthScene(encoder, sceneAttachment, input, sorted, primary)
+                } else {
+                    recordScene(encoder, sceneAttachment, input, sorted, primary)
+                }
             } else {
-                recordScene(encoder, scaled.attachment(), sceneInput, sorted, primary)
+                val scaledAttachment = scaled.attachment()
+                if (reuseMainDepth) {
+                    recordSplitMainDepthScene(encoder, scaledAttachment, sceneInput, sorted, primary)
+                } else {
+                    recordScene(encoder, scaledAttachment, sceneInput, sorted, primary)
+                }
                 recordUpscale(encoder, output, sceneScale.upscale(scaled, outputWidth, outputHeight, sceneUpscaling), input)
             }
             recordPostPasses(encoder, input.postPasses)
@@ -119,12 +137,18 @@ internal class RendererGpuPassExecutor(
         val renderer = this.renderer
         if (renderer.graphicsDevice.isDeviceLost) return
         check(input.resolvedPath) { "WebGPU requires a resolved GpuPassInput." }
+        val offscreen = target as OffscreenRenderTarget
         renderer.ensureShadowLayers(input)
-        renderer.ensureMaskTarget(target.width, target.height, input)
+        renderer.ensureMaskTarget(target.width, target.height, input, offscreen.sampleCount)
+        val reuseMainDepth = renderer.canReuseMainDepthForSceneDepth(
+            input,
+            offscreen.sampleCount,
+            offscreen.width,
+            offscreen.height,
+        )
         renderer.graphicsDevice.frameUniforms.stage(renderer.uniformUploads, input)
         renderer.flushUniformUploads()
         renderer.imagePassExecutor.beginPass()
-        val offscreen = target as OffscreenRenderTarget
         val primary = PrimaryPipelineBinding(pipeline = renderer.renderPipeline.handle, wireframe = false)
         val sorted = input.drawsForRecording()
         val encoder = renderer.createRenderEncoder()
@@ -133,8 +157,12 @@ internal class RendererGpuPassExecutor(
             0,
             com.awakekt.awake.webgpu.texture.TextureUploads(renderer.graphicsDevice),
         )
-        recordDepthPasses(encoder, input, view = offscreen)
-        recordScene(encoder, offscreen.attachment(), input, sorted, primary)
+        recordDepthPasses(encoder, input, view = offscreen, reuseMainDepth = reuseMainDepth)
+        if (reuseMainDepth) {
+            recordSplitMainDepthScene(encoder, offscreen.attachment(), input, sorted, primary)
+        } else {
+            recordScene(encoder, offscreen.attachment(), input, sorted, primary)
+        }
         recordPostPasses(encoder, input.postPasses)
         renderer.submitRenderCommands(encoder)
     }
@@ -143,9 +171,10 @@ internal class RendererGpuPassExecutor(
         encoder: io.ygdrasil.webgpu.GPUCommandEncoder,
         input: GpuPassInput,
         view: Any,
+        reuseMainDepth: Boolean,
     ) {
         renderer.depthPrePass?.recordCommands(encoder, input.prePasses, input.environment, view)
-        renderer.recordSceneDepthPass(encoder, input)
+        renderer.recordSceneDepthPass(encoder, input, reuseMainDepth = reuseMainDepth)
         renderer.recordMaskPass(encoder, input)
     }
 
@@ -202,6 +231,117 @@ internal class RendererGpuPassExecutor(
                 ),
             ),
         )
+        finishScenePass(encoder, scenePass, target, input)
+    }
+
+    /**
+     * Splits a 1x scene pass into an opaque depth-storing pass followed by a read-only-depth pass
+     * that binds [SceneAttachment.depth] as `SceneDepth`, eliminating the duplicate depth pre-pass.
+     */
+    private fun recordSplitMainDepthScene(
+        encoder: io.ygdrasil.webgpu.GPUCommandEncoder,
+        attachment: SceneAttachment,
+        input: GpuPassInput,
+        sorted: com.awakekt.awake.render.command.SortedDraws<out PreparedDraw>,
+        primary: PrimaryPipelineBinding,
+    ) {
+        recordSplitOpaquePhase(encoder, attachment, input, sorted, primary)
+        recordSplitPostOpaquePhase(encoder, attachment, input, sorted, primary)
+        renderer.mainDepthReuses += 1L
+    }
+
+    private fun recordSplitOpaquePhase(
+        encoder: io.ygdrasil.webgpu.GPUCommandEncoder,
+        attachment: SceneAttachment,
+        input: GpuPassInput,
+        sorted: com.awakekt.awake.render.command.SortedDraws<out PreparedDraw>,
+        primary: PrimaryPipelineBinding,
+    ) {
+        val target = attachment.resolved
+        val opaquePass = encoder.beginRenderPass(
+            RenderPassDescriptor(
+                colorAttachments = listOf(
+                    RenderPassColorAttachment(
+                        view = target.colorView,
+                        loadOp = GPULoadOp.Clear,
+                        clearValue = renderer.clearColorValue(input.environment),
+                        storeOp = GPUStoreOp.Store,
+                    ),
+                ),
+                depthStencilAttachment = RenderPassDepthStencilAttachment(
+                    view = attachment.depth,
+                    depthClearValue = 1.0f,
+                    depthLoadOp = GPULoadOp.Clear,
+                    depthStoreOp = GPUStoreOp.Store,
+                ),
+            ),
+        )
+        recordSceneOpaquePhase(
+            renderer.renderFeatures,
+            renderer.sceneContext(
+                opaquePass,
+                sorted,
+                primary.pipeline,
+                input.viewProjection,
+                input.cameraEye,
+                SurfaceSize(target.width, target.height),
+                input.environment,
+                input,
+                retained = renderer.retainedPass(
+                    attachment.depth,
+                    BundleLayout(listOf(target.colorFormat), GPUTextureFormat.Depth32Float, attachment.sampleCount),
+                ),
+            ),
+        )
+        opaquePass.end()
+    }
+
+    private fun recordSplitPostOpaquePhase(
+        encoder: io.ygdrasil.webgpu.GPUCommandEncoder,
+        attachment: SceneAttachment,
+        input: GpuPassInput,
+        sorted: com.awakekt.awake.render.command.SortedDraws<out PreparedDraw>,
+        primary: PrimaryPipelineBinding,
+    ) {
+        val target = attachment.resolved
+        val postPass = encoder.beginRenderPass(
+            RenderPassDescriptor(
+                colorAttachments = listOf(
+                    RenderPassColorAttachment(
+                        view = target.colorView,
+                        loadOp = GPULoadOp.Load,
+                        storeOp = GPUStoreOp.Store,
+                    ),
+                ),
+                depthStencilAttachment = RenderPassDepthStencilAttachment(
+                    view = attachment.depth,
+                    depthReadOnly = true,
+                ),
+            ),
+        )
+        recordScenePostOpaquePhase(
+            renderer.renderFeatures,
+            renderer.sceneContext(
+                postPass,
+                sorted,
+                primary.pipeline,
+                input.viewProjection,
+                input.cameraEye,
+                SurfaceSize(target.width, target.height),
+                input.environment,
+                input,
+                activeSceneDepthView = attachment.depth,
+            ),
+        )
+        finishScenePass(encoder, postPass, target, input)
+    }
+
+    private fun finishScenePass(
+        encoder: io.ygdrasil.webgpu.GPUCommandEncoder,
+        scenePass: io.ygdrasil.webgpu.GPURenderPassEncoder,
+        target: com.awakekt.awake.webgpu.pipeline.WebGpuImagePassParentTarget,
+        input: GpuPassInput,
+    ) {
         if (!input.postPassChain.isEmpty) {
             renderer.imagePassExecutor.executeImagePass(
                 commandEncoder = encoder,

@@ -381,7 +381,7 @@ class RenderPipeline(
             materialBindings,
             hasGroupZeroBindings = hasDeclaredGroupZeroBindings,
             bindingsByGroup = bindingsByGroup,
-        )
+        ).also { it.depthWriteEnabled = variant.depthWriteEnabled }
     }
 
     private fun blendState(): BlendState? = if (variant.blendEnabled) {

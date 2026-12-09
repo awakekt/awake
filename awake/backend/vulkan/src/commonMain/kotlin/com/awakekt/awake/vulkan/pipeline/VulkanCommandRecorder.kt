@@ -52,6 +52,24 @@ internal class VulkanCommandRecorder(
     private var engineSemantics: Array<BindingSemantic> = emptyArray()
     private var engineSetHandles: LongArray = LongArray(0)
 
+    /**
+     * Replaces the descriptor set bound for [semantic] in place with zero allocations so a split
+     * scene pass can switch `SceneDepth` between the main depth view and the standalone depth target.
+     */
+    fun setEngineDescriptorSet(semantic: BindingSemantic, handle: Long) {
+        val semantics = engineSemantics
+        for (index in semantics.indices) {
+            if (semantics[index] == semantic) {
+                if (engineSetHandles[index] != handle) {
+                    engineSetHandles[index] = handle
+                    val slot = bindingLayout.slot(semantic)
+                    if (slot < boundExtraSets.size) boundExtraSets[slot] = 0L
+                }
+                return
+            }
+        }
+    }
+
     /** Set by [bindPipeline]. Vulkan needs the bound pipeline's layout to bind a descriptor set. */
     private var boundPipelineLayout: Long = 0L
     private var boundPipeline: Long = 0L

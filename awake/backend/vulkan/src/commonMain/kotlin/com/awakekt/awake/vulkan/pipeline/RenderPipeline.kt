@@ -136,6 +136,9 @@ class RenderPipeline(
 
     /** Whether this pipeline reads a tint and fade per instance: `PipelineVariant.InstancedTinted`. */
     internal val readsInstanceTint: Boolean get() = variant.instanceAlpha && !variant.instanceFrame
+
+    /** Whether passing fragments write depth; post-opaque draws must leave depth read-only to reuse main depth. */
+    internal val depthWriteEnabled: Boolean get() = variant.depthWriteEnabled
     private val graphicsDevice = graphicsDevice
     private val swapchainManager = swapchainManager
     private val device get() = graphicsDevice.device

@@ -6,6 +6,7 @@
 package com.awakekt.awake.vulkan.renderer
 
 import com.awakekt.awake.vulkan.Vulkan
+import com.awakekt.awake.vulkan.device.allocateDeviceImageMemory
 import com.awakekt.awake.vulkan.device.allocateTransientAttachmentMemory
 import com.awakekt.awake.vulkan.device.destroyOrRetire
 import com.awakekt.awake.vulkan.enums.VkCommandBufferLevel
@@ -30,6 +31,13 @@ import com.awakekt.awake.vulkan.texture.ColorAttachment
 
 internal fun Renderer.createDepthResources() {
     val imageCount = swapchainManager.imageViews.size.coerceAtLeast(1)
+    val sampleableDepth = sceneDepthTarget != null && renderPipeline.multisample.count == 1
+    val depthUsage = VkImageUsageFlagBits2.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT or
+        if (sampleableDepth) {
+            VkImageUsageFlagBits2.VK_IMAGE_USAGE_SAMPLED_BIT
+        } else {
+            VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT
+        }
     val images = mutableListOf<Long>()
     val memories = mutableListOf<Long>()
     val imageViews = mutableListOf<Long>()
@@ -40,13 +48,16 @@ internal fun Renderer.createDepthResources() {
                 width = swapchainManager.extent.width,
                 height = swapchainManager.extent.height,
                 format = Renderer.DEPTH_FORMAT,
-                usage = VkImageUsageFlagBits2.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT or
-                    VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                usage = depthUsage,
                 samples = renderPipeline.multisample.count,
             ),
         )
         val requirements = VulkanImages.vkGetImageMemoryRequirements(device, depthImage)
-        val depthImageMemory = graphicsDevice.allocateTransientAttachmentMemory(depthImage, requirements)
+        val depthImageMemory = if (sampleableDepth) {
+            graphicsDevice.allocateDeviceImageMemory(depthImage, requirements)
+        } else {
+            graphicsDevice.allocateTransientAttachmentMemory(depthImage, requirements)
+        }
         VulkanImages.vkBindImageMemory(device, depthImage, depthImageMemory, 0)
         val depthImageView = Vulkan.vkCreateImageView(
             device,
@@ -128,6 +139,7 @@ internal fun Renderer.retireSwapchainSceneFramebuffers() {
     val viewsToDestroy = depthImageViews
     val imagesToDestroy = depthImages
     val memoriesToDestroy = depthImageMemories
+    viewsToDestroy.forEach { mainDepthDescriptorCache?.retire(it) }
     framebuffers = emptyList()
     multisampleColors = emptyList()
     depthImageViews = emptyList()
@@ -208,6 +220,7 @@ internal fun Renderer.createCommandBuffers(commandPool: Long, maxFramesInFlight:
 }
 
 internal fun Renderer.destroyDepthResources() {
+    depthImageViews.forEach { mainDepthDescriptorCache?.retire(it) }
     multisampleColors.forEach { it.destroy() }
     multisampleColors = emptyList()
     depthImageViews.forEach { Vulkan.vkDestroyImageView(device, it) }

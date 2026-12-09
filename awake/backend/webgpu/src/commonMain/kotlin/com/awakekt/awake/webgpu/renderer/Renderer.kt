@@ -313,7 +313,14 @@ class Renderer internal constructor(
         }
 
     /** The target the scene renders into below full [renderScale]; see [SceneScaleTarget]. */
-    internal val sceneScale = SceneScaleTarget(graphicsDevice) { renderPipeline.multisample.count }
+    internal val sceneScale = SceneScaleTarget(
+        graphicsDevice = graphicsDevice,
+        sampleCount = { renderPipeline.multisample.count },
+        onTargetDestroyed = { target -> target.activeDepthView?.let { bufferPools.dropMainSceneDepthView(it) } },
+    )
+
+    /** Count of frames/offscreen renders that reused main-pass depth as `SceneDepth` instead of running a pre-pass. */
+    internal var mainDepthReuses: Long = 0L
 
     override var clearColor: AwakeColor = AwakeColor.Black
 
@@ -432,6 +439,7 @@ class Renderer internal constructor(
         sceneDepthPass?.stats = statsCounter
         maskPass?.stats = statsCounter
         swapchainManager.onSurfaceResize = { imagePassExecutor.releaseTransientTargets() }
+        swapchainManager.onDepthViewRetired = { bufferPools.dropMainSceneDepthView(it) }
     }
 
     /** This frame's per-draw uniform blocks, written before the frame records -- see [UniformUploads]. */

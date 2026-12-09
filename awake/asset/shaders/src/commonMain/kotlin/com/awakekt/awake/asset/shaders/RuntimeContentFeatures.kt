@@ -250,7 +250,9 @@ internal suspend fun gateContentFeature(
     geometry: ContentGeometry? = upload.geometry,
     cast: suspend (PipelineSpec, ContentDepthSource) -> ContentUpload?,
 ): RenderFeature<RenderFrameContext> {
-    val gate = ContentFeaturePassGate(feature.buildFeature(pipeline, alternatePipeline, block, geometry), upload)
+    val writesDepth = feature.spec.variant.depthWriteEnabled ||
+        feature.alternateSpec?.variant?.depthWriteEnabled == true
+    val gate = ContentFeaturePassGate(feature.buildFeature(pipeline, alternatePipeline, block, geometry), upload, writesDepth)
     feature.depth?.let { depth ->
         require(gate.feature is ContentDepthSource) {
             "Content feature '${feature.name}' declares a depth pipeline, but the feature it builds " +
@@ -268,6 +270,7 @@ internal suspend fun gateContentFeature(
 private class ContentFeaturePassGate(
     val feature: RenderFeature<RenderFrameContext>,
     private val upload: ContentUpload,
+    private val writesDepth: Boolean,
 ) : RenderFeature<RenderFrameContext>,
     ContentDepthSource {
     override val pass: RenderPassSlot get() = feature.pass
@@ -282,6 +285,9 @@ private class ContentFeaturePassGate(
 
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean =
         environment.contentFeatures && feature.needsSceneDepth(environment)
+
+    override fun writesSceneDepth(environment: GpuEnvironmentState): Boolean =
+        environment.contentFeatures && (writesDepth || feature.writesSceneDepth(environment))
 
     override fun recordCommands(context: RenderFrameContext) {
         if (context.environment.contentFeatures) feature.recordCommands(context)
@@ -324,6 +330,13 @@ class AttachedContentSlot : RenderFeature<RenderFrameContext> {
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean {
         for (index in features.indices) {
             if (features[index].needsSceneDepth(environment)) return true
+        }
+        return false
+    }
+
+    override fun writesSceneDepth(environment: GpuEnvironmentState): Boolean {
+        for (index in features.indices) {
+            if (features[index].writesSceneDepth(environment)) return true
         }
         return false
     }

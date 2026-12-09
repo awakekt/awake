@@ -154,6 +154,9 @@ public final class com/awakekt/awake/render/passes2d/RenderFeature2D : com/awake
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/render/passes2d/RetainedDrawRunCache {
