@@ -166,6 +166,10 @@ private class PaddingNode :
     private var placeY = 0
     private val place: PlacementScope.() -> Unit = { placeable?.placeAt(placeX, placeY) }
 
+    override fun onDetach() {
+        placeable = null
+    }
+
     override fun MeasureScope.measure(
         measurable: Measurable,
         constraints: Constraints,
@@ -220,6 +224,10 @@ private class SizeNode :
     var width: Dp = Dp.Unspecified
     var height: Dp = Dp.Unspecified
     private val place = PlaceAtOrigin()
+
+    override fun onDetach() {
+        place.placeable = null
+    }
 
     override fun MeasureScope.measure(
         measurable: Measurable,
@@ -287,6 +295,10 @@ private class FillNode :
     var widthFraction: Float = Float.NaN
     var heightFraction: Float = Float.NaN
     private val place = PlaceAtOrigin()
+
+    override fun onDetach() {
+        place.placeable = null
+    }
 
     override fun MeasureScope.measure(
         measurable: Measurable,

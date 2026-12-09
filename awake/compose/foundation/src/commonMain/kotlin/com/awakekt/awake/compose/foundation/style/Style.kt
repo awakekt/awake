@@ -181,7 +181,7 @@ internal class ResolvingStyleScope(
 
     override fun cornerRadius(radius: Dp) {
         resolved.cornerRadius = radius
-        resolved.shape = RoundedCornerShape(radius)
+        resolved.shape = if (radius.value == 0f) ZeroCornerShape else RoundedCornerShape(radius)
     }
 
     override fun shape(shape: Shape) {

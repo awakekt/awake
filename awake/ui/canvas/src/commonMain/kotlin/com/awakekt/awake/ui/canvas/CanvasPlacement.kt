@@ -127,6 +127,10 @@ private class AnchoredSubpixelNode :
     private var placedIntY = 0
     private val subpixel = CanvasSubpixelTracker()
 
+    override fun onDetach() {
+        clock = null
+    }
+
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val placeable = measurable.measure(constraints)
         val spaceW = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
@@ -151,9 +155,7 @@ private class AnchoredSubpixelNode :
             density = density,
             isX = false,
         )
-        return layout(placeable.width, placeable.height) {
-            placeable.placeAt(0, 0)
-        }
+        return layoutSingle(placeable.width, placeable.height, placeable, 0, 0, relative = false)
     }
 
     @Suppress("LongParameterList")

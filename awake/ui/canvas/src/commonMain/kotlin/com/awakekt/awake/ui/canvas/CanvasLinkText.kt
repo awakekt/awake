@@ -42,7 +42,7 @@ private val DefaultLinkColor = Color.fromHex("#3B82F6")
  */
 context(_: Composer)
 internal fun CanvasWords(element: CanvasElement, text: String, style: TextStyle) {
-    if (!element.links) {
+    if (!element.links || "[[" !in text) {
         Text(text, style = style)
         return
     }

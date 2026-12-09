@@ -8,58 +8,42 @@
 package com.awakekt.awake.ui.canvas
 
 import com.awakekt.awake.compose.foundation.background
-import com.awakekt.awake.compose.foundation.gestures.onWheel
-import com.awakekt.awake.compose.foundation.hoverable
 import com.awakekt.awake.compose.foundation.layout.Box
 import com.awakekt.awake.compose.foundation.layout.BoxScope
-import com.awakekt.awake.compose.foundation.layout.BoxWithConstraints
 import com.awakekt.awake.compose.foundation.layout.FlexBox
 import com.awakekt.awake.compose.foundation.layout.fillMaxHeight
 import com.awakekt.awake.compose.foundation.layout.fillMaxSize
 import com.awakekt.awake.compose.foundation.layout.fillMaxWidth
 import com.awakekt.awake.compose.foundation.layout.flex
-import com.awakekt.awake.compose.foundation.layout.offset
 import com.awakekt.awake.compose.foundation.layout.padding
 import com.awakekt.awake.compose.foundation.layout.size
-import com.awakekt.awake.compose.foundation.style.Style
 import com.awakekt.awake.compose.foundation.style.rememberStyleState
-import com.awakekt.awake.compose.foundation.style.styleable
-import com.awakekt.awake.compose.foundation.text.Text
 import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.runtime.CompositionLocalProvider
 import com.awakekt.awake.compose.runtime.compositionLocalOf
 import com.awakekt.awake.compose.runtime.current
 import com.awakekt.awake.compose.runtime.key
 import com.awakekt.awake.compose.runtime.mutableStateOf
-import com.awakekt.awake.compose.runtime.provides
 import com.awakekt.awake.compose.runtime.remember
+import com.awakekt.awake.compose.runtime.rememberGroup
 import com.awakekt.awake.compose.ui.Alignment
 import com.awakekt.awake.compose.ui.Modifier
 import com.awakekt.awake.compose.ui.draw.alpha
-import com.awakekt.awake.compose.ui.draw.clip
 import com.awakekt.awake.compose.ui.draw.drawBehind
 import com.awakekt.awake.compose.ui.draw.graphicsLayer
 import com.awakekt.awake.compose.ui.draw.scale
-import com.awakekt.awake.compose.ui.graphics.CircleShape
 import com.awakekt.awake.compose.ui.graphics.ImageBitmap
-import com.awakekt.awake.compose.ui.graphics.ImageFill
 import com.awakekt.awake.compose.ui.graphics.RoundedCornerShape
 import com.awakekt.awake.compose.ui.graphics.drawImageFill
 import com.awakekt.awake.compose.ui.graphics.drawImageFillBar
-import com.awakekt.awake.compose.ui.layout.OnPlacedListener
-import com.awakekt.awake.compose.ui.layout.onPlaced
-import com.awakekt.awake.compose.ui.layout.onSizeChanged
 import com.awakekt.awake.compose.ui.platform.LocalDensity
 import com.awakekt.awake.compose.ui.platform.LocalFrameClock
-import com.awakekt.awake.compose.ui.platform.LocalTextStyle
 import com.awakekt.awake.compose.ui.platform.LocalViewportSize
 import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.color.Color
 import com.awakekt.awake.core.input.InputDevice
 import com.awakekt.awake.core.localization.Strings
-import com.awakekt.awake.core.math2d.Rectangle
 import com.awakekt.awake.core.text.font.UiFont
-import com.awakekt.awake.core.text.theme.TextStyle
 
 context(_: Composer)
 /**
@@ -125,83 +109,68 @@ fun CanvasOverlay(
     inputDevice: InputDevice? = null,
     slotContent: Map<String, CanvasSlotContent> = emptyMap(),
 ) {
-    val origin = remember { CanvasOrigin() }
-    val tooltips = remember { CanvasTooltips() }
-    // Kept across frames: each follower's size bucket and motion, and planning's reused lists.
-    val followers = remember { FollowerPlans() }
-    // Kept across frames: premultiplied copies of the particle sheets in images.
-    val premultiplied = remember { PremultipliedImages() }
-    // Kept across frames: the hierarchy, rebuilt only when the items' structure changes.
-    val structure = remember { CanvasStructure() }
+    val overlay = rememberGroup(CanvasOverlayGroup) { remember { CanvasOverlayState() } }
     val settings = controls ?: CanvasControls.Default
     val touch = settings.touchVisibility.shows(showTouchControls, inputDevice)
-    val tree = CanvasTree(items, touch, images, resolver, origin, fonts, strings, settings, tooltips, followers, premultiplied, structure)
+    overlay.tree.bindResources(images, fonts, strings)
+    overlay.tree.bindFrame(items, touch, resolver, settings)
     // The box's size comes from its placement, or the viewport's before the first: composed in
     // composition, not inside measure, so a still canvas skips both (#1512). A box placed at a new
     // size -- the first placement, a resize -- writes it, and the host composes and lays out again
     // in the same frame (ComposeHost.placementRecompositions), so no frame draws at a stale size.
-    val size = remember { CanvasBoxSize() }
     val viewport = LocalViewportSize.current
-    Box(modifier.fillMaxSize().onSizeChanged { placedWidth, placedHeight -> size.place(placedWidth, placedHeight) }) {
+    Box(overlay.outerModifier(modifier)) {
         val density = LocalDensity.current
-        val width = size.composedWidth(viewport.width) / density
-        val height = size.composedHeight(viewport.height) / density
+        val width = overlay.size.composedWidth(viewport.width) / density
+        val height = overlay.size.composedHeight(viewport.height) / density
         val effectiveDpi = if (dpi > 0f) dpi else density * CanvasScaler.DP_PER_INCH
         val drawnScale = scaler?.scaleFor(width, height, density, effectiveDpi) ?: scale
-        val box = CanvasBoxMetrics(width, height, density, effectiveDpi, safeArea)
-        CompositionLocalProvider(LocalCanvasSlotContent provides slotContent) {
-            ScaledCanvas(tree, origin, drawnScale, box, followLimits)
+        overlay.box.update(width, height, density, effectiveDpi, safeArea)
+        CompositionLocalProvider(LocalCanvasSlotContent, slotContent) {
+            ScaledCanvas(overlay, drawnScale, followLimits)
         }
     }
 }
 
+private object CanvasOverlayGroup
+
 /**
- * [tree]'s elements in a box filling this one, measured in [box], drawn at [scale], with anchored
- * roots kept inside [CanvasBoxMetrics.safeArea] and followers thinned by [limits].
+ * [overlay]'s elements in a box filling this one, measured in its box, drawn at [scale], with
+ * anchored roots kept inside safe area and followers thinned by [limits].
  */
 context(_: Composer)
 private fun ScaledCanvas(
-    tree: CanvasTree,
-    origin: CanvasOrigin,
+    overlay: CanvasOverlayState,
     scale: Float,
-    box: CanvasBoxMetrics,
     limits: List<CanvasFollowLimit>,
 ) {
+    val tree = overlay.tree
+    val box = overlay.box
     val uiScale = if (scale > 0f && scale.isFinite()) scale else 1f
     // Read only where a particle steps, in its draw: a canvas with none reads no clock at all.
-    val particleClock = remember { CanvasParticlesClock() }
-    particleClock.frameClock = LocalFrameClock.current
+    val frameClock = LocalFrameClock.current
+    overlay.particleClock.frameClock = frameClock
     // The box the elements are placed in, inside any padding the host's modifier adds: where it
     // sits in the frame is what a follower's projected point is moved by.
     val canvasDensity = box.hostDensity * uiScale
-    val frameClock = LocalFrameClock.current
-    val planning: CanvasTree.() -> Unit = {
-        planFollowersOnce(frameClock.frame, box.width / uiScale, box.height / uiScale, canvasDensity, limits, particleClock)
-    }
-    val planned = Modifier.planningFollowers(tree, planning)
-    // Objects, not SAM lambdas: Kotlin/Wasm's SAM wrapper boxes all four Ints on every call (#1512).
-    val atOrigin = object : OnPlacedListener {
-        override fun onPlaced(x: Int, y: Int, width: Int, height: Int) = origin.place(x, y)
-    }
-    Box(Modifier.fillMaxSize().onPlaced(atOrigin).then(planned)) {
+    val scaledWidth = box.width / uiScale
+    val scaledHeight = box.height / uiScale
+    overlay.updateCanvasDensity(canvasDensity)
+    Box(overlay.scaledModifier(frameClock, scaledWidth, scaledHeight, canvasDensity, limits)) {
         val screen = this
         // A denser dp scales every size, offset, font and image corner beneath it in one place. The
         // host's text style is not the scene's: an element's text looks only as its own data says.
         tree.measureBox(box, canvasDensity)
         // Read, so a follower whose plan needs another composition composes again in the same frame.
         tree.followers.composeRevision.value
-        CompositionLocalProvider(
-            LocalDensity provides canvasDensity,
-            LocalCanvasDensity provides canvasDensity,
-            LocalCanvasParticlesClock provides particleClock,
-            LocalTextStyle provides TextStyle.Default,
-        ) {
+        CompositionLocalProvider(overlay.canvasLocals) {
             // Every follower at once, before any is composed: a limit ranks them all. A frame whose
             // composition is skipped plans them again while placing (#1512).
-            for (plan in tree.followerPlans.values) plan.composed.reset()
-            tree.planning()
+            val plans = tree.followers.planList
+            for (i in 0 until plans.size) plans[i].composed.reset()
+            tree.planFollowersOnce(frameClock.frame, overlay.followerViewport, overlay.particleClock)
             // The insets are the host's dp; under the scaled density they shrink by the scale.
-            val inside = box.safeArea.scaledBy(1f / uiScale)
+            val inside = if (uiScale == 1f || box.safeArea == CanvasInsets.None) box.safeArea else box.safeArea.scaledBy(1f / uiScale)
             screen.Elements(tree.roots, tree, inside)
             // Over the controls, so a drag's aim and its cancel zone are never hidden under a button.
             screen.AimGuides(tree, inside)
@@ -247,11 +216,12 @@ internal fun BoxScope.Children(element: CanvasElement, children: List<CanvasItem
     }
     val layout = element.layout
     if (layout == null) {
-        Elements(children, tree, owner = element)
+        if (children.isNotEmpty()) Elements(children, tree, owner = element)
         return
     }
     FlexBox(Modifier.fillMaxSize().padding(layout.padding.coerceAtLeast(0f).dp), config = layout.toConfig()) {
-        for (item in children) {
+        for (i in children.indices) {
+            val item = children[i]
             val child = item.element
             if (!tree.shows(child) || (child.followArrow && !element.pinned)) continue
             key(child) {
@@ -276,7 +246,7 @@ internal fun WithItemScaler(item: CanvasItem, tree: CanvasTree, content: context
     if (scaler == null) {
         content()
     } else {
-        CompositionLocalProvider(LocalDensity provides tree.box.densityOf(scaler), content = content)
+        CompositionLocalProvider(LocalDensity, tree.box.densityOf(scaler), content = content)
     }
 }
 
@@ -292,7 +262,8 @@ private fun BoxScope.Elements(
     safeArea: CanvasInsets = CanvasInsets.None,
     owner: CanvasElement? = null,
 ) {
-    for (item in entries) {
+    for (i in entries.indices) {
+        val item = entries[i]
         val element = item.element
         val tag = item.tag
         when {
@@ -300,7 +271,10 @@ private fun BoxScope.Elements(
             // An arrow is drawn only while what it sits in is held to the edge.
             element.followArrow && owner != null -> if (owner.pinned) key(element) { PinArrow(item, owner, tag, tree) }
             // Planned while placing, by last frame's plans here: a change in which are drawn composes again in that frame (#1512).
-            element.follow.isNotEmpty() -> tree.followerPlans[element]?.takeIf { it.drawn }?.let { plan -> key(element) { Follower(element, plan, tag, tree) } }
+            element.follow.isNotEmpty() -> {
+                val plan = tree.followerPlans[element]
+                if (plan != null && plan.drawn) key(element) { Follower(element, plan, tag, tree) }
+            }
             else -> key(element) {
                 val scaler = item.scaler
                 if (scaler == null) {
@@ -308,7 +282,7 @@ private fun BoxScope.Elements(
                 } else {
                     val itemScale = tree.box.scaleOf(scaler)
                     val itemSafeArea = if (owner == null) tree.box.safeArea.scaledBy(1f / itemScale) else CanvasInsets.None
-                    CompositionLocalProvider(LocalDensity provides tree.box.hostDensity * itemScale) {
+                    CompositionLocalProvider(LocalDensity, tree.box.hostDensity * itemScale) {
                         AnchoredElement(element, tag, tree, itemSafeArea, onCanvas = owner == null)
                     }
                 }
@@ -324,65 +298,36 @@ internal fun CanvasElementView(
     tree: CanvasTree,
     children: List<CanvasItem>,
 ) {
+    val viewState = rememberGroup(CanvasElementViewGroup) { remember { CanvasElementViewState() } }
     val disabled = element.readButtonState(tree)
     val fill = colorOf(element.color, Color.White)
     val back = colorOf(element.background, Color.Transparent)
     val state = rememberStyleState(element.interactions)
     val resolved = rememberCanvasStyleState(element.style, back, fill, state, disabled, tree.controls.theme?.transitionSeconds)
-    val elementAlpha = element.alpha
-    val effectiveAlpha = (resolved.alpha * elementAlpha).coerceIn(0f, 1f)
-    val behindParticles = element.particles?.placement == CanvasParticlePlacement.BehindContent
-    val backdrop = element.style.backdrop
-    // Glass and particles behind the content draw outside the style, so the element's alpha is
-    // applied ahead of them instead, and they fade with it.
-    val alphaAhead = behindParticles || backdrop != null
-    val style = Style { resolved.applyTo(this, element.style, tree.images, applyAlpha = !alphaAhead, extraAlpha = elementAlpha) }
-    val textStyle = element.textStyle(resolved.textColor, tree.fontOf(element))
+    val textStyle = viewState.textStyleFor(element, resolved.textColor, tree.fontOf(element))
     if (LocalCanvasGhost.current) {
         // A drag ghost draws no glass, but keeps the alpha the style left to it.
+        val elementAlpha = element.alpha
+        val behindParticles = element.particles?.placement == CanvasParticlePlacement.BehindContent
+        val backdrop = element.style.backdrop
+        val effectiveAlpha = (resolved.alpha * elementAlpha).coerceIn(0f, 1f)
         val ghostFaded = if (backdrop != null && !behindParticles) modifier.alpha(effectiveAlpha) else modifier
-        GhostElementView(element, ghostFaded.rotated(element.drawnRotation).scaled(resolved.scale).styleable(state, style), textStyle, tree, children)
+        val ghostSurface = resolved.applySurface(
+            base = ghostFaded.rotated(element.drawnRotation).scaled(resolved.scale),
+            cornerRadius = element.style.cornerRadius ?: 0f,
+            borderWidth = element.style.borderWidth ?: 0f,
+            imageFill = resolved.resolveImageFill(tree.images),
+            applyAlpha = !(behindParticles || backdrop != null),
+            extraAlpha = elementAlpha,
+        )
+        GhostElementView(element, ghostSurface, textStyle, tree, children)
         return
     }
-    // Tree-space pixels back to canvas units: from the canvas box's corner, which its own onPlaced
-    // has already reported this pass, and by the density every size and offset dp was resolved
-    // against, with the canvas's own scale already folded in by its CompositionLocalProvider.
-    val density = LocalDensity.current
-    // A follower scaled by distance lays out at a denser dp, but its box is still reported in the
-    // canvas's own units.
-    val units = LocalCanvasDensity.current.takeIf { it > 0f } ?: density
-    val origin = tree.origin
-    // Unboxed, and a box that did not move keeps its Rectangle: hundreds of elements are placed on
-    // every frame, skipped or not (#1512). An object, since Kotlin/Wasm's SAM wrapper boxes each Int.
-    val placed = modifier.onPlaced(
-        object : OnPlacedListener {
-            override fun onPlaced(x: Int, y: Int, width: Int, height: Int) {
-                val bounds = element.placedBounds.orAt((x - origin.x) / units, (y - origin.y) / units, width / units, height / units)
-                element.screenBounds = bounds
-                element.placedBounds = bounds
-            }
-        },
-    )
-    // Applied before styling and per-kind modifiers, so it covers every kind, Joystick included,
-    // and sits outermost -- an ancestor's wheel element only sees what this one left unconsumed.
-    val wheeled = if (element.wheel) placed.onWheel(element::addWheel) else placed
-    val transformed = wheeled.rotated(element.drawnRotation).scaled(resolved.scale)
-    val faded = if (alphaAhead && effectiveAlpha < 1f) transformed.alpha(effectiveAlpha) else transformed
-    val glass = faded.canvasBackdrop(backdrop, element.style.cornerRadius, LocalCanvasBackdropBlur.current)
-    val base = if (behindParticles) glass.canvasParticlesBehind(element, tree) else glass
-    // A Button, or an Image or Panel made pressable, occludes what is under it, like any click
-    // target; every other kind only watches, so it must not swallow a tap meant for something it
-    // happens to be drawn over.
-    val hovered = base.styleable(state, style)
-        .hoverable(element.interactions, blocksHitTest = element.takesTaps)
-        .pressPoint(element, density, units)
-        .tooltipPointer(element, tree.tooltips, units)
-    // Ahead of a Button's own `clickable` below, so a real drag's release never also reaches it;
-    // a press that stays under the threshold leaves the release for `clickable` to turn into a click.
-    val styled = element.movedModifier(element.draggedModifier(hovered, tree, units), tree, units)
-    val unstyled = if (behindParticles) base else wheeled.alpha(elementAlpha)
-    ElementContent(element, styled, unstyled, back, textStyle, tree, children)
+    viewState.updateModifiers(element, modifier, tree, resolved)
+    ElementContent(element, viewState.styledModifier, viewState.unstyledModifier, back, textStyle, tree, children)
 }
+
+private object CanvasElementViewGroup
 
 /** The canvas's pixels per dp, under the canvas's own scale but not a follower's; 0 outside a canvas. */
 internal val LocalCanvasDensity = compositionLocalOf { 0f }
@@ -501,7 +446,3 @@ internal class CanvasBoxSize {
         const val UNPLACED = -1
     }
 }
-
-/** This rectangle when it already has these bounds, or a new one: a box that did not move keeps its own. */
-private fun Rectangle?.orAt(x: Float, y: Float, width: Float, height: Float): Rectangle =
-    this?.takeIf { it.x == x && it.y == y && it.width == width && it.height == height } ?: Rectangle(x, y, width, height)

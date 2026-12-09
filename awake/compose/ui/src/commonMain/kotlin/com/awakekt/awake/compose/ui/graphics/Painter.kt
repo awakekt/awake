@@ -37,9 +37,9 @@ data class PaintOutput(
 class Painter {
     private val scope = PaintScope()
 
-    // Hoisted: `LayerKind.entries` hands back a fresh list on every read, so iterating it per node
-    // allocated once per node per frame for a value that never changes.
-    private val paintOrder = LayerKind.entries.toTypedArray()
+    // Reused per-LayerKind buckets for single-pass layer collection when overlays exist; always
+    // cleared in paintLayers' finally block so Painter retains no LayoutNode references between frames.
+    private val layerBuckets = Array(LayerKind.entries.size) { ArrayList<LayoutNode>() }
 
     // Re-entrant scratch stack for zIndex child ordering so containers with z-ordered children
     // sort stably in place without allocating a boxed Array<Int> and Comparator every frame.
@@ -68,7 +68,7 @@ class Painter {
     /**
      * Paints [root] and returns both the base primitives and the offscreen layers they refer to.
      *
-     * Both lists are reused by the next paint on this painter, so copy them to keep them.
+     * Both lists are reused by the next paint on this painter, so copy it to keep it.
      */
     fun paintOutput(root: LayoutNode): PaintOutput = paintOutput(root, retain = false, reuse = false)
 
@@ -103,16 +103,18 @@ class Painter {
         val retaining = retained
         if (retaining == null) {
             paintNodeBody(node)
+        } else if (retaining.replay(node)) {
             return
-        }
-        if (retaining.replay(node)) return
-        val recording = retaining.begin(node)
-        var complete = false
-        try {
+        } else if (!retaining.begin(node)) {
             paintNodeBody(node)
-            complete = true
-        } finally {
-            if (recording) retaining.end(node, complete)
+        } else {
+            var complete = false
+            try {
+                paintNodeBody(node)
+                complete = true
+            } finally {
+                retaining.end(node, complete)
+            }
         }
     }
 
@@ -243,28 +245,47 @@ class Painter {
      * Walking layers from [paintNode] made a popup under an early header paint before the workspace
      * sibling that followed that header. Layers are viewport-level content, so a deep declaration
      * must be on top of the entire base tree, not merely its declaring subtree.
+     *
+     * Returns in O(1) when `LayoutNode.subtreeLayerCount` is 0; otherwise collects layers in a
+     * single pruned tree pass into per-kind buckets and paints them in [LayerKind] order.
      */
     private fun paintLayers(root: LayoutNode) {
-        for (i in paintOrder.indices) {
-            paintLayersOfKind(root, paintOrder[i])
-        }
-    }
-
-    private fun paintLayersOfKind(node: LayoutNode, kind: LayerKind) {
-        for (i in 0 until node.children.size) {
-            val child = node.children[i]
-            if (node.placesChild(child)) paintLayersOfKind(child, kind)
-        }
-        for (i in 0 until node.layers.size) {
-            val layer = node.layers[i]
-            if (layer.nodeType == kind) paintNode(layer)
-            paintLayersOfKind(layer, kind)
+        if (root.subtreeLayerCount == 0) return
+        try {
+            collectLayersInto(root, layerBuckets)
+            for (kindIndex in layerBuckets.indices) {
+                val bucket = layerBuckets[kindIndex]
+                for (i in 0 until bucket.size) {
+                    paintNode(bucket[i])
+                }
+            }
+        } finally {
+            for (i in layerBuckets.indices) {
+                val bucket = layerBuckets[i]
+                if (bucket.isNotEmpty()) bucket.clear()
+            }
         }
     }
 }
 
 private const val INITIAL_Z_ORDER_CAPACITY = 32
 private const val INITIAL_CHAIN_DEPTH = 16
+
+private fun collectLayersInto(node: LayoutNode, buckets: Array<ArrayList<LayoutNode>>) {
+    if (node.subtreeLayerCount == 0) return
+    val children = node.children
+    for (i in 0 until children.size) {
+        val child = children[i]
+        if (child.subtreeLayerCount > 0 && node.placesChild(child)) collectLayersInto(child, buckets)
+    }
+    val layers = node.layers
+    for (i in 0 until layers.size) {
+        val layer = layers[i]
+        val kind = layer.nodeType as? LayerKind
+        if (kind != null) buckets[kind.ordinal].add(layer)
+        if (layer.subtreeLayerCount > 0) collectLayersInto(layer, buckets)
+    }
+}
 
 private fun hasNonZeroZIndex(children: NodeChildren): Boolean {
     for (i in 0 until children.size) {

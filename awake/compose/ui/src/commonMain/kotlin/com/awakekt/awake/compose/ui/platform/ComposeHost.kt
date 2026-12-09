@@ -842,13 +842,15 @@ private object RootMeasurePolicy : MeasurePolicy {
             0 -> layout(constraints.maxWidth, constraints.maxHeight, place = PlaceNothing)
             1 -> {
                 val single = measurables[0].measure(childConstraints)
-                layout(constraints.maxWidth, constraints.maxHeight) { single.placeAt(0, 0) }
+                layoutSingle(constraints.maxWidth, constraints.maxHeight, single, 0, 0, relative = false)
             }
             else -> {
-                val placeables = Array(count) { measurables[it].measure(childConstraints) }
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    for (i in placeables.indices) placeables[i].placeAt(0, 0)
+                val placements = placementBuffer(count)
+                for (i in 0 until count) {
+                    placements.setPlaceable(i, measurables[i].measure(childConstraints))
+                    placements.setAbsolute(i, 0, 0)
                 }
+                layout(constraints.maxWidth, constraints.maxHeight, placements)
             }
         }
     }

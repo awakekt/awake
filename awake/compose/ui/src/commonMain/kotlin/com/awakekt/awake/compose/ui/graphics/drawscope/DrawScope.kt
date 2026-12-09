@@ -452,6 +452,25 @@ fun DrawScope.drawRetainedMesh(mesh: ColoredTriangleMesh, retentionKey: Any) {
 }
 
 /**
+ * Shifts everything drawn inside [block] by ([left], [top]) node-local pixels and dims it by
+ * [alpha], composing with any enclosing translation, scale, and dim without allocating a nested
+ * closure on the standard paint scope.
+ */
+fun DrawScope.withTranslationAndAlpha(
+    left: Float,
+    top: Float,
+    alpha: Float,
+    block: () -> Unit,
+) {
+    val paintScope = this as? PaintScope
+    if (paintScope != null) {
+        paintScope.withTranslationAndAlphaInternal(left, top, alpha, block)
+    } else {
+        withAlpha(alpha) { translate(left, top, block) }
+    }
+}
+
+/**
  * A renderer-neutral offscreen paint pass requested by [Modifier.graphicsLayer].
  *
  * @property id Identifies the layer's texture slot, matching a [GraphicsLayerPlaceholder] in the parent.
@@ -634,18 +653,6 @@ internal class PaintScope :
         val layerAlpha = (this.alpha * alpha).coerceIn(0f, 1f)
         val blur = resolveLayerBlur(renderEffect, density)
         val elevation = shadowElevation.value.coerceAtLeast(0f) * density
-        val outline = shape.createOutline(
-            com.awakekt.awake.core.math2d.Size2D(layerWidth.toFloat(), layerHeight.toFloat()),
-            density,
-            layoutDirection,
-        )
-        val shadowRadius = when (outline) {
-            is ShapeOutline.Rectangle -> 0f
-            is ShapeOutline.Rounded -> outline.radius
-            is ShapeOutline.RoundedCorners,
-            is ShapeOutline.Generic,
-            -> 0f
-        }
         val compositeScaleX = scaleX * transform.scaleX
         val compositeScaleY = scaleY * transform.scaleY
         val compositeX = transform.mapX(layerX + (1f - scaleX) * layerWidth / 2f + translationX)
@@ -687,6 +694,11 @@ internal class PaintScope :
             tileMode = blur.tileMode,
         )
         if (elevation > 0f) {
+            val outline = shape.createOutline(
+                com.awakekt.awake.core.math2d.Size2D(layerWidth.toFloat(), layerHeight.toFloat()),
+                density,
+                layoutDirection,
+            )
             if (outline is ShapeOutline.Generic || outline is ShapeOutline.RoundedCorners) {
                 val path = when (outline) {
                     is ShapeOutline.Generic -> outline.path
@@ -705,6 +717,10 @@ internal class PaintScope :
                     rotationDegrees = rotationDegrees,
                 )
             } else {
+                val shadowRadius = when (outline) {
+                    is ShapeOutline.Rectangle -> 0f
+                    is ShapeOutline.Rounded -> outline.radius
+                }
                 parentOutput += UiDrawPrimitive.ShadowQuad(
                     x = compositeX,
                     y = compositeY,
@@ -824,6 +840,16 @@ internal class PaintScope :
         } finally {
             // Restored even on a throw, the same reason `clipped` pops its rect in a finally: one
             // escaped dim silently darkens the rest of the frame.
+            this.alpha = enclosing
+        }
+    }
+
+    internal fun withTranslationAndAlphaInternal(left: Float, top: Float, alpha: Float, block: () -> Unit) {
+        val enclosing = this.alpha
+        this.alpha = enclosing * alpha.coerceIn(0f, 1f)
+        try {
+            translate(left, top, block)
+        } finally {
             this.alpha = enclosing
         }
     }

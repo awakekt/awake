@@ -32,8 +32,9 @@ import com.awakekt.awake.core.math2d.Rectangle
  */
 context(_: Composer)
 internal fun BoxScope.AimGuides(tree: CanvasTree, safeArea: CanvasInsets) {
-    for (item in tree.items) {
-        val element = item.element
+    val items = tree.items
+    for (i in items.indices) {
+        val element = items[i].element
         val aim = element.shownAim(tree)
         val bounds = element.placedBounds
         if (aim == null || bounds == null) continue

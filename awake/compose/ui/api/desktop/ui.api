@@ -671,6 +671,12 @@ public final class com/awakekt/awake/compose/ui/graphics/ShapeOutline$RoundedCor
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/compose/ui/graphics/ShapeOutlineCache {
+	public fun <init> ()V
+	public final fun clear ()V
+	public final fun outline (Lcom/awakekt/awake/compose/ui/graphics/Shape;IIFLcom/awakekt/awake/compose/ui/unit/LayoutDirection;)Lcom/awakekt/awake/compose/ui/graphics/ShapeOutline;
+}
+
 public final class com/awakekt/awake/compose/ui/graphics/TileMode {
 	public static final field Companion Lcom/awakekt/awake/compose/ui/graphics/TileMode$Companion;
 	public static final synthetic fun box-impl (I)Lcom/awakekt/awake/compose/ui/graphics/TileMode;
@@ -765,6 +771,7 @@ public final class com/awakekt/awake/compose/ui/graphics/drawscope/DrawScope$Def
 
 public final class com/awakekt/awake/compose/ui/graphics/drawscope/DrawScopeKt {
 	public static final fun drawRetainedMesh (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/core/graphics2d/ColoredTriangleMesh;Ljava/lang/Object;)V
+	public static final fun withTranslationAndAlpha (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;FFFLkotlin/jvm/functions/Function0;)V
 }
 
 public final class com/awakekt/awake/compose/ui/graphics/drawscope/GraphicsLayerFrame {

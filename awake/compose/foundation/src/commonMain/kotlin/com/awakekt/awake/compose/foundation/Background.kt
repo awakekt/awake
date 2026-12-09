@@ -13,6 +13,7 @@ import com.awakekt.awake.compose.ui.graphics.RectangleShape
 import com.awakekt.awake.compose.ui.graphics.RoundedCornerShape
 import com.awakekt.awake.compose.ui.graphics.Shape
 import com.awakekt.awake.compose.ui.graphics.ShapeOutline
+import com.awakekt.awake.compose.ui.graphics.ShapeOutlineCache
 import com.awakekt.awake.compose.ui.graphics.drawImageFill
 import com.awakekt.awake.compose.ui.graphics.drawscope.DrawScope
 import com.awakekt.awake.compose.ui.graphics.drawscope.drawRetainedMesh
@@ -158,6 +159,11 @@ private class BackgroundNode :
     lateinit var color: Color
     lateinit var shape: Shape
     private val outlines = ShapeOutlineCache()
+
+    override fun onDetach() {
+        outlines.clear()
+    }
+
     override fun DrawScope.draw(drawContent: () -> Unit) {
         when (val outline = outlines.outline(shape, width, height, density, layoutDirection)) {
             is ShapeOutline.Rectangle -> drawRect(color = color)
@@ -225,6 +231,13 @@ private class BorderNode :
     private var cachedMesh: ColoredTriangleMesh? = null
     private val outlines = ShapeOutlineCache()
     private var retainedMeshKey: Any = Any()
+
+    override fun onDetach() {
+        outlines.clear()
+        builtColor = null
+        builtShape = null
+        cachedMesh = null
+    }
 
     override fun DrawScope.draw(drawContent: () -> Unit) {
         drawContent()

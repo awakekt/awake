@@ -12,13 +12,13 @@ import com.awakekt.awake.compose.ui.ModifierNodeElement
 import com.awakekt.awake.compose.ui.graphics.RectangleShape
 import com.awakekt.awake.compose.ui.graphics.Shape
 import com.awakekt.awake.compose.ui.graphics.ShapeOutline
+import com.awakekt.awake.compose.ui.graphics.ShapeOutlineCache
 import com.awakekt.awake.compose.ui.graphics.drawscope.DrawScope
 import com.awakekt.awake.compose.ui.node.DrawModifierNode
 import com.awakekt.awake.compose.ui.node.OnPlacedModifierNode
 import com.awakekt.awake.core.color.Color
 import com.awakekt.awake.core.math2d.Dp
 import com.awakekt.awake.core.math2d.Rectangle
-import com.awakekt.awake.core.math2d.Size2D
 import com.awakekt.awake.core.math2d.dp
 
 /**
@@ -160,7 +160,14 @@ private class BackdropSourceNode(
 ) : Modifier.Node(),
     OnPlacedModifierNode {
     override fun onPlaced(x: Int, y: Int, width: Int, height: Int) {
-        state.bounds = Rectangle(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
+        val fx = x.toFloat()
+        val fy = y.toFloat()
+        val fw = width.toFloat()
+        val fh = height.toFloat()
+        val existing = state.bounds
+        if (existing == null || !existing.sameBounds(fx, fy, fw, fh)) {
+            state.bounds = Rectangle(fx, fy, fw, fh)
+        }
     }
 
     override fun onDetach() {
@@ -209,42 +216,58 @@ private class BackdropEffectNode(
     var enabled: Boolean,
 ) : Modifier.Node(),
     DrawModifierNode {
-    override fun DrawScope.draw(drawContent: () -> Unit) {
-        val outline = shape.createOutline(
-            Size2D(width.toFloat(), height.toFloat()),
-            density,
-            layoutDirection,
-        )
-        val cornerRadius = when (outline) {
-            is ShapeOutline.Rectangle -> 0f
-            is ShapeOutline.Rounded -> outline.radius
-            is ShapeOutline.RoundedCorners,
-            is ShapeOutline.Generic,
-            -> 0f
-        }
-        val path = when (outline) {
-            is ShapeOutline.RoundedCorners -> outline.path
-            is ShapeOutline.Generic -> outline.path
-            else -> null
-        }
+    private val outlines = ShapeOutlineCache()
 
-        if (enabled && source.enabled) {
-            drawBackdropBlur(
-                blurRadius = (style.blurRadius.value * density).coerceAtLeast(0f),
-                tint = style.tint,
-                saturation = style.saturation,
-                noise = style.noise,
-                cornerRadius = cornerRadius,
-                path = path,
-                fallback = style.fallback,
-            )
-        } else {
-            val fallback = style.fallback
-            if (fallback != null && fallback.a > 0f) {
+    override fun onDetach() {
+        outlines.clear()
+    }
+
+    override fun DrawScope.draw(drawContent: () -> Unit) {
+        val active = enabled && source.enabled
+        val fallback = style.fallback
+        if (active || (fallback != null && fallback.a > 0f)) {
+            val outline = outlines.outline(shape, width, height, density, layoutDirection)
+            val cornerRadius = when (outline) {
+                is ShapeOutline.Rectangle -> 0f
+                is ShapeOutline.Rounded -> outline.radius
+                is ShapeOutline.RoundedCorners,
+                is ShapeOutline.Generic,
+                -> 0f
+            }
+            val path = when (outline) {
+                is ShapeOutline.RoundedCorners -> outline.path
+                is ShapeOutline.Generic -> outline.path
+                else -> null
+            }
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (active) {
                 drawBackdropBlur(
+                    x = 0f,
+                    y = 0f,
+                    width = w,
+                    height = h,
+                    blurRadius = (style.blurRadius.value * density).coerceAtLeast(0f),
+                    tint = style.tint,
+                    saturation = style.saturation,
+                    noise = style.noise,
+                    cornerRadius = cornerRadius,
+                    smoothing = 0f,
+                    path = path,
+                    fallback = fallback,
+                )
+            } else {
+                drawBackdropBlur(
+                    x = 0f,
+                    y = 0f,
+                    width = w,
+                    height = h,
                     blurRadius = 0f,
                     tint = style.tint,
+                    saturation = 1f,
+                    noise = 0f,
                     cornerRadius = cornerRadius,
+                    smoothing = 0f,
                     path = path,
                     fallback = fallback,
                 )
@@ -254,4 +277,9 @@ private class BackdropEffectNode(
     }
 
     override fun toString(): String = "backdropEffect($source, $style, $shape, enabled=$enabled)"
+}
+
+private fun Rectangle.sameBounds(x: Float, y: Float, w: Float, h: Float): Boolean {
+    if (this.x != x || this.y != y) return false
+    return width == w && height == h
 }
