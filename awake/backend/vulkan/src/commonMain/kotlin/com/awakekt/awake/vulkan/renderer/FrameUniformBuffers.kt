@@ -40,8 +40,7 @@ internal class FrameUniformBuffers(private val graphicsDevice: GraphicsDevice) {
 
         fun matchesLastWritten(floats: FloatArray): Boolean {
             val prev = lastWritten ?: return false
-            return prev.size == floats.size &&
-                floats.indices.all { prev[it].toRawBits() == floats[it].toRawBits() }
+            return prev.sameBitsAs(floats)
         }
 
         fun recordWritten(floats: FloatArray) {

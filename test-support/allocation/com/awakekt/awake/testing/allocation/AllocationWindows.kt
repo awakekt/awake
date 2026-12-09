@@ -33,10 +33,25 @@ internal class AllocationReading(val windowBytes: LongArray, val unitsPerWindow:
 }
 
 /**
+ * Fails loudly unless the test JVM is running with `-XX:-DoEscapeAnalysis` (#1560).
+ *
+ * With escape analysis on, C2 scalar-replaces short-lived temporaries that Kotlin/Wasm and ART
+ * genuinely allocate, letting regressions pass JVM gates unnoticed.
+ */
+internal fun assertEscapeAnalysisOff() {
+    val diagnostics = ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean::class.java)
+    val enabled = diagnostics.getVMOption("DoEscapeAnalysis").value
+    if (enabled != "false") {
+        throw AssertionError("Allocation gate requires -XX:-DoEscapeAnalysis, but DoEscapeAnalysis=$enabled")
+    }
+}
+
+/**
  * Runs [window] once to warm up, then [windows] more times, reading the calling thread's allocated
  * bytes around each. [window] is one window's work, [unitsPerWindow] units of it (frames, calls).
  */
 internal inline fun readAllocation(unitsPerWindow: Long, windows: Int = DEFAULT_WINDOWS, window: () -> Unit): AllocationReading {
+    assertEscapeAnalysisOff()
     val threads = ManagementFactory.getThreadMXBean() as ThreadMXBean
     window()
     val bytes = LongArray(windows)

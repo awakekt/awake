@@ -12,6 +12,7 @@ import com.awakekt.awake.ecs.World
 import com.awakekt.awake.physics.jolt.createJoltPhysicsWorld
 import com.awakekt.awake.scene.binding.instantiate
 import com.awakekt.awake.scene.controls.GameplayInput
+import com.awakekt.awake.testing.allocation.assertEscapeAnalysisOff
 import com.sun.management.ThreadMXBean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
@@ -39,6 +40,7 @@ class SceneInstanceCostTest {
 
     @Test
     fun anInstanceCostsLessThanLoadingTheProjectAgain() = runTest {
+        assertEscapeAnalysisOff()
         val files = files()
         val project = loadProject(files, hasRenderer = false, physicsWorld = ::createJoltPhysicsWorld)
         // Warm both paths once, so neither pays class loading or Jolt's first-world set-up.

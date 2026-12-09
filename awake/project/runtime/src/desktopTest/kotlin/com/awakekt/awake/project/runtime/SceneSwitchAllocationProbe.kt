@@ -14,11 +14,10 @@ import com.awakekt.awake.render.command.GpuDrawPreparer
 import com.awakekt.awake.render.testing.NoopRenderer
 import com.awakekt.awake.scene.authoring.scene
 import com.awakekt.awake.scene.runtime.SceneAppLifecycleRuntime
-import com.sun.management.ThreadMXBean
+import com.awakekt.awake.testing.allocation.assertAllocatesNothing
+import com.awakekt.awake.testing.allocation.readAllocation
 import kotlinx.coroutines.test.runTest
-import java.lang.management.ManagementFactory
 import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /**
  * What the project runtime adds to each fixed step and frame, to be able to switch scenes, allocates
@@ -37,16 +36,10 @@ class SceneSwitchAllocationProbe {
         val runner = game.requireService<SceneSwitch>() as ProjectSceneRunner
 
         repeat(WARMUP) { runner.tick(world) }
-        // Per step and frame, in the cheapest of several windows: an allocation each step or frame
-        // shows in every window, while the few hundred bytes reading the counter costs, or something
-        // the runtime does now and then by the clock, divide away.
-        val windows = List(WINDOWS) {
-            val before = allocated()
+        val reading = readAllocation(PER_WINDOW) {
             repeat(PER_WINDOW) { runner.tick(world) }
-            allocated() - before
         }
-
-        assertEquals(0L, windows.min() / PER_WINDOW, "bytes allocated in each window of $PER_WINDOW steps and frames: $windows")
+        assertAllocatesNothing(reading, "scene-switch runner tick with no switch in flight")
         project.close()
     }
 
@@ -58,8 +51,6 @@ class SceneSwitchAllocationProbe {
         frameSystems.update(world, STEP)
     }
 
-    private fun allocated(): Long = (ManagementFactory.getThreadMXBean() as ThreadMXBean).currentThreadAllocatedBytes
-
     private class TestRenderer :
         NoopRenderer(),
         GpuDrawPreparationSource {
@@ -70,7 +61,6 @@ class SceneSwitchAllocationProbe {
         const val STEP = 1f / 60f
         const val HALF = 0.5f
         const val WARMUP = 5_000
-        const val WINDOWS = 5
         const val PER_WINDOW = 2_000
         const val MANIFEST = """{"formatVersion":1,"id":"com.example.harbor-town","name":"Harbor Town","version":"1.0.0","entryScene":"scenes/main.scene.json"}"""
         const val SCENE = """

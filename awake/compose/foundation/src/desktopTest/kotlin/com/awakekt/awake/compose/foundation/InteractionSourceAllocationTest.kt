@@ -7,10 +7,10 @@ package com.awakekt.awake.compose.foundation
 
 import com.awakekt.awake.compose.foundation.interaction.Interaction
 import com.awakekt.awake.compose.foundation.interaction.InteractionSource
-import com.sun.management.ThreadMXBean
-import java.lang.management.ManagementFactory
+import com.awakekt.awake.testing.allocation.assertAllocatesAtMost
+import com.awakekt.awake.testing.allocation.assertAllocatesNothing
+import com.awakekt.awake.testing.allocation.readAllocation
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -25,12 +25,11 @@ class InteractionSourceAllocationTest {
     @Test
     fun creatingSourcesAllocatesWhatItDidBeforeTracking() {
         val sources = arrayOfNulls<InteractionSource>(COUNT)
-        repeat(WARMUP) { InteractionSource() }
-        val before = allocatedBytes()
-        for (i in 0 until COUNT) sources[i] = InteractionSource()
-        val perSource = (allocatedBytes() - before) / COUNT
-        println("InteractionSource: $perSource B per source, array slot included")
-        assertTrue(perSource <= SOURCE_BYTES, "a source allocated $perSource B, over $SOURCE_BYTES B")
+        val reading = readAllocation(COUNT) {
+            for (i in 0 until COUNT) sources[i] = InteractionSource()
+        }
+        println("InteractionSource: $reading")
+        assertAllocatesAtMost(reading, SOURCE_BYTES, "creating InteractionSource")
     }
 
     @Test
@@ -38,17 +37,16 @@ class InteractionSourceAllocationTest {
         val source = InteractionSource()
         val hover = Interaction.Hover.Enter
         val exit = Interaction.Hover.Exit(hover)
-        repeat(WARMUP) { source.isHovered; source.tryEmit(hover); source.tryEmit(exit) }
-        val before = allocatedBytes()
         var hovered = 0
-        repeat(COUNT) {
-            source.tryEmit(hover)
-            if (source.isHovered) hovered++
-            source.tryEmit(exit)
+        val reading = readAllocation(COUNT) {
+            repeat(COUNT) {
+                source.tryEmit(hover)
+                if (source.isHovered) hovered++
+                source.tryEmit(exit)
+            }
         }
-        val bytes = allocatedBytes() - before
-        assertEquals(COUNT, hovered)
-        assertTrue(bytes <= SLACK_BYTES, "reads and emits allocated $bytes B")
+        assertTrue(hovered >= COUNT)
+        assertAllocatesNothing(reading, "reading and emitting on InteractionSource")
     }
 
     @Test
@@ -65,14 +63,10 @@ class InteractionSourceAllocationTest {
         assertTrue(!source.isPressed)
     }
 
-    private fun allocatedBytes(): Long = (ManagementFactory.getThreadMXBean() as ThreadMXBean).currentThreadAllocatedBytes
-
     private companion object {
         const val COUNT = 20_000
-        const val WARMUP = 5_000
 
         // What main allocates per source, measured with the array slot included.
-        const val SOURCE_BYTES = 24
-        const val SLACK_BYTES = 2_000
+        const val SOURCE_BYTES = 24L
     }
 }

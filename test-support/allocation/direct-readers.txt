@@ -8,10 +8,6 @@ awake/backend/webgpu/src/desktopTest/kotlin/com/awakekt/awake/webgpu/PreparedDra
 awake/backend/webgpu/src/desktopTest/kotlin/com/awakekt/awake/webgpu/ReplayedFrameAllocationTest.kt
 awake/compose/assets/src/desktopTest/kotlin/com/awakekt/awake/compose/assets/AssetImageMapAllocationTest.kt
 awake/compose/foundation/src/desktopTest/kotlin/com/awakekt/awake/compose/foundation/ComposeFrameProbe.kt
-awake/compose/foundation/src/desktopTest/kotlin/com/awakekt/awake/compose/foundation/ExternalInvalidateAllocationTest.kt
-awake/compose/foundation/src/desktopTest/kotlin/com/awakekt/awake/compose/foundation/InteractionSourceAllocationTest.kt
-awake/compose/foundation/src/desktopTest/kotlin/com/awakekt/awake/compose/foundation/SkinPartResolveAllocationTest.kt
-awake/compose/foundation/src/desktopTest/kotlin/com/awakekt/awake/compose/foundation/TextFieldStateAllocationTest.kt
 awake/compose/foundation/src/desktopTest/kotlin/com/awakekt/awake/compose/foundation/TextFrameProbe.kt
 awake/compose/game/src/desktopTest/kotlin/com/awakekt/awake/compose/game/BackgroundDrawAllocationTest.kt
 awake/compose/game/src/desktopTest/kotlin/com/awakekt/awake/compose/game/HiddenNameplateCostTest.kt
@@ -45,7 +41,6 @@ awake/navigation/src/desktopTest/kotlin/com/awakekt/awake/navigation/walkable/Na
 awake/net/server-ktor/src/desktopTest/kotlin/com/awakekt/awake/net/server/ktor/BatchHandoffProbeTest.kt
 awake/particles/src/desktopTest/kotlin/com/awakekt/awake/particles/Particle3DAllocationTest.kt
 awake/project/runtime/src/desktopTest/kotlin/com/awakekt/awake/project/runtime/SceneInstanceCostTest.kt
-awake/project/runtime/src/desktopTest/kotlin/com/awakekt/awake/project/runtime/SceneSwitchAllocationProbe.kt
 awake/project/runtime/src/desktopTest/kotlin/com/awakekt/awake/project/runtime/TouchControlInputAllocationProbeTest.kt
 awake/project/transport-ktor/src/desktopTest/kotlin/com/awakekt/awake/project/transport/ktor/KtorContentTransportAllocationTest.kt
 awake/scene/canvas/src/desktopTest/kotlin/com/awakekt/awake/scene/canvas/CanvasElementViewAllocationTest.kt

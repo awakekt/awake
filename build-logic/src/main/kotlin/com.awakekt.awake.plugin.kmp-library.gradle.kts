@@ -11,6 +11,8 @@
 // publications trims 20 files per module from every Maven Central release bundle and removes
 // unnecessary AGP subproject configuration. Modules that carry Android-specific code, keep rules,
 // or Android device tests apply `com.awakekt.awake.plugin.library` instead.
+import org.gradle.api.tasks.testing.Test
+
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.awakekt.awake.plugin.browser-tests")
@@ -44,6 +46,14 @@ kotlin {
     // several windows (#1592); verifyAllocationGates holds that no other test reads the counter.
     sourceSets.named("desktopTest") {
         kotlin.srcDir(rootProject.layout.projectDirectory.dir("test-support/allocation"))
+    }
+}
+
+// Run every KMP library's desktop tests with escape analysis off so JVM allocation gates cannot
+// silently hide short-lived temporaries that Kotlin/Wasm and ART really allocate (#1560).
+tasks.withType<Test>().matching { it.name == "desktopTest" }.configureEach {
+    if ("-XX:-DoEscapeAnalysis" !in jvmArgs.orEmpty()) {
+        jvmArgs("-XX:-DoEscapeAnalysis")
     }
 }
 

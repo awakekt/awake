@@ -14,8 +14,8 @@ import com.awakekt.awake.compose.foundation.skin.SheetRect
 import com.awakekt.awake.compose.foundation.skin.StatesKey
 import com.awakekt.awake.compose.foundation.skin.skin
 import com.awakekt.awake.compose.ui.graphics.ImageBitmap
-import com.sun.management.ThreadMXBean
-import java.lang.management.ManagementFactory
+import com.awakekt.awake.testing.allocation.assertAllocatesNothing
+import com.awakekt.awake.testing.allocation.readAllocation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -50,32 +50,22 @@ class SkinPartResolveAllocationTest {
             checksum += art.resolve(gauge)!!.srcX
             checksum += art.sliceInsets(panel)!!.left
         }
-        repeat(WARMUP) {
-            source.tryEmit(enter)
-            draw()
-            source.tryEmit(exit)
-            draw()
+        val reading = readAllocation(COUNT) {
+            repeat(COUNT) {
+                source.tryEmit(enter)
+                draw()
+                source.tryEmit(exit)
+                draw()
+            }
         }
-        val before = allocatedBytes()
-        repeat(COUNT) {
-            source.tryEmit(enter)
-            draw()
-            source.tryEmit(exit)
-            draw()
-        }
-        val bytes = allocatedBytes() - before
         assertNotNull(art.resolve(face))
         assertTrue(checksum != 0)
-        assertTrue(bytes <= SLACK_BYTES, "$COUNT draws allocated $bytes B")
-        println("skinned draw path: ${bytes / COUNT} B per two draws")
+        println("skinned draw path: $reading")
+        assertAllocatesNothing(reading, "skinned part resolution and state frame lookup")
         assertEquals(1, art.keys.count { it === panel })
     }
 
-    private fun allocatedBytes(): Long = (ManagementFactory.getThreadMXBean() as ThreadMXBean).currentThreadAllocatedBytes
-
     private companion object {
         const val COUNT = 20_000
-        const val WARMUP = 5_000
-        const val SLACK_BYTES = 2_000
     }
 }

@@ -10,6 +10,7 @@ import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.ecs.World
 import com.awakekt.awake.render.material.Material
 import com.awakekt.awake.render.mesh.Mesh
+import com.awakekt.awake.testing.allocation.assertEscapeAnalysisOff
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import kotlin.random.Random
@@ -29,19 +30,20 @@ class Particle3DAllocationTest {
      */
     @Test
     fun particleSystemStepAndBurstEmitAllocateZeroBytesPerFrame() {
+        assertEscapeAnalysisOff()
         val world = World()
         var deaths = 0
         val emitter = ParticleEmitter(
             mesh = stubMesh(),
             material = stubMaterial(),
-            origin = Vec3f(0f, 1f, 0f),
+            origin = Vec3f(0f, 0.25f, 0f),
             maxParticles = 256,
             spawnRate = 180f,
             lifetime = 0.6f,
             startAlpha = 1f,
             scale = 0.4f,
             motion = ParticleMotion(
-                baseVelocity = Vec3f(0f, 3f, 0f),
+                baseVelocity = Vec3f(0f, 1.2f, 0f),
                 coneHalfAngleDegrees = 30f,
                 spawnRadius = 1f,
                 turbulence = 1.5f,
