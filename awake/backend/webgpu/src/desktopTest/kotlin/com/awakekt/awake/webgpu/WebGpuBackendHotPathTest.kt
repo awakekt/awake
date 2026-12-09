@@ -16,6 +16,7 @@ import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.engine.platform.HeadlessSurface
 import com.awakekt.awake.render.command.GpuDrawPreparationSource
 import com.awakekt.awake.render.imagepass.ImagePassChain
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.passes.ScenePassCompiler
 import com.awakekt.awake.render.passes.shadowCascadeUniforms
@@ -26,10 +27,12 @@ import com.awakekt.awake.render.passes2d.UiPipelineKind
 import com.awakekt.awake.render.pipeline.MultisampleState
 import com.awakekt.awake.render.renderer.RenderStatsCounter
 import com.awakekt.awake.render.renderer.createMaterial
+import com.awakekt.awake.render.texture.PbrTextureSet
 import com.awakekt.awake.render.texture.TextureAsset
 import com.awakekt.awake.showcase.app.EngineShowcaseRenderPlan
 import com.awakekt.awake.webgpu.material.Material
 import com.awakekt.awake.webgpu.material.dropDrawGroups
+import com.awakekt.awake.webgpu.mesh.SkinnedInstanceBuffer
 import com.awakekt.awake.webgpu.pipeline.WebGpuUiRunRecorder
 import com.awakekt.awake.webgpu.renderer.Renderer
 import com.awakekt.awake.webgpu.renderer.SCENE_DEPTH_STORE_OP
@@ -281,6 +284,49 @@ class WebGpuBackendHotPathTest {
             plainMat.destroy()
             texMat.destroy()
             target.destroy()
+        }
+    }
+
+    @Test
+    fun materialPbrChannelMaskAndSkinnedInstanceBufferRevisionReuse() = webGpuHeadlessScene().use { session ->
+        val renderer = session.renderer as Renderer
+        val white = TextureAsset(data = byteArrayOf(-1, -1, -1, -1), width = 1, height = 1)
+        val albedoOnly = renderer.createMaterial(texture = white, uniformFloatCount = MaterialUniformLayouts.PbrTextured.total, pbrTextures = null)
+        val mrAndOcclusion = renderer.createMaterial(
+            texture = white,
+            uniformFloatCount = MaterialUniformLayouts.PbrTextured.total,
+            pbrTextures = PbrTextureSet(metallicRoughness = white, occlusion = white),
+        )
+        val skinnedBuffer = SkinnedInstanceBuffer(renderer.graphicsDevice, maxInstances = 4)
+        try {
+            assertEquals(PbrChannelMask.NONE, albedoOnly.pbrChannelMask)
+            assertEquals(
+                PbrChannelMask.METALLIC_ROUGHNESS or PbrChannelMask.OCCLUSION,
+                mrAndOcclusion.pbrChannelMask,
+            )
+            val poseA = FloatArray(32).also { Mat4().data.copyInto(it, 0); Mat4().data.copyInto(it, 16) }
+            val poseB = FloatArray(32).also { Mat4().data.copyInto(it, 0); Mat4().data.copyInto(it, 16) }
+            val revisions = longArrayOf(5L, 6L)
+
+            skinnedBuffer.update(listOf(poseA, poseB), null, revisions, revisionOffset = 0)
+            assertEquals(2L, skinnedBuffer.uploads, "first frame uploads palettes and default tints")
+            assertEquals(2L, skinnedBuffer.slotUploads, "first frame writes both slots")
+
+            poseA[12] = 0.5f
+            skinnedBuffer.update(listOf(poseA, poseB), null, revisions, revisionOffset = 0)
+            assertEquals(2L, skinnedBuffer.uploads, "unchanged revisions skip palette upload")
+            assertEquals(2L, skinnedBuffer.slotUploads, "unchanged revisions write zero slots")
+
+            revisions[1] = 7L
+            poseB[13] = 1.25f
+            skinnedBuffer.update(listOf(poseA, poseB), null, revisions, revisionOffset = 0)
+            assertEquals(3L, skinnedBuffer.uploads, "single dirty revision triggers one batch upload")
+            assertEquals(3L, skinnedBuffer.slotUploads, "only slot 1 writes to GPU queue")
+        } finally {
+            renderer.waitIdle()
+            skinnedBuffer.destroy()
+            mrAndOcclusion.destroy()
+            albedoOnly.destroy()
         }
     }
 

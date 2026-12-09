@@ -16,6 +16,7 @@ import com.awakekt.awake.asset.shaderdsl.sampler
 import com.awakekt.awake.asset.shaderdsl.shader
 import com.awakekt.awake.asset.shaderdsl.texture2d
 import com.awakekt.awake.asset.shaderdsl.textureSample
+import com.awakekt.awake.asset.shaderdsl.textureSampleLevel
 import com.awakekt.awake.asset.shaderdsl.vec4
 import com.awakekt.awake.asset.shaderdsl.w
 import com.awakekt.awake.asset.shaderdsl.xy
@@ -87,7 +88,7 @@ object ImageEffectShaders {
 
         fragment {
             val clampedUv = let("clampedUv", clamp(uv, uvBounds.xy, uvBounds.zw))
-            val sampled = let("sampled", textureSample(sourceTexture, sourceSampler, clampedUv))
+            val sampled = let("sampled", textureSampleLevel(sourceTexture, sourceSampler, clampedUv, 0f.lit))
             colorOutput(sampled)
         }
     }

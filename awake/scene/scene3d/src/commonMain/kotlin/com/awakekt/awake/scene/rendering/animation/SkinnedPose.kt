@@ -9,8 +9,12 @@ import com.awakekt.awake.core.animation.DualQuaternionSkinning
 import com.awakekt.awake.core.animation.SkinningMode
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
+import com.awakekt.awake.render.command.NO_PALETTE_REVISION
+import com.awakekt.awake.render.command.SkinnedPaletteMetadata
 import com.awakekt.awake.scene.rendering.RenderSystem3D
 import com.awakekt.awake.scene.rendering.mesh.MeshRenderer
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Optional add-on for a [MeshRenderer] entity whose mesh uses a GPU-skinned vertex format.
@@ -30,6 +34,28 @@ data class SkinnedPose(
      * knee volume without matrix-averaging pinch.
      */
     var skinningMode: SkinningMode = SkinningMode.Linear
+
+    /**
+     * Monotonic revision bumped by [markPoseDirty] whenever [AnimationSystem],
+     * [ModularSkeletalSystem], [IkSystem], or gameplay rewrites [jointPalette]. Starts at
+     * [NO_PALETTE_REVISION] so hand-populated poses that never call [markPoseDirty] fall back to
+     * exact float-bit comparison in GPU instance buffers.
+     */
+    var poseRevision: Long = NO_PALETTE_REVISION
+        private set
+
+    private val paletteMetadata = SkinnedPaletteMetadata()
+
+    /** Records that [jointPalette] contents were updated, assigning a fresh unique [poseRevision]. */
+    fun markPoseDirty() {
+        poseRevision = nextSkinnedPoseRevision()
+    }
+
+    /** Returns this pose's reusable draw metadata synced to the current [jointPalette] and [poseRevision]. */
+    internal fun syncPaletteMetadata(): SkinnedPaletteMetadata = paletteMetadata.also {
+        it.paletteRevision = poseRevision
+        it.sourceJointPalette = jointPalette
+    }
 
     /** Whether a renderer drew a mesh with this pose since [AnimationSystem] last ran. */
     internal var drawn = false
@@ -85,3 +111,9 @@ data class SkinnedPose(
         return out
     }
 }
+
+@OptIn(ExperimentalAtomicApi::class)
+private val skinnedPoseRevisionClock = AtomicLong(0L)
+
+@OptIn(ExperimentalAtomicApi::class)
+private fun nextSkinnedPoseRevision(): Long = skinnedPoseRevisionClock.addAndFetch(1L)

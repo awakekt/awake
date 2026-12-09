@@ -74,4 +74,29 @@ class UnlitTexturedShaderGuardTest {
         assertTrue(guardIndex > 0, "guards second cubemap lookup when blend is zero")
         assertTrue(secondLookupIndex > guardIndex, "second cubemap sample stays inside blend guard")
     }
+
+    @Test
+    fun pbrChannelMaskGuardsOptionalMapsAndTbnForAlbedoOnlyMaterials() {
+        for (shader in listOf(
+            texturedShader(ClipSpace.Vulkan),
+            SkinnedTexturedShader,
+            SkinnedInstancedTexturedShader,
+        )) {
+            val frag = shader.emitWgsl().substringAfter("fn fragmentMain")
+            val maskIndex = frag.indexOf("let pbrChannelMask")
+            val mrFetch = frag.indexOf("textureSampleGrad(metallicRoughnessTexture")
+            val normalFetch = frag.indexOf("textureSampleGrad(normalTexture")
+            val occlusionFetch = frag.indexOf("textureSampleGrad(occlusionTexture")
+            val emissiveFetch = frag.indexOf("textureSampleGrad(emissiveTexture")
+            val perturbCall = frag.indexOf("perturbNormal(")
+            assertTrue(maskIndex > 0, "${shader.name} must unpack uniform pbrChannelMask")
+            assertTrue(mrFetch > maskIndex, "${shader.name} must guard metallicRoughnessTexture fetch")
+            assertTrue(normalFetch > maskIndex, "${shader.name} must guard normalTexture fetch")
+            assertTrue(occlusionFetch > maskIndex, "${shader.name} must guard occlusionTexture fetch")
+            assertTrue(emissiveFetch > maskIndex, "${shader.name} must guard emissiveTexture fetch")
+            assertTrue(perturbCall > maskIndex, "${shader.name} must guard perturbNormal behind normal channel flag")
+        }
+        val simpleFrag = simpleLitTexturedShader(ClipSpace.Vulkan).emitWgsl().substringAfter("fn fragmentMain")
+        assertTrue(simpleFrag.contains("let pbrRawCode"), "simple_lit must mask encoded PbrChannelMask bits when reading blendCode")
+    }
 }

@@ -12,11 +12,14 @@ import kotlin.test.assertTrue
 
 class UpscaleShadersTest {
     @Test
-    fun casSpecsAreRegisteredAndEmitWgsl() {
+    fun casSpecsAreRegisteredAndEmitExplicitLodZeroWgsl() {
         assertSame(UpscaleShaders.CasSharpenSpec, ImagePassShaderRegistry[UpscaleShaders.CAS_SHARPEN_SHADER_ID])
         assertSame(UpscaleShaders.CasUpscaleSpec, ImagePassShaderRegistry[UpscaleShaders.CAS_UPSCALE_SHADER_ID])
-        assertTrue(UpscaleShaders.CasSharpenSpec.wgslSource.contains("@fragment"))
-        assertTrue(UpscaleShaders.CasUpscaleSpec.wgslSource.contains("@fragment"))
+        for (spec in listOf(UpscaleShaders.CasSharpenSpec, UpscaleShaders.CasUpscaleSpec, ImageEffectShaders.CopySpec)) {
+            val frag = spec.wgslSource.substringAfter("@fragment")
+            assertTrue(frag.contains("textureSampleLevel("), "${spec.id} must sample single-mip targets at explicit LOD 0")
+            assertTrue(!frag.contains("textureSample("), "${spec.id} must not emit implicit-LOD textureSample(")
+        }
     }
 
     @Test

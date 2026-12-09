@@ -11,6 +11,7 @@ import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.math.putFloats
 import com.awakekt.awake.render.command.GpuDebugView
 import com.awakekt.awake.render.command.GpuShadowCascadeData
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.passes.uniforms.ShadowCascadeUniforms
 import com.awakekt.awake.render.pipeline.AlphaMode
@@ -251,7 +252,10 @@ enum class TexturedBlend(val code: Int) {
  * @return Exactly [PBR_TEXTURED_MATERIAL_FLOATS] floats.
  */
 fun pbrTexturedMaterialFloats(drawCall: RenderDrawCommand): FloatArray =
-    texturedMaterialPayload(drawCall.extraUniformFloats, drawCall.coverageCutoff, drawCall.blendsAdditively, drawCall.timeSeconds)
+    applyTexturedChannelMask(
+        texturedMaterialPayload(drawCall.extraUniformFloats, drawCall.coverageCutoff, drawCall.blendsAdditively, drawCall.timeSeconds),
+        drawCall.material.pbrChannelMask,
+    )
 
 /**
  * The alpha textured shaders discard below: the draw's cutoff when its material is masked, and 0
@@ -313,6 +317,16 @@ internal fun texturedMaterialPayload(
     return output
 }
 
+/** Stamps [channelMask] into an already-packed textured material payload's `pbrFactors.w` lane. */
+internal fun applyTexturedChannelMask(payload: FloatArray, channelMask: Int): FloatArray {
+    if (channelMask != PbrChannelMask.ALL) {
+        val lane = TEXTURED_PBR_FACTORS_AT + VEC4_W
+        val blendCode = (payload[lane] + FLAG_ROUNDING).toInt()
+        payload[lane] = PbrChannelMask.encode(blendCode, channelMask)
+    }
+    return payload
+}
+
 /**
  * Textured PBR payload for a skinned-instanced draw whose `extraUniformFloats` carries either
  * `SkinnedInstanceBatching`'s 4-float `[metallic, roughness, 0, 0]` shared factors or an empty
@@ -322,6 +336,7 @@ internal fun skinnedInstancedTexturedPayload(
     values: FloatArray,
     alphaCutoff: Float,
     into: FloatArray?,
+    channelMask: Int = PbrChannelMask.ALL,
 ): FloatArray {
     val layout = MaterialUniformLayouts.PbrTexturedMaterial
     val output = into ?: FloatArray(layout.total)
@@ -335,7 +350,7 @@ internal fun skinnedInstancedTexturedPayload(
         output[pbrAt + VEC4_Y] = SKINNED_BARE_ROUGHNESS
     }
     output[pbrAt + VEC4_Z] = alphaCutoff
-    output[pbrAt + VEC4_W] = TexturedBlend.Covers.code.toFloat()
+    output[pbrAt + VEC4_W] = PbrChannelMask.encode(TexturedBlend.Covers.code, channelMask)
     return output
 }
 

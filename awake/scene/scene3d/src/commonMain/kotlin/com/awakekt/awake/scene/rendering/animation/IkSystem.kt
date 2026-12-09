@@ -45,6 +45,7 @@ class IkSystem : System {
             } else {
                 rig.workingPose.jointPalette(rig.skin, mode)
             }
+            skinnedPose.markPoseDirty()
         }
     }
 

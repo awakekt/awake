@@ -202,6 +202,9 @@ internal class SceneDrawCollector(
                 command.surfaceDepositScale = it.scale
                 command.surfaceDepositSeed = it.seed
             }
+            if (pose != null) {
+                command.skinnedPaletteMetadata = pose.syncPaletteMetadata()
+            }
             if (verdict != CullVerdict.ShadowOnly || shadowMesh == null) drawCalls.add(command)
             if (shadowMesh != null) drawCalls.add(beforeCommands.shadowTwin(command, shadowMesh, command.material))
         }
@@ -329,6 +332,9 @@ internal class SceneDrawCollector(
                 depositMaskStore?.get(entity)?.let {
                     command.surfaceDepositScale = it.scale
                     command.surfaceDepositSeed = it.seed
+                }
+                if (pose != null) {
+                    command.skinnedPaletteMetadata = pose.syncPaletteMetadata()
                 }
                 drawCalls.add(command)
             }

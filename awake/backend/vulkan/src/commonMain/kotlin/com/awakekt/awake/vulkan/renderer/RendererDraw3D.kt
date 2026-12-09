@@ -154,8 +154,15 @@ private fun VulkanRenderer.prepareInstancedGpuDraw(
         dirtyUniformBlocks,
     )
     val palettes = cmd.instanceJointPalettes?.let {
+        val paletteMeta = cmd.skinnedPaletteMetadata
         skinnedInstanceBufferForRun(skinnedInstancedIndex).also { buffer ->
-            buffer.update(frameIndex, it, cmd.instanceColors)
+            buffer.update(
+                frameIndex = frameIndex,
+                palettes = it,
+                colors = cmd.instanceColors,
+                paletteRevisions = paletteMeta?.instanceRevisions,
+                revisionOffset = paletteMeta?.instanceRevisionOffset ?: 0,
+            )
         }
     }
     val colors = instanceColorsFor(cmd, kind, instancedPipeline, frameIndex, alphaInstancedIndex)

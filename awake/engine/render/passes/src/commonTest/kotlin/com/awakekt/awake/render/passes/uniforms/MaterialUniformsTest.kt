@@ -10,6 +10,7 @@ import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.render.material.Material
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.mesh.Mesh
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.passes.uniforms.SceneLight
@@ -207,6 +208,32 @@ class MaterialUniformsTest {
 
         assertEquals(TexturedBlend.Unlit.code.toFloat(), blend(opaque))
         assertEquals(TexturedBlend.Unlit.code.toFloat(), blend(additive))
+    }
+
+    @Test
+    fun pbrChannelMaskEncodesPartialChannelsWithoutBreakingAllChannelBlendCodes() {
+        val albedoOnlyMaterial = object : Material {
+            override val pbrChannelMask: Int = PbrChannelMask.NONE
+            override fun updateUniformBuffer(uniformFloats: FloatArray) = Unit
+            override fun destroy() = Unit
+        }
+        val normalOnlyMaterial = object : Material {
+            override val pbrChannelMask: Int = PbrChannelMask.NORMAL
+            override fun updateUniformBuffer(uniformFloats: FloatArray) = Unit
+            override fun destroy() = Unit
+        }
+        val unlitPayload = pbrMaterialFloats(0f, 0.5f, Color.White, Color.Transparent, unlit = true)
+        fun wLane(draw: RenderDrawCommand): Float =
+            MaterialUniformLayouts.PbrTexturedMaterial.readVec4(pbrTexturedMaterialFloats(draw), UniformFields.PbrFactors).w
+
+        assertEquals(
+            PbrChannelMask.encode(TexturedBlend.Covers.code, PbrChannelMask.NONE),
+            wLane(RenderDrawCommand(mesh = FakeMesh(), material = albedoOnlyMaterial)),
+        )
+        assertEquals(
+            PbrChannelMask.encode(TexturedBlend.Unlit.code, PbrChannelMask.NORMAL),
+            wLane(RenderDrawCommand(mesh = FakeMesh(), material = normalOnlyMaterial, extraUniformFloats = unlitPayload)),
+        )
     }
 
     /** Asking to stay lit changes only the blend lane: the factors, the cutoff and the animation pack as they did. */

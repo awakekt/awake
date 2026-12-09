@@ -123,6 +123,12 @@ data class GpuDrawRequest(
     var surfaceDepositSeed: Float = 0f
 
     /**
+     * Optional pose-revision and compact-palette metadata for single or instanced skinned draws,
+     * kept behind one nullable reference so non-skinned requests stay compact. [set] clears it.
+     */
+    var skinnedPaletteMetadata: SkinnedPaletteMetadata? = null
+
+    /**
      * Mutates this request in place so a pool can reuse the instance without allocating.
      * [model] and [vertexAnimation] have no default: `Mat4()` and `Vec3f.ZERO` each build a new
      * object on every read, so a default would allocate per call. The constructor's default
@@ -179,6 +185,7 @@ data class GpuDrawRequest(
         this.depthWrite = false
         this.surfaceDepositScale = 1f
         this.surfaceDepositSeed = 0f
+        this.skinnedPaletteMetadata = null
         return this
     }
 
@@ -278,6 +285,25 @@ data class GpuDrawRequest(
 
 /** A [GpuDrawRequest.maskLayer] that draws into no mask. */
 const val NO_MASK_LAYER = -1
+
+/** Sentinel [SkinnedPaletteMetadata.paletteRevision] meaning pose dirtiness is untracked. */
+const val NO_PALETTE_REVISION = -1L
+
+/**
+ * Optional pose-revision and compact-palette metadata attached to a skinned [GpuDrawRequest]
+ * (either a single posed draw or a chunked skinned-instanced draw). Stored behind one nullable
+ * reference on [GpuDrawRequest] so static and UI draw requests stay compact.
+ */
+class SkinnedPaletteMetadata(
+    /** Monotonic revision for a single posed skinned draw, or [NO_PALETTE_REVISION]. */
+    var paletteRevision: Long = NO_PALETTE_REVISION,
+    /** Compact unpadded joint palette when `extraUniformFloats` holds a padded `SkinnedMaterialLayout`. */
+    var sourceJointPalette: FloatArray? = null,
+    /** Per-instance revisions aligned with `instanceJointPalettes` starting at [instanceRevisionOffset]. */
+    var instanceRevisions: LongArray? = null,
+    /** Starting index into [instanceRevisions] for chunked skinned-instanced draws. */
+    var instanceRevisionOffset: Int = 0,
+)
 
 /** How many layers the engine's mask target has: [GpuDrawRequest.maskLayer] is below this. */
 const val MASK_LAYER_COUNT = 2

@@ -170,7 +170,7 @@ private fun simpleLitTextured(
         val (sampleUv, uvDx, uvDy) = animatedTextureUv(uv, textureFrames, textureScroll)
         val baseColorSample = let("baseColorSample", textureSampleGrad(baseColorTexture, baseColorSampler, sampleUv, uvDx, uvDy))
         val sourceAlpha = let("sourceAlpha", baseColorSample.a * baseColorFactor.a)
-        val blendCode = let("blendCode", toU32(pbrFactors.w + 0.5f.lit))
+        val blendCode = decodeBlendCode(pbrFactors)
         val materialUnlit = blendCode eq TexturedBlend.Unlit.code.toUInt().lit
         val addsUnlit = blendCode eq TexturedBlend.AddsUnlit.code.toUInt().lit
         val noDebugView = toU32(debugView.w + 0.5f.lit) eq 0u.lit

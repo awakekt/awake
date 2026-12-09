@@ -61,6 +61,7 @@ import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.geometry.VertexSemantic
 import com.awakekt.awake.render.passes.uniforms.MAX_POINT_LIGHTS
 import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
+import com.awakekt.awake.render.passes.uniforms.TexturedBlend
 import com.awakekt.awake.render.pipeline.BindingLayout
 import com.awakekt.awake.render.pipeline.BindingSemantic
 import com.awakekt.awake.render.renderer.SkinnedDrawLayout
@@ -190,7 +191,7 @@ private fun meshVariant(
                     fogColor,
                     fogRange,
                 )
-                val shaded = vec4(select(litShaded, displayTransform.unlit(stored), pbrFactors.w gt UNLIT_THRESHOLD.lit), tint.w)
+                val shaded = vec4(select(litShaded, displayTransform.unlit(stored), skinnedMaterialUnlit(pbrFactors, instanced = false)), tint.w)
                 skinnedDebugColor(debug!!, debugVaryings!!, n, stored, displayTransform, exposure, shaded)
             } else {
                 if (includeSurfaceDeposit) {
@@ -317,8 +318,8 @@ private fun skinnedTextured(
             val worldPos = varyings.debug.worldPosition
             val uv = varyings.uv
             val normal = varyings.normal
-            // Compute screen-space derivatives in uniform control flow so unlit skinned draws skip
-            // PBR texture fetches, TBN normal perturbation, GGX BRDF, environment reflection, and point lights.
+            // Compute screen-space derivatives in uniform control flow; normalTexture fetch and
+            // TBN perturbNormal still skip completely when pbrFlags.hasNormal is false.
             val dPosDx = let("dPosDx", dpdx(worldPos))
             val dPosDy = let("dPosDy", dpdy(worldPos))
             val dUvDx = let("dUvDx", dpdx(uv))
@@ -329,7 +330,12 @@ private fun skinnedTextured(
             val stored = let("stored", texColor.rgb * vertexRgb * tint.xyz)
             val cameraPosition = frame.value("cameraPosition")
 
-            val materialUnlit = skinnedMaterialUnlit(pbrFactors, instanced)
+            val pbrFlags = decodePbrFactorFlags(pbrFactors)
+            val materialUnlit = if (instanced) {
+                pbrFlags.blendCode eq TexturedBlend.Unlit.code.toUInt().lit
+            } else {
+                pbrFlags.blendCode eq 1u.lit
+            }
             val noDebugView = toU32(debug.view.w + 0.5f.lit) eq 0u.lit
             val skipLit = materialUnlit and noDebugView
             val needsLit = select(1u.lit, 0u.lit, skipLit) eq 1u.lit
@@ -350,23 +356,34 @@ private fun skinnedTextured(
             }
 
             iff(needsLit) {
-                val mrSample = let("metallicRoughness", textureSampleGrad(metallicRoughnessTexture, baseColorSampler, uv, dUvDx, dUvDy))
-                val tangentNormal = let(
-                    "tangentNormal",
-                    textureSampleGrad(normalTexture, baseColorSampler, uv, dUvDx, dUvDy).xyz * 2f.lit - vec3(1f.lit),
-                )
-                val occlusion = let("occlusion", textureSampleGrad(occlusionTexture, baseColorSampler, uv, dUvDx, dUvDy).r)
-                val emissiveMask = let(
-                    "emissiveMask",
-                    srgbToLinear(textureSampleGrad(emissiveTexture, baseColorSampler, uv, dUvDx, dUvDy).rgb),
-                )
-
                 val albedo = variable("albedo", srgbToLinear(texColor.rgb) * vertexRgb * tint.xyz)
-                val metallic = variable("metallic", clamp(mrSample.b * pbrFactors.x, 0f.lit, 1f.lit))
-                val roughness = variable("roughness", clamp(mrSample.g * pbrFactors.y, minRoughness, 1f.lit))
-                val emissive = let("emissive", emissiveMask * glow.xyz)
-
-                val n = variable("n", perturbNormal(normalize(normal), dPosDx, dPosDy, dUvDx, dUvDy, tangentNormal))
+                val metallic = variable("metallic", clamp(pbrFactors.x, 0f.lit, 1f.lit))
+                val roughness = variable("roughness", clamp(pbrFactors.y, minRoughness, 1f.lit))
+                iff(pbrFlags.hasMetallicRoughness) {
+                    val mrSample = let("metallicRoughness", textureSampleGrad(metallicRoughnessTexture, baseColorSampler, uv, dUvDx, dUvDy))
+                    assign(metallic, clamp(mrSample.b * pbrFactors.x, 0f.lit, 1f.lit))
+                    assign(roughness, clamp(mrSample.g * pbrFactors.y, minRoughness, 1f.lit))
+                }
+                val occlusion = variable("occlusion", 1f.lit)
+                iff(pbrFlags.hasOcclusion) {
+                    assign(occlusion, textureSampleGrad(occlusionTexture, baseColorSampler, uv, dUvDx, dUvDy).r)
+                }
+                val emissive = variable("emissive", glow.xyz)
+                iff(pbrFlags.hasEmissive) {
+                    val emissiveMask = let(
+                        "emissiveMask",
+                        srgbToLinear(textureSampleGrad(emissiveTexture, baseColorSampler, uv, dUvDx, dUvDy).rgb),
+                    )
+                    assign(emissive, emissiveMask * glow.xyz)
+                }
+                val n = variable("n", normalize(normal))
+                iff(pbrFlags.hasNormal) {
+                    val tangentNormal = let(
+                        "tangentNormal",
+                        textureSampleGrad(normalTexture, baseColorSampler, uv, dUvDx, dUvDy).xyz * 2f.lit - vec3(1f.lit),
+                    )
+                    assign(n, perturbNormal(n, dPosDx, dPosDy, dUvDx, dUvDy, tangentNormal))
+                }
                 if (includeSurfaceDeposit) {
                     applyLitSurfaceDeposit(albedo, metallic, roughness, n, localDepositPos, cameraPosition, surfaceDeposit, drawFade, characterScale = true, simplexFn = depositNoise)
                 }
@@ -447,8 +464,6 @@ private fun skinnedTextured(
             }
         }
     }
-
-private const val UNLIT_THRESHOLD = 0.5f
 
 /**
  * How lit a surface is under the scene's sun: [ambient], plus the sun's [lightColor] on the rest by

@@ -43,4 +43,6 @@ internal fun ScratchPool<RenderDrawCommand>.shadowTwin(
     sortLayer = 0,
     castsShadows = true,
     exemptFromCoverings = false,
-)
+).also {
+    it.skinnedPaletteMetadata = source.skinnedPaletteMetadata
+}

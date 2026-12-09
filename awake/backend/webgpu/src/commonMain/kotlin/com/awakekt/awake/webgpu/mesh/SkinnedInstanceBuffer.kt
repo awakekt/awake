@@ -5,12 +5,9 @@
  */
 package com.awakekt.awake.webgpu.mesh
 
-import com.awakekt.awake.core.geometry.GpuDataShape
 import com.awakekt.awake.core.math.Vec4
-import com.awakekt.awake.core.math.putFloats
-import com.awakekt.awake.render.passes.InstancePacker
+import com.awakekt.awake.render.command.NO_PALETTE_REVISION
 import com.awakekt.awake.render.passes.InstanceTintPacker
-import com.awakekt.awake.render.passes.InstanceWriter
 import com.awakekt.awake.render.pipeline.BindingLayout
 import com.awakekt.awake.render.pipeline.BindingSemantic
 import com.awakekt.awake.render.renderer.SkinnedInstanceLayout
@@ -28,6 +25,7 @@ import io.ygdrasil.webgpu.BufferDescriptor
 import io.ygdrasil.webgpu.GPUBindGroup
 import io.ygdrasil.webgpu.GPUBuffer
 import io.ygdrasil.webgpu.GPUBufferUsage
+import io.ygdrasil.webgpu.GPUQueue
 import io.ygdrasil.webgpu.GPURenderPipeline
 
 /**
@@ -62,24 +60,96 @@ class SkinnedInstanceBuffer(
         private var cached: FloatArray? = null
         private var count = 0
 
-        fun matches(floats: FloatArray, floatCount: Int): Boolean {
+        fun uploadIfChanged(queue: GPUQueue, buffer: GPUBuffer, offset: ULong, floats: FloatArray, floatCount: Int): Boolean {
             val held = cached
-            return held != null && count == floatCount && held.sameBitsAs(floats, floatCount)
-        }
-
-        fun record(floats: FloatArray, floatCount: Int) {
-            val held = cached
+            if (held != null && count == floatCount && held.sameBitsAs(floats, floatCount)) return false
+            queue.writeBufferFloats(buffer, offset, floats, floatCount)
             val target = if (held != null && held.size >= floatCount) {
                 held
             } else {
                 FloatArray(floatCount).also { cached = it }
             }
-            var index = 0
-            while (index < floatCount) {
-                target[index] = floats[index]
-                index += 1
-            }
+            floats.copyInto(target, 0, 0, floatCount)
             count = floatCount
+            return true
+        }
+    }
+
+    private class PaletteSlotTracker(capacity: Int) {
+        private val slotRevisions = LongArray(capacity) { UNWRITTEN_SLOT_REVISION }
+        private val slotFloatCounts = IntArray(capacity) { -1 }
+        private val slotCopies = arrayOfNulls<FloatArray>(capacity)
+
+        fun uploadBatch(
+            queue: GPUQueue,
+            buffer: GPUBuffer,
+            palettes: List<FloatArray>,
+            paletteRevisions: LongArray?,
+            revisionOffset: Int,
+        ): Int {
+            var written = 0
+            for (slot in 0 until palettes.size) {
+                val palette = palettes[slot]
+                require(palette.size <= FLOATS_PER_INSTANCE) {
+                    "Joint palette ${palette.size} floats exceeds MAX_JOINTS ($MAX_JOINTS) * 16."
+                }
+                val revIndex = revisionOffset + slot
+                val rev = if (paletteRevisions != null && revIndex in paletteRevisions.indices) {
+                    paletteRevisions[revIndex]
+                } else {
+                    NO_PALETTE_REVISION
+                }
+                if (uploadSlot(queue, buffer, slot, palette, rev)) {
+                    written += 1
+                }
+            }
+            return written
+        }
+
+        private fun uploadSlot(queue: GPUQueue, buffer: GPUBuffer, slot: Int, palette: FloatArray, rev: Long): Boolean =
+            if (rev != NO_PALETTE_REVISION) {
+                uploadTrackedSlot(queue, buffer, slot, palette, rev)
+            } else {
+                uploadUntrackedSlot(queue, buffer, slot, palette)
+            }
+
+        private fun uploadTrackedSlot(queue: GPUQueue, buffer: GPUBuffer, slot: Int, palette: FloatArray, rev: Long): Boolean {
+            val activeFloats = palette.size
+            if (slotRevisions[slot] == rev && slotFloatCounts[slot] == activeFloats) return false
+            if (activeFloats > 0) {
+                queue.writeBufferFloats(buffer, slot.toULong() * PALETTE_STRIDE_BYTES, palette, activeFloats)
+            }
+            slotRevisions[slot] = rev
+            slotFloatCounts[slot] = activeFloats
+            slotCopies[slot] = null
+            return true
+        }
+
+        private fun uploadUntrackedSlot(queue: GPUQueue, buffer: GPUBuffer, slot: Int, palette: FloatArray): Boolean {
+            val activeFloats = palette.size
+            val copy = slotCopies[slot]
+            if (isUntrackedUnchanged(slot, palette, activeFloats, copy)) return false
+            if (activeFloats > 0) {
+                queue.writeBufferFloats(buffer, slot.toULong() * PALETTE_STRIDE_BYTES, palette, activeFloats)
+                recordSlotCopy(slot, palette, activeFloats, copy)
+            }
+            slotRevisions[slot] = NO_PALETTE_REVISION
+            slotFloatCounts[slot] = activeFloats
+            return true
+        }
+
+        private fun isUntrackedUnchanged(slot: Int, palette: FloatArray, activeFloats: Int, copy: FloatArray?): Boolean =
+            slotRevisions[slot] == NO_PALETTE_REVISION &&
+                slotFloatCounts[slot] == activeFloats &&
+                (activeFloats == 0 || (copy != null && copy.sameBitsAs(palette, activeFloats)))
+
+        private fun recordSlotCopy(slot: Int, palette: FloatArray, activeFloats: Int, copy: FloatArray?) {
+            val target = if (copy != null && copy.size >= activeFloats) {
+                copy
+            } else {
+                FloatArray(activeFloats).also { slotCopies[slot] = it }
+            }
+            palette.copyInto(target, 0, 0, activeFloats)
         }
     }
 
@@ -87,28 +157,16 @@ class SkinnedInstanceBuffer(
     // "auto"-layout bind group is only valid against the exact pipeline layout it came from.
     private var bindGroup: GPUBindGroup? = null
     private var bindGroupPipeline: GPURenderPipeline? = null
-    private val residentPalettes = ResidentFloatSlice()
+    private val paletteTracker = PaletteSlotTracker(maxInstances)
     private val residentTints = ResidentFloatSlice()
 
-    /** Palette and tint buffer uploads made, for tests: unchanged static/idle skeletons skip upload. */
+    /** Palette-batch and tint buffer uploads made, for tests: unchanged static/idle skeletons skip upload. */
     internal var uploads = 0L
         private set
 
-    // Reused across frames so a steady instance count allocates nothing per frame.
-
-    /** Packs [palettes] at a fixed [FLOATS_PER_INSTANCE] stride -- see Vulkan's
-     * `SkinnedInstanceBuffer.update` for why a shorter palette is fine. */
-    private val packer = InstancePacker<FloatArray>(
-        GpuDataShape.Mat4,
-        "SkinnedInstanceBuffer",
-        repeat = MAX_JOINTS,
-        write = InstanceWriter { out, offset, palette ->
-            require(palette.size <= MAX_JOINTS * GpuDataShape.Mat4.componentCount) {
-                "Joint palette ${palette.size} floats exceeds MAX_JOINTS ($MAX_JOINTS) * 16."
-            }
-            out.putFloats(offset, palette)
-        },
-    )
+    /** Individual instance palette slots written to the GPU queue, for tests. */
+    internal var slotUploads = 0L
+        private set
 
     /**
      * Uploads this frame's joint palettes with every tint set to opaque white.
@@ -121,24 +179,35 @@ class SkinnedInstanceBuffer(
     fun update(palettes: List<FloatArray>) = update(palettes, null)
 
     /** Uploads index-aligned tints, defaulting to white when omitted. */
-    fun update(palettes: List<FloatArray>, colors: List<Vec4>?) {
-        val tintCount = tintPacker.packSlice(colors, palettes.size, maxInstances)
-        val paletteCount = packer.packSlice(palettes, maxInstances)
-        if (tintCount == 0 || paletteCount == 0) return
-        uploadSliceIfChanged(0uL, packer.buffer, paletteCount, residentPalettes)
-        uploadSliceIfChanged(paletteByteSize, tintPacker.buffer, tintCount, residentTints)
-    }
+    fun update(palettes: List<FloatArray>, colors: List<Vec4>?) =
+        update(palettes, colors, paletteRevisions = null, revisionOffset = 0)
 
-    private fun uploadSliceIfChanged(
-        offset: ULong,
-        floats: FloatArray,
-        count: Int,
-        resident: ResidentFloatSlice,
+    /**
+     * Uploads changed per-instance joint palettes directly into the storage buffer (writing only
+     * each palette's active floats, never unused trailing joint padding) and updates tints when
+     * changed.
+     */
+    fun update(
+        palettes: List<FloatArray>,
+        colors: List<Vec4>?,
+        paletteRevisions: LongArray?,
+        revisionOffset: Int = 0,
     ) {
-        if (resident.matches(floats, count)) return
-        graphicsDevice.wgpuContext.device.queue.writeBufferFloats(buffer, offset, floats, count)
-        uploads += 1
-        resident.record(floats, count)
+        val instanceCount = palettes.size
+        require(instanceCount <= maxInstances) {
+            "SkinnedInstanceBuffer received $instanceCount instances, exceeding maxInstances ($maxInstances)."
+        }
+        val tintCount = tintPacker.packSlice(colors, instanceCount, maxInstances)
+        if (tintCount == 0 || instanceCount == 0) return
+        val queue = graphicsDevice.wgpuContext.device.queue
+        val slotsWritten = paletteTracker.uploadBatch(queue, buffer, palettes, paletteRevisions, revisionOffset)
+        if (slotsWritten > 0) {
+            slotUploads += slotsWritten
+            uploads += 1
+        }
+        if (residentTints.uploadIfChanged(queue, buffer, paletteByteSize, tintPacker.buffer, tintCount)) {
+            uploads += 1
+        }
     }
 
     /**
@@ -199,6 +268,9 @@ class SkinnedInstanceBuffer(
 
         /** One fixed-size `JointPalette` struct: 64 `mat4` = 1024 floats = 4 KB per instance. */
         val FLOATS_PER_INSTANCE = SkinnedInstanceLayout.PALETTE_FLOATS
+
+        private val PALETTE_STRIDE_BYTES = (FLOATS_PER_INSTANCE.toLong() * Float.SIZE_BYTES).toULong()
+        private const val UNWRITTEN_SLOT_REVISION = Long.MIN_VALUE
 
         /** Same 256 (1 MB) default as Vulkan's `SkinnedInstanceBuffer` -- see its doc comment. */
         const val DEFAULT_MAX_INSTANCES = 256

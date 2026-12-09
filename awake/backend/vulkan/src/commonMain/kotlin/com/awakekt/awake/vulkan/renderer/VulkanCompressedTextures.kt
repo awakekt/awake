@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.vulkan.renderer
 
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.pipeline.GpuCompressedTextures
 import com.awakekt.awake.render.texture.CompressedTextureFormat
 import com.awakekt.awake.render.texture.CompressedTextureImage
@@ -32,6 +33,7 @@ internal class VulkanCompressedTextures(private val renderer: Renderer) : GpuCom
         if (image.format !in formats) return null
         val texture = uploadCompressed(image, filtering)
         val material = Material.createSharedLayout(renderer.graphicsDevice, uniformFloatCount).apply {
+            pbrChannelMask = PbrChannelMask.NONE
             createResources(texture, renderer.pbrImageViews(null))
         }
         return renderer.trackMaterial(material) { renderer.textureResources.release(texture) }
@@ -72,6 +74,12 @@ internal class VulkanCompressedTextures(private val renderer: Renderer) : GpuCom
                 emissive = resolvePbrView(usableEmissive, pbrImages.emissive, Renderer.NEUTRAL_EMISSIVE, ownedTextures),
             )
             val material = Material.createSharedLayout(renderer.graphicsDevice, uniformFloatCount).apply {
+                pbrChannelMask = PbrChannelMask.of(
+                    hasMetallicRoughness = usableMr != null || pbrImages.metallicRoughness != null,
+                    hasNormal = usableNormal != null || pbrImages.normal != null,
+                    hasOcclusion = usableOcclusion != null || pbrImages.occlusion != null,
+                    hasEmissive = usableEmissive != null || pbrImages.emissive != null,
+                )
                 createResources(baseTexture, pbrViews)
             }
             val tracked = renderer.trackMaterial(material) { ownedTextures.forEach(renderer.textureResources::release) }

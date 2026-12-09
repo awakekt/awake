@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.webgpu.material
 
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.pipeline.GroupBindings
 import com.awakekt.awake.render.pipeline.ResourceKind
 import com.awakekt.awake.render.renderer.UniformFields
@@ -51,6 +52,10 @@ class Material(
     private val device = graphicsDevice.wgpuContext.device
     internal var onDestroy: (() -> Unit)? = null
     private var destroyed = false
+
+    /** Bitmask of optional PBR maps bound on this material beyond baseColor. */
+    override var pbrChannelMask: Int = PbrChannelMask.ALL
+        internal set
 
     /** Sampled textures past the base-color one, in binding order -- [pbrTextures] fills them
      * positionally, the same rule Vulkan's `PBR_TEXTURE_BINDINGS` applies to its own writes. */

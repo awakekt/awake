@@ -100,6 +100,7 @@ import com.awakekt.awake.vulkan.models.info.pipeline.VkPipelineVertexInputStateC
 import com.awakekt.awake.vulkan.models.info.pipeline.VkPipelineViewportStateCreateInfo
 import com.awakekt.awake.vulkan.models.info.pipeline.VkVertexInputAttributeDescription
 import com.awakekt.awake.vulkan.models.info.pipeline.VkVertexInputBindingDescription
+import com.awakekt.awake.vulkan.renderer.sameBitsAs
 import com.awakekt.awake.vulkan.texture.OffscreenRenderTarget
 import com.awakekt.awake.vulkan.texture.Texture
 import com.awakekt.awake.vulkan.ui.DynamicMesh
@@ -142,8 +143,10 @@ internal class VulkanImagePassExecutor(
     private val transientClearRenderPasses = HashMap<VkFormat, Long>()
     private val transientLoadRenderPasses = HashMap<VkFormat, Long>()
     private val swapchainClearRenderPasses = HashMap<VkFormat, Long>()
+    private val swapchainDontCareRenderPasses = HashMap<VkFormat, Long>()
     private val swapchainContinueRenderPasses = HashMap<VkFormat, Long>()
     private val swapchainPresentRenderPasses = HashMap<VkFormat, Long>()
+    private val swapchainPresentDontCareRenderPasses = HashMap<VkFormat, Long>()
     private val offscreenContinueRenderPasses = HashMap<VkFormat, Long>()
     private val offscreenClearRenderPasses = HashMap<VkFormat, Long>()
     private val samplers = HashMap<ImagePassSamplerSpec, Long>()
@@ -169,6 +172,10 @@ internal class VulkanImagePassExecutor(
     internal var totalTargetReuses: Int = 0
         private set
 
+    /** Total mapped uniform buffer writes issued across steps; steady-state steps skip writes. */
+    internal var uniformUploadCount: Long = 0L
+        private set
+
     /** Returns `(width, height)` for the pooled target [id], or `null` if not allocated. */
     internal fun pooledTargetDimensions(id: String): Pair<Int, Int>? =
         transientTargets[id]?.let { it.width to it.height }
@@ -190,6 +197,23 @@ internal class VulkanImagePassExecutor(
             createSingleColorRenderPass(
                 colorFormat = colorFormat,
                 loadOp = VkAttachmentLoadOp.CLEAR,
+                initialLayout = VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+                finalLayout = VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                srcStageMask = VkPipelineStageFlagBits.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT.value,
+                srcAccessMask = VkAccessFlagBits.VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT.value,
+            )
+        }
+
+    /**
+     * Render pass compatible with the 1-attachment swapchain UI pass that skips tile clear
+     * (`loadOp = DONT_CARE`, `initialLayout = UNDEFINED`) when the first step overwrites the whole
+     * swapchain target, leaving it in `VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL`.
+     */
+    fun ensureSwapchainDontCareRenderPass(colorFormat: VkFormat): Long =
+        swapchainDontCareRenderPasses.getOrPut(colorFormat) {
+            createSingleColorRenderPass(
+                colorFormat = colorFormat,
+                loadOp = VkAttachmentLoadOp.DONT_CARE,
                 initialLayout = VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
                 finalLayout = VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 srcStageMask = VkPipelineStageFlagBits.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT.value,
@@ -236,6 +260,24 @@ internal class VulkanImagePassExecutor(
         }
 
     /**
+     * Render pass compatible with the 1-attachment swapchain UI pass that skips tile clear
+     * (`loadOp = DONT_CARE`, `initialLayout = UNDEFINED`) and leaves the image ready to present
+     * (`VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`). Used by scaled upscale+UI when the fullscreen opaque
+     * upscale shader overwrites 100% of every tile.
+     */
+    fun ensureSwapchainPresentDontCareRenderPass(colorFormat: VkFormat): Long =
+        swapchainPresentDontCareRenderPasses.getOrPut(colorFormat) {
+            createSingleColorRenderPass(
+                colorFormat = colorFormat,
+                loadOp = VkAttachmentLoadOp.DONT_CARE,
+                initialLayout = VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+                finalLayout = VkImageLayout.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                srcStageMask = VkPipelineStageFlagBits.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT.value,
+                srcAccessMask = VkAccessFlagBits.VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT.value,
+            )
+        }
+
+    /**
      * Whether [chain] draws only onto its active target, reading no destination snapshot and using
      * no transient target, so [recordInOpenPass] can record it inside a render pass already open.
      */
@@ -244,6 +286,20 @@ internal class VulkanImagePassExecutor(
             step.destination is ImagePassDestination.ActiveTarget &&
                 step.inputs.none { it.source == ImagePassSource.DestinationSnapshot }
         }
+
+    /**
+     * Whether [chain]'s first step unconditionally overwrites every pixel of the active target
+     * (opaque fullscreen quad, no scissor, no destination snapshot), allowing `loadOp = DONT_CARE`.
+     */
+    fun overwritesFullTarget(chain: ImagePassChain): Boolean {
+        val first = chain.steps.firstOrNull()
+        val destination = first?.destination as? ImagePassDestination.ActiveTarget
+        return destination != null &&
+            !destination.blendEnabled &&
+            destination.scissorRect == null &&
+            !first.hasCustomGeometry &&
+            first.inputs.none { it.source == ImagePassSource.DestinationSnapshot }
+    }
 
     /**
      * Records [chain]'s steps into [renderPass], open on [parentTarget], and leaves it open, where
@@ -543,8 +599,10 @@ internal class VulkanImagePassExecutor(
             transientClearRenderPasses,
             transientLoadRenderPasses,
             swapchainClearRenderPasses,
+            swapchainDontCareRenderPasses,
             swapchainContinueRenderPasses,
             swapchainPresentRenderPasses,
+            swapchainPresentDontCareRenderPasses,
             offscreenContinueRenderPasses,
             offscreenClearRenderPasses,
         ).forEach { passes ->
@@ -628,12 +686,14 @@ internal class VulkanImagePassExecutor(
             isPremultiplied = isPremultiplied,
         )
         val slot = acquireStepSlot(frameIndex, compiled)
-        if (compiled.uniformByteSize > 0L && step.uniformData.isNotEmpty()) {
+        if (compiled.uniformByteSize > 0L && step.uniformData.isNotEmpty() && slot.needsUniformUpload(step.uniformData)) {
             VulkanBuffers.writeMappedMemoryFloats(slot.uniformMappedPtr, 0L, step.uniformData)
+            slot.recordUniformData(step.uniformData)
+            uniformUploadCount += 1L
         }
         bindStepInputs(
             slot = slot,
-            groupBindings = compiled.spec.groupBindings,
+            samplerBindings = compiled.samplerBindings,
             inputs = step.inputs,
             parentTarget = parentTarget,
             activeTransients = activeTransients,
@@ -662,12 +722,11 @@ internal class VulkanImagePassExecutor(
 
     private fun bindStepInputs(
         slot: StepDescriptorSlot,
-        groupBindings: GroupBindings,
+        samplerBindings: IntArray,
         inputs: List<ImagePassTextureBinding>,
         parentTarget: VulkanImagePassParentTarget,
         activeTransients: Map<String, PooledTransientTarget>,
     ) {
-        val samplerEntries = groupBindings.entries.filter { it.kind == ResourceKind.Sampler }
         slot.ensureInputCapacity(inputs.size)
         for (index in inputs.indices) {
             val input = inputs[index]
@@ -693,9 +752,8 @@ internal class VulkanImagePassExecutor(
                 slot.boundImageBindings[index] = input.binding
                 slot.boundImageViews[index] = imageView
             }
-            val samplerBinding = samplerEntries.firstOrNull { it.binding == input.binding + 1 }?.binding
-                ?: samplerEntries.getOrNull(index)?.binding
-            if (samplerBinding != null) {
+            val samplerBinding = resolveSamplerBinding(samplerBindings, input.binding, index)
+            if (samplerBinding >= 0) {
                 val sampler = ensureSampler(input.sampler)
                 if (slot.boundSamplerBindings[index] != samplerBinding || slot.boundSamplers[index] != sampler) {
                     VulkanDescriptors.vkUpdateDescriptorSetImage(
@@ -710,6 +768,14 @@ internal class VulkanImagePassExecutor(
                 }
             }
         }
+    }
+
+    private fun resolveSamplerBinding(samplerBindings: IntArray, textureBinding: Int, inputIndex: Int): Int {
+        val paired = textureBinding + 1
+        for (i in samplerBindings.indices) {
+            if (samplerBindings[i] == paired) return paired
+        }
+        return if (inputIndex < samplerBindings.size) samplerBindings[inputIndex] else -1
     }
 
     private fun acquireTransientTarget(
@@ -947,6 +1013,10 @@ internal class VulkanImagePassExecutor(
             val uniformBinding = spec.groupBindings.entries
                 .firstOrNull { it.kind == ResourceKind.UniformBuffer }
                 ?.binding
+            val samplerBindings = spec.groupBindings.entries
+                .filter { it.kind == ResourceKind.Sampler }
+                .map { it.binding }
+                .toIntArray()
             CompiledShader(
                 spec = spec,
                 shaderModule = shaderModule,
@@ -956,6 +1026,7 @@ internal class VulkanImagePassExecutor(
                 ownsPipelineCache = ownsPipelineCache,
                 uniformByteSize = uniformByteSize,
                 uniformBinding = uniformBinding,
+                samplerBindings = samplerBindings,
             )
         }
 
@@ -1220,6 +1291,7 @@ internal class VulkanImagePassExecutor(
         val ownsPipelineCache: Boolean,
         val uniformByteSize: Long,
         val uniformBinding: Int?,
+        val samplerBindings: IntArray,
     ) {
         fun destroy(device: Long) {
             Vulkan.vkDestroyShaderModule(device, shaderModule)
@@ -1250,6 +1322,25 @@ internal class VulkanImagePassExecutor(
         var boundImageViews = LongArray(0)
         var boundSamplerBindings = IntArray(0)
         var boundSamplers = LongArray(0)
+        private var lastUniformFloats: FloatArray? = null
+        private var lastUniformCount: Int = -1
+
+        fun needsUniformUpload(uniformData: FloatArray): Boolean {
+            val cached = lastUniformFloats
+            return cached == null || lastUniformCount != uniformData.size || !cached.sameBitsAs(uniformData, uniformData.size)
+        }
+
+        fun recordUniformData(uniformData: FloatArray) {
+            val count = uniformData.size
+            val existing = lastUniformFloats
+            val target = if (existing != null && existing.size >= count) {
+                existing
+            } else {
+                FloatArray(count).also { lastUniformFloats = it }
+            }
+            uniformData.copyInto(target, 0, 0, count)
+            lastUniformCount = count
+        }
 
         fun ensureInputCapacity(size: Int) {
             if (boundImageViews.size >= size) return

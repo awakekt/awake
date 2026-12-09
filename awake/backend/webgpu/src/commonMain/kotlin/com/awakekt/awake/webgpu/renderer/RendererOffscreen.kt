@@ -8,6 +8,7 @@ package com.awakekt.awake.webgpu.renderer
 import com.awakekt.awake.core.geometry.MeshGeometry
 import com.awakekt.awake.render.capture.FramebufferAttachment
 import com.awakekt.awake.render.capture.FramebufferAttachmentData
+import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.texture.PbrTextureSet
 import com.awakekt.awake.render.texture.RenderTarget
 import com.awakekt.awake.render.texture.TextureAsset
@@ -45,6 +46,7 @@ internal fun Renderer.performCreateMaterial(
         renderTarget != null -> {
             val offscreen = renderTarget as OffscreenRenderTarget
             val sampler = graphicsDevice.wgpuContext.device.createSampler(SamplerDescriptor())
+            material.pbrChannelMask = PbrChannelMask.NONE
             material.createResourcesFromRenderTarget(offscreen.colorView, sampler)
             material.sourceTarget = offscreen
             trackMaterial(material)
@@ -54,7 +56,10 @@ internal fun Renderer.performCreateMaterial(
             createPbrResources(material, uploadTexture(texture), maps.map { it?.let(::uploadTexture) })
             material
         }
-        else -> trackMaterial(material)
+        else -> {
+            material.pbrChannelMask = PbrChannelMask.NONE
+            trackMaterial(material)
+        }
     }
 }
 
@@ -68,6 +73,12 @@ internal fun Renderer.createTexturedMaterial(base: Texture, uniformFloatCount: I
 private fun Renderer.createPbrResources(material: Material, base: Texture, maps: List<Texture?>) {
     // Every map gets a texture, a neutral one where the material has none, as on Vulkan: a textured
     // pipeline's declaration binds all four, so a glTF material with only a base colour must still fill them.
+    material.pbrChannelMask = PbrChannelMask.of(
+        hasMetallicRoughness = maps.getOrNull(0) != null,
+        hasNormal = maps.getOrNull(1) != null,
+        hasOcclusion = maps.getOrNull(2) != null,
+        hasEmissive = maps.getOrNull(3) != null,
+    )
     val neutrals = listOf(Renderer.NEUTRAL_METALLIC_ROUGHNESS, Renderer.NEUTRAL_NORMAL, Renderer.NEUTRAL_OCCLUSION, Renderer.NEUTRAL_EMISSIVE)
     val pbr = maps.zip(neutrals) { map, neutral -> map ?: textureResources.neutral(neutral) { uploadTexture(neutral) } }
     material.createResources(base, pbr)

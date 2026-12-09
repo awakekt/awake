@@ -327,22 +327,17 @@ internal fun Renderer.recordSwapchainPostPasses(
         sampleable = swapchain.sampleable,
     )
     if (clearDestination) {
-        val clearPass = imagePassExecutor.ensureSwapchainClearRenderPass(swapchain.imageFormat)
-        val clearRgba = environment.clearColorOr(clearColor)
+        val drawsDirectly = imagePassExecutor.drawsOnlyOnActiveTarget(chain)
+        val overwrites = drawsDirectly && imagePassExecutor.overwritesFullTarget(chain)
+        val pass = if (overwrites) {
+            imagePassExecutor.ensureSwapchainDontCareRenderPass(swapchain.imageFormat)
+        } else {
+            imagePassExecutor.ensureSwapchainClearRenderPass(swapchain.imageFormat)
+        }
         statsCounter.recordPass()
-        VulkanCommands.vkCmdBeginRenderPassColor(
-            commandBuffer = commandBuffer,
-            renderPass = clearPass,
-            framebuffer = framebuffer,
-            width = swapchain.extent.width,
-            height = swapchain.extent.height,
-            r = clearRgba.r,
-            g = clearRgba.g,
-            b = clearRgba.b,
-            a = clearRgba.a,
-        )
-        if (imagePassExecutor.drawsOnlyOnActiveTarget(chain)) {
-            imagePassExecutor.recordInOpenPass(commandBuffer, frameIndex, parentTarget, chain, clearPass, statsCounter)
+        beginSwapchainColorPass(commandBuffer, pass, framebuffer, overwrites, environment)
+        if (drawsDirectly) {
+            imagePassExecutor.recordInOpenPass(commandBuffer, frameIndex, parentTarget, chain, pass, statsCounter)
             Vulkan.vkCmdEndRenderPass(commandBuffer)
             return
         }

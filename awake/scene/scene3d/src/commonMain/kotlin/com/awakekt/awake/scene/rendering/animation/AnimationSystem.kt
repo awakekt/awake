@@ -126,6 +126,7 @@ class AnimationSystem(
         } else {
             pose.jointPalette(animator.skin, mode)
         }
+        skinnedPose.markPoseDirty()
     }
 
     private companion object {

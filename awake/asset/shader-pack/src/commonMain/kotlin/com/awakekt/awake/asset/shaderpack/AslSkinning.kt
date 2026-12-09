@@ -19,7 +19,6 @@ import com.awakekt.awake.asset.shaderdsl.cross
 import com.awakekt.awake.asset.shaderdsl.dot
 import com.awakekt.awake.asset.shaderdsl.eq
 import com.awakekt.awake.asset.shaderdsl.ge
-import com.awakekt.awake.asset.shaderdsl.gt
 import com.awakekt.awake.asset.shaderdsl.inputsFrom
 import com.awakekt.awake.asset.shaderdsl.inverseSqrt
 import com.awakekt.awake.asset.shaderdsl.lit
@@ -31,7 +30,6 @@ import com.awakekt.awake.asset.shaderdsl.plus
 import com.awakekt.awake.asset.shaderdsl.select
 import com.awakekt.awake.asset.shaderdsl.storageArrayOfArrays
 import com.awakekt.awake.asset.shaderdsl.times
-import com.awakekt.awake.asset.shaderdsl.toU32
 import com.awakekt.awake.asset.shaderdsl.vec2
 import com.awakekt.awake.asset.shaderdsl.vec4
 import com.awakekt.awake.asset.shaderdsl.w
@@ -164,11 +162,14 @@ internal fun skinnedTexturedShaderName(
     return base + (if (includeSurfaceDeposit) "" else "_nodeposit") + if (allowDiscard) "" else "_solid"
 }
 
-/** Unlit flag check shared by single-draw (`pbrFactors.w > 0.5`) and instanced (`TexturedBlend.Unlit`) skinned shaders. */
-internal fun skinnedMaterialUnlit(pbrFactors: AslExpr, instanced: Boolean): AslExpr = if (instanced) {
-    toU32(pbrFactors.w + 0.5f.lit) eq TexturedBlend.Unlit.code.toUInt().lit
-} else {
-    pbrFactors.w gt SKINNED_UNLIT_THRESHOLD.lit
+/** Unlit flag check shared by single-draw (`blendCode == 1`) and instanced (`TexturedBlend.Unlit`) skinned shaders. */
+internal fun AslBlockBuilder.skinnedMaterialUnlit(pbrFactors: AslExpr, instanced: Boolean): AslExpr {
+    val blendCode = decodeBlendCode(pbrFactors)
+    return if (instanced) {
+        blendCode eq TexturedBlend.Unlit.code.toUInt().lit
+    } else {
+        blendCode eq 1u.lit
+    }
 }
 
 /**
@@ -284,4 +285,3 @@ internal class SkinnedTexturedVaryings(
 }
 
 private const val DQ_LEN_EPSILON = 1e-8f
-private const val SKINNED_UNLIT_THRESHOLD = 0.5f

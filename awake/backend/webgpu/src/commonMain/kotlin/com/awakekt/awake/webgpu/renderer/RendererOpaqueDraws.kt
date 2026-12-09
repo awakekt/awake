@@ -330,8 +330,14 @@ private fun Renderer.prepareInstancedGpuDraw(
                 slot.binding ?: untexturedMaterialError(mesh, material)
             }
             jointPaletteBinding = cmd.instanceJointPalettes?.let { palettes ->
+                val paletteMeta = cmd.skinnedPaletteMetadata
                 skinnedInstanceBufferForRun(instanceIndex).run {
-                    update(palettes, cmd.instanceColors)
+                    update(
+                        palettes = palettes,
+                        colors = cmd.instanceColors,
+                        paletteRevisions = paletteMeta?.instanceRevisions,
+                        revisionOffset = paletteMeta?.instanceRevisionOffset ?: 0,
+                    )
                     bindingFor(pipeline)
                 }
             }

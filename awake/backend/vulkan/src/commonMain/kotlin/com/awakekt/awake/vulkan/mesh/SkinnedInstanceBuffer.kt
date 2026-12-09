@@ -5,11 +5,9 @@
  */
 package com.awakekt.awake.vulkan.mesh
 
-import com.awakekt.awake.core.geometry.GpuDataShape
 import com.awakekt.awake.core.math.Vec4
-import com.awakekt.awake.render.passes.InstancePacker
+import com.awakekt.awake.render.command.NO_PALETTE_REVISION
 import com.awakekt.awake.render.passes.InstanceTintPacker
-import com.awakekt.awake.render.passes.InstanceWriter
 import com.awakekt.awake.render.renderer.SkinnedInstanceLayout
 import com.awakekt.awake.vulkan.device.DEFAULT_REBAR_MIN_HEAP_BYTES
 import com.awakekt.awake.vulkan.device.GraphicsDevice
@@ -73,13 +71,10 @@ class SkinnedInstanceBuffer(
         private var cached: FloatArray? = null
         private var count = 0
 
-        fun matches(floats: FloatArray, floatCount: Int): Boolean {
+        fun uploadIfChanged(mappedPtr: Long, offset: Long, floats: FloatArray, floatCount: Int): Boolean {
             val held = cached
-            return held != null && count == floatCount && held.sameBitsAs(floats, floatCount)
-        }
-
-        fun record(floats: FloatArray, floatCount: Int) {
-            val held = cached
+            if (held != null && count == floatCount && held.sameBitsAs(floats, floatCount)) return false
+            VulkanBuffers.writeMappedMemoryFloats(mappedPtr, offset, floats, 0, floatCount)
             val target = if (held != null && held.size >= floatCount) {
                 held
             } else {
@@ -87,6 +82,84 @@ class SkinnedInstanceBuffer(
             }
             floats.copyInto(target, 0, 0, floatCount)
             count = floatCount
+            return true
+        }
+    }
+
+    private class PaletteSlotTracker(capacity: Int) {
+        private val slotRevisions = LongArray(capacity) { UNWRITTEN_SLOT_REVISION }
+        private val slotFloatCounts = IntArray(capacity) { -1 }
+        private val slotCopies = arrayOfNulls<FloatArray>(capacity)
+
+        fun uploadBatch(
+            mappedPtr: Long,
+            palettes: List<FloatArray>,
+            paletteRevisions: LongArray?,
+            revisionOffset: Int,
+        ): Int {
+            var written = 0
+            for (slot in 0 until palettes.size) {
+                val palette = palettes[slot]
+                require(palette.size <= FLOATS_PER_INSTANCE) {
+                    "Joint palette ${palette.size} floats exceeds MAX_JOINTS ($MAX_JOINTS) * 16."
+                }
+                val revIndex = revisionOffset + slot
+                val rev = if (paletteRevisions != null && revIndex in paletteRevisions.indices) {
+                    paletteRevisions[revIndex]
+                } else {
+                    NO_PALETTE_REVISION
+                }
+                if (uploadSlot(mappedPtr, slot, palette, rev)) {
+                    written += 1
+                }
+            }
+            return written
+        }
+
+        private fun uploadSlot(mappedPtr: Long, slot: Int, palette: FloatArray, rev: Long): Boolean =
+            if (rev != NO_PALETTE_REVISION) {
+                uploadTrackedSlot(mappedPtr, slot, palette, rev)
+            } else {
+                uploadUntrackedSlot(mappedPtr, slot, palette)
+            }
+
+        private fun uploadTrackedSlot(mappedPtr: Long, slot: Int, palette: FloatArray, rev: Long): Boolean {
+            val activeFloats = palette.size
+            if (slotRevisions[slot] == rev && slotFloatCounts[slot] == activeFloats) return false
+            if (activeFloats > 0) {
+                VulkanBuffers.writeMappedMemoryFloats(mappedPtr, slot.toLong() * PALETTE_STRIDE_BYTES, palette, 0, activeFloats)
+            }
+            slotRevisions[slot] = rev
+            slotFloatCounts[slot] = activeFloats
+            slotCopies[slot] = null
+            return true
+        }
+
+        private fun uploadUntrackedSlot(mappedPtr: Long, slot: Int, palette: FloatArray): Boolean {
+            val activeFloats = palette.size
+            val copy = slotCopies[slot]
+            if (isUntrackedUnchanged(slot, palette, activeFloats, copy)) return false
+            if (activeFloats > 0) {
+                VulkanBuffers.writeMappedMemoryFloats(mappedPtr, slot.toLong() * PALETTE_STRIDE_BYTES, palette, 0, activeFloats)
+                recordSlotCopy(slot, palette, activeFloats, copy)
+            }
+            slotRevisions[slot] = NO_PALETTE_REVISION
+            slotFloatCounts[slot] = activeFloats
+            return true
+        }
+
+        private fun isUntrackedUnchanged(slot: Int, palette: FloatArray, activeFloats: Int, copy: FloatArray?): Boolean =
+            slotRevisions[slot] == NO_PALETTE_REVISION &&
+                slotFloatCounts[slot] == activeFloats &&
+                (activeFloats == 0 || (copy != null && copy.sameBitsAs(palette, activeFloats)))
+
+        private fun recordSlotCopy(slot: Int, palette: FloatArray, activeFloats: Int, copy: FloatArray?) {
+            val target = if (copy != null && copy.size >= activeFloats) {
+                copy
+            } else {
+                FloatArray(activeFloats).also { slotCopies[slot] = it }
+            }
+            palette.copyInto(target, 0, 0, activeFloats)
         }
     }
 
@@ -101,7 +174,7 @@ class SkinnedInstanceBuffer(
     ) : VulkanMaterialBinding {
         val mappedPtr: Long get() = allocation.mappedPtr
         override val descriptorSetHandle: Long get() = descriptorSet.handle
-        val residentPalettes = ResidentFloatSlice()
+        val paletteTracker = PaletteSlotTracker(capacity)
         val residentTints = ResidentFloatSlice()
         val totalByteSize: Long get() = paletteByteSize + tintByteSize
 
@@ -114,8 +187,12 @@ class SkinnedInstanceBuffer(
         }
     }
 
-    /** Palette and tint buffer uploads made, for tests: unchanged static/idle skeletons skip upload. */
+    /** Palette-batch and tint buffer uploads made, for tests: unchanged static/idle skeletons skip upload. */
     internal var uploads = 0L
+        private set
+
+    /** Individual instance palette slots written to GPU mapped memory, for tests. */
+    internal var slotUploads = 0L
         private set
 
     /** Outgrown slot buffers handed to the deferred reaper so far, for tests. */
@@ -138,24 +215,6 @@ class SkinnedInstanceBuffer(
             return total
         }
 
-    // Reused across frames so a steady instance count allocates nothing per frame.
-
-    /** Packs [palettes] into this frame slot's buffer at a fixed [FLOATS_PER_INSTANCE] stride --
-     * the shader indexes `palettes[instance_index]` as an array of fixed-size structs, so a
-     * shorter palette (a skin with fewer than [MAX_JOINTS] joints) is
-     * written at the start of its slot and the rest of the slot is simply never indexed. */
-    private val packer = InstancePacker<FloatArray>(
-        GpuDataShape.Mat4,
-        "SkinnedInstanceBuffer",
-        repeat = MAX_JOINTS,
-        write = InstanceWriter { out, offset, palette ->
-            require(palette.size <= MAX_JOINTS * GpuDataShape.Mat4.componentCount) {
-                "Joint palette ${palette.size} floats exceeds MAX_JOINTS ($MAX_JOINTS) * 16."
-            }
-            palette.copyInto(out, offset)
-        },
-    )
-
     /**
      * Writes each instance's joint palette into [frameIndex]'s buffer and resets every tint to
      * opaque white.
@@ -169,26 +228,40 @@ class SkinnedInstanceBuffer(
     fun update(frameIndex: Int, palettes: List<FloatArray>) = update(frameIndex, palettes, null)
 
     /** Uploads index-aligned tints, defaulting to white when omitted, growing that slot on demand. */
-    fun update(frameIndex: Int, palettes: List<FloatArray>, colors: List<Vec4>?) {
-        val tintCount = tintPacker.packSlice(colors, palettes.size, maxInstances)
-        val paletteCount = packer.packSlice(palettes, maxInstances)
-        if (tintCount == 0 || paletteCount == 0) return
-        val resources = resourcesFor(frameIndex, palettes.size)
-        uploadSliceIfChanged(resources.mappedPtr, 0L, packer.buffer, paletteCount, resources.residentPalettes)
-        uploadSliceIfChanged(resources.mappedPtr, resources.paletteByteSize, tintPacker.buffer, tintCount, resources.residentTints)
-    }
+    fun update(frameIndex: Int, palettes: List<FloatArray>, colors: List<Vec4>?) =
+        update(frameIndex, palettes, colors, paletteRevisions = null, revisionOffset = 0)
 
-    private fun uploadSliceIfChanged(
-        mappedPtr: Long,
-        offset: Long,
-        floats: FloatArray,
-        count: Int,
-        resident: ResidentFloatSlice,
+    /**
+     * Uploads changed per-instance joint palettes directly into [frameIndex]'s mapped storage
+     * buffer (writing only each palette's active floats, never unused trailing joint padding) and
+     * updates tints when changed.
+     *
+     * Instances carrying a tracked revision (`!= NO_PALETTE_REVISION`) skip both float-bit
+     * comparison and CPU shadow copying completely. Untracked instances fall back to per-slot
+     * active-length bit comparison.
+     */
+    fun update(
+        frameIndex: Int,
+        palettes: List<FloatArray>,
+        colors: List<Vec4>?,
+        paletteRevisions: LongArray?,
+        revisionOffset: Int = 0,
     ) {
-        if (resident.matches(floats, count)) return
-        VulkanBuffers.writeMappedMemoryFloats(mappedPtr, offset, floats, 0, count)
-        uploads += 1
-        resident.record(floats, count)
+        val instanceCount = palettes.size
+        require(instanceCount <= maxInstances) {
+            "SkinnedInstanceBuffer received $instanceCount instances, exceeding maxInstances ($maxInstances)."
+        }
+        val tintCount = tintPacker.packSlice(colors, instanceCount, maxInstances)
+        if (tintCount == 0 || instanceCount == 0) return
+        val resources = resourcesFor(frameIndex, instanceCount)
+        val slotsWritten = resources.paletteTracker.uploadBatch(resources.mappedPtr, palettes, paletteRevisions, revisionOffset)
+        if (slotsWritten > 0) {
+            slotUploads += slotsWritten
+            uploads += 1
+        }
+        if (resources.residentTints.uploadIfChanged(resources.mappedPtr, resources.paletteByteSize, tintPacker.buffer, tintCount)) {
+            uploads += 1
+        }
     }
 
     /** This frame slot's descriptor set, bound at the shared joint-palette semantic slot. */
@@ -239,7 +312,7 @@ class SkinnedInstanceBuffer(
         val paletteByteSize = capacity.toLong() * FLOATS_PER_INSTANCE * Float.SIZE_BYTES
         val tintByteSize = capacity.toLong() * SkinnedInstanceLayout.TINT_FLOATS * Float.SIZE_BYTES
         val (buffer, allocation) = allocateHostVisibleBuffer(paletteByteSize + tintByteSize)
-        val pool = createDescriptorPool()
+        val pool = createSkinnedDescriptorPool(device)
         val set = VulkanDescriptors.vkAllocateDescriptorSet(device, pool, descriptorSetLayout.handle)
         VulkanDescriptors.vkUpdateDescriptorSetBuffer(
             device,
@@ -272,19 +345,6 @@ class SkinnedInstanceBuffer(
             old.free(graphicsDevice)
         }
     }
-
-    private fun createDescriptorPool(): Long = VulkanDescriptors.vkCreateDescriptorPool(
-        device,
-        VkDescriptorPoolCreateInfo(
-            maxSets = 1,
-            pPoolSizes = arrayOf(
-                VkDescriptorPoolSize(
-                    type = VkDescriptorType.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                    descriptorCount = 2,
-                ),
-            ),
-        ),
-    )
 
     @Suppress("TooGenericExceptionCaught")
     private fun allocateHostVisibleBuffer(byteSize: Long): Pair<Long, HostUniformAllocation> {
@@ -319,6 +379,9 @@ class SkinnedInstanceBuffer(
 
         /** One fixed-size `JointPalette` struct: 64 `mat4` = 1024 floats = 4 KB per instance. */
         val FLOATS_PER_INSTANCE = SkinnedInstanceLayout.PALETTE_FLOATS
+
+        private val PALETTE_STRIDE_BYTES = FLOATS_PER_INSTANCE.toLong() * Float.SIZE_BYTES
+        private const val UNWRITTEN_SLOT_REVISION = Long.MIN_VALUE
 
         /** 256 * 4 KB = 1 MB per frame slot. Far lower than [InstanceBuffer]'s 4096 because an
          * animated instance costs 16x a static one -- 4096 here would be 16 MB per slot. */
@@ -357,3 +420,16 @@ class SkinnedInstanceBuffer(
             )
     }
 }
+
+private fun createSkinnedDescriptorPool(device: Long): Long = VulkanDescriptors.vkCreateDescriptorPool(
+    device,
+    VkDescriptorPoolCreateInfo(
+        maxSets = 1,
+        pPoolSizes = arrayOf(
+            VkDescriptorPoolSize(
+                type = VkDescriptorType.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                descriptorCount = 2,
+            ),
+        ),
+    ),
+)

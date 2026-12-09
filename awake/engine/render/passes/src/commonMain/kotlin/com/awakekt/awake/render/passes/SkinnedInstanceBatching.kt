@@ -6,6 +6,8 @@
 package com.awakekt.awake.render.passes
 
 import com.awakekt.awake.core.math.Vec4
+import com.awakekt.awake.render.command.NO_PALETTE_REVISION
+import com.awakekt.awake.render.command.SkinnedPaletteMetadata
 import com.awakekt.awake.render.passes.uniforms.DEFAULT_METALLIC
 import com.awakekt.awake.render.pipeline.AlphaMode
 import com.awakekt.awake.render.renderer.SkinnedInstanceLayout
@@ -124,18 +126,25 @@ internal class GroupSkinnedData {
     private val colors = ArrayList<Vec4>()
     private val colorPool = ArrayList<Vec4>()
     private val sharedMaterial = FloatArray(SHARED_MATERIAL_FLOATS)
+    private var revisions = LongArray(0)
+    private val chunkMetadatas = ArrayList<SkinnedPaletteMetadata>()
 
     /**
      * Extracts one joint palette (<= [SkinnedInstanceFold.PALETTE_FLOATS] floats) per member.
-     * Bare palettes are referenced directly; [SkinnedMaterialLayout] payloads are sliced into
-     * pooled arrays.
+     * Draws carrying [SkinnedPaletteMetadata.sourceJointPalette] or a bare palette reference their
+     * compact source array directly with zero copying; legacy [SkinnedMaterialLayout] payloads
+     * without a source palette are sliced into pooled arrays.
      */
     fun palettesOf(members: List<RenderDrawCommand>): List<FloatArray> {
         palettes.clear()
         var pooledCount = 0
         for (index in 0 until members.size) {
-            val extras = members[index].extraUniformFloats
-            if (extras.size <= SkinnedInstanceFold.PALETTE_FLOATS) {
+            val member = members[index]
+            val source = member.skinnedPaletteMetadata?.sourceJointPalette
+            val extras = member.extraUniformFloats
+            if (source != null && source.size <= SkinnedInstanceFold.PALETTE_FLOATS) {
+                palettes += source
+            } else if (extras.size <= SkinnedInstanceFold.PALETTE_FLOATS) {
                 palettes += extras
             } else {
                 if (pooledCount == palettePool.size) {
@@ -147,6 +156,42 @@ internal class GroupSkinnedData {
             }
         }
         return palettes
+    }
+
+    /**
+     * Collects per-member [SkinnedPaletteMetadata.paletteRevision] values into a reusable
+     * [LongArray], or returns `null` when no member tracks pose revisions.
+     */
+    fun revisionsOf(members: List<RenderDrawCommand>): LongArray? {
+        var anyTracked = false
+        for (index in 0 until members.size) {
+            val rev = members[index].skinnedPaletteMetadata?.paletteRevision ?: NO_PALETTE_REVISION
+            if (rev != NO_PALETTE_REVISION) {
+                anyTracked = true
+                break
+            }
+        }
+        if (!anyTracked) return null
+        if (revisions.size < members.size) {
+            revisions = LongArray(members.size)
+        }
+        for (index in 0 until members.size) {
+            revisions[index] = members[index].skinnedPaletteMetadata?.paletteRevision ?: NO_PALETTE_REVISION
+        }
+        return revisions
+    }
+
+    /** Returns the pooled [SkinnedPaletteMetadata] for emitted chunk [chunkIndex], updated in place. */
+    fun chunkMetadata(chunkIndex: Int, instanceRevisions: LongArray, offset: Int): SkinnedPaletteMetadata {
+        while (chunkMetadatas.size <= chunkIndex) {
+            chunkMetadatas += SkinnedPaletteMetadata()
+        }
+        return chunkMetadatas[chunkIndex].also {
+            it.paletteRevision = NO_PALETTE_REVISION
+            it.sourceJointPalette = null
+            it.instanceRevisions = instanceRevisions
+            it.instanceRevisionOffset = offset
+        }
     }
 
     /**
