@@ -36,6 +36,7 @@ class NodeChildren internal constructor(private val owner: LayoutNode? = null) {
     fun add(node: LayoutNode) {
         node.parent = owner
         items += node
+        owner?.adjustSubtreeLayerCount(layerContribution(node))
         owner?.markDrawDirty()
     }
 
@@ -43,6 +44,7 @@ class NodeChildren internal constructor(private val owner: LayoutNode? = null) {
     fun insertAt(index: Int, node: LayoutNode) {
         node.parent = owner
         items.add(index.coerceAtMost(items.size), node)
+        owner?.adjustSubtreeLayerCount(layerContribution(node))
         owner?.markDrawDirty()
     }
 
@@ -58,6 +60,7 @@ class NodeChildren internal constructor(private val owner: LayoutNode? = null) {
         if (items.size <= index) return
         while (items.size > index) {
             val removed = items.removeAt(items.size - 1)
+            owner?.adjustSubtreeLayerCount(-layerContribution(removed))
             removed.parent = null
             removed.dispose()
         }
@@ -69,6 +72,7 @@ class NodeChildren internal constructor(private val owner: LayoutNode? = null) {
         if (items.isEmpty()) return
         while (items.isNotEmpty()) {
             val removed = items.removeAt(items.lastIndex)
+            owner?.adjustSubtreeLayerCount(-layerContribution(removed))
             removed.parent = null
             removed.dispose()
         }
@@ -78,8 +82,14 @@ class NodeChildren internal constructor(private val owner: LayoutNode? = null) {
     /** Removes every node and detaches it from its parent, without disposing it. */
     fun clearWithoutDispose() {
         if (items.isEmpty()) return
-        for (i in items.indices) items[i].parent = null
+        var removedLayers = 0
+        for (i in 0 until items.size) {
+            val removed = items[i]
+            removedLayers += layerContribution(removed)
+            removed.parent = null
+        }
         items.clear()
+        owner?.adjustSubtreeLayerCount(-removedLayers)
         owner?.markDrawDirty()
     }
 
@@ -94,12 +104,23 @@ class NodeChildren internal constructor(private val owner: LayoutNode? = null) {
             }
             if (same) return
         }
-        for (i in items.indices) items[i].parent = null
-        items.clear()
-        for (i in nodes.indices) {
-            nodes[i].parent = owner
-            items.add(nodes[i])
+        var delta = 0
+        for (i in 0 until items.size) {
+            val removed = items[i]
+            delta -= layerContribution(removed)
+            removed.parent = null
         }
+        items.clear()
+        for (i in 0 until nodes.size) {
+            val added = nodes[i]
+            added.parent = owner
+            items.add(added)
+            delta += layerContribution(added)
+        }
+        owner?.adjustSubtreeLayerCount(delta)
         owner?.markDrawDirty()
     }
+
+    private fun layerContribution(node: LayoutNode): Int =
+        node.subtreeLayerCount + if (owner != null && owner.layers === this) 1 else 0
 }

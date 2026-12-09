@@ -5,17 +5,21 @@
  */
 package com.awakekt.awake.scene.runtime.ui
 
-import com.awakekt.awake.compose.di.ProvideContainer
+import com.awakekt.awake.compose.di.LocalContainer
 import com.awakekt.awake.compose.runtime.CompositionLocalProvider
-import com.awakekt.awake.compose.runtime.provides
+import com.awakekt.awake.compose.runtime.ProvidedLocals
+import com.awakekt.awake.core.di.Container
 import com.awakekt.awake.core.text.font.UiFont
 import com.awakekt.awake.core.text.font.UiFonts
+import com.awakekt.awake.ecs.World
 import com.awakekt.awake.engine.compose.composeAppModule
 import com.awakekt.awake.engine.platform.core.AppModule
+import com.awakekt.awake.engine.platform.dsl.AppServiceLookup
 import com.awakekt.awake.engine.platform.dsl.AppSpecBuilder
 import com.awakekt.awake.engine.platform.dsl.requireService
 import com.awakekt.awake.engine.platform.quality.RenderQualitySettings
 import com.awakekt.awake.render.renderer.Renderer
+import com.awakekt.awake.scene.runtime.EMPTY_FRAME_STATS
 import com.awakekt.awake.scene.runtime.LocalFrameStats
 import com.awakekt.awake.scene.runtime.LocalRenderQuality
 import com.awakekt.awake.scene.runtime.LocalRenderer
@@ -46,33 +50,92 @@ private class SceneComposeAppModule(
         check(existingScene == null || !existingScene.spec.hasUi) {
             "An application-level Compose module cannot be installed when a scene has declared legacy content { }."
         }
-        val services = into.serviceLookup()
-        lateinit var session: SceneSession
-        lateinit var renderer: Renderer
-        var renderQuality: RenderQualitySettings? = null
-        into.ready { activeRenderer ->
-            session = services.requireService(SceneSession::class)
-            renderer = activeRenderer
-            renderQuality = services.service(RenderQualitySettings::class)
-        }
+        val binder = SceneLocalsBinder(into.serviceLookup())
+        into.ready { activeRenderer -> binder.onReady(activeRenderer) }
+        into.dispose { binder.dispose() }
         into.install(
             composeAppModule(
                 content = {
-                    val runtime = services.service(SceneAppLifecycleRuntime::class)
-                    CompositionLocalProvider(
-                        LocalWorld provides session.world,
-                        LocalRenderer provides renderer,
-                        LocalRenderQuality provides renderQuality,
-                        LocalFrameStats provides (runtime?.frameStats() ?: SceneFrameStats(0f, 0f, 0, 0, 0)),
-                    ) {
-                        ProvideContainer(session.container) {
-                            content()
-                        }
-                    }
+                    val locals = binder.syncLocals()
+                    CompositionLocalProvider(locals, content)
                 },
                 font = font,
                 presentWithoutScene = false,
             ),
         )
+    }
+}
+
+internal class SceneLocalsBinder(
+    private val services: AppServiceLookup,
+) {
+    private var session: SceneSession? = null
+    private var renderer: Renderer? = null
+    private var renderQuality: RenderQualitySettings? = null
+    private var sceneLocals = ProvidedLocals()
+    private var lastWorld: World? = null
+    private var lastRenderer: Renderer? = null
+    private var lastRenderQuality: RenderQualitySettings? = null
+    private var hasSetRenderQuality = false
+    private var lastContainer: Container? = null
+    private var lastFrameStats: SceneFrameStats? = null
+    private var cachedRuntime: SceneAppLifecycleRuntime? = null
+
+    fun onReady(activeRenderer: Renderer) {
+        session = services.requireService(SceneSession::class)
+        renderer = activeRenderer
+        renderQuality = services.service(RenderQualitySettings::class)
+        cachedRuntime = services.service(SceneAppLifecycleRuntime::class)
+    }
+
+    fun dispose() {
+        session = null
+        renderer = null
+        renderQuality = null
+        sceneLocals = ProvidedLocals()
+        lastWorld = null
+        lastRenderer = null
+        lastRenderQuality = null
+        hasSetRenderQuality = false
+        lastContainer = null
+        lastFrameStats = null
+        cachedRuntime = null
+    }
+
+    fun syncLocals(): ProvidedLocals {
+        syncSessionLocals()
+        val runtime = cachedRuntime ?: services.service(SceneAppLifecycleRuntime::class)?.also {
+            cachedRuntime = it
+        }
+        val stats = runtime?.frameStats() ?: EMPTY_FRAME_STATS
+        if (stats !== lastFrameStats) {
+            lastFrameStats = stats
+            sceneLocals.set(LocalFrameStats, stats)
+        }
+        return sceneLocals
+    }
+
+    private fun syncSessionLocals() {
+        val activeSession = checkNotNull(session) { "SceneLocalsBinder synced before onReady or after dispose." }
+        val activeRenderer = checkNotNull(renderer) { "SceneLocalsBinder synced before onReady or after dispose." }
+        val world = activeSession.world
+        if (world !== lastWorld) {
+            lastWorld = world
+            sceneLocals.set(LocalWorld, world)
+        }
+        if (activeRenderer !== lastRenderer) {
+            lastRenderer = activeRenderer
+            sceneLocals.set(LocalRenderer, activeRenderer)
+        }
+        if (!hasSetRenderQuality || renderQuality !== lastRenderQuality) {
+            hasSetRenderQuality = true
+            lastRenderQuality = renderQuality
+            sceneLocals.set(LocalRenderQuality, renderQuality)
+        }
+        val container = activeSession.container
+        if (container !== lastContainer) {
+            lastContainer = container
+            sceneLocals.set(LocalContainer, container)
+        }
     }
 }

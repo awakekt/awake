@@ -634,18 +634,6 @@ internal class PaintScope :
         val layerAlpha = (this.alpha * alpha).coerceIn(0f, 1f)
         val blur = resolveLayerBlur(renderEffect, density)
         val elevation = shadowElevation.value.coerceAtLeast(0f) * density
-        val outline = shape.createOutline(
-            com.awakekt.awake.core.math2d.Size2D(layerWidth.toFloat(), layerHeight.toFloat()),
-            density,
-            layoutDirection,
-        )
-        val shadowRadius = when (outline) {
-            is ShapeOutline.Rectangle -> 0f
-            is ShapeOutline.Rounded -> outline.radius
-            is ShapeOutline.RoundedCorners,
-            is ShapeOutline.Generic,
-            -> 0f
-        }
         val compositeScaleX = scaleX * transform.scaleX
         val compositeScaleY = scaleY * transform.scaleY
         val compositeX = transform.mapX(layerX + (1f - scaleX) * layerWidth / 2f + translationX)
@@ -687,6 +675,11 @@ internal class PaintScope :
             tileMode = blur.tileMode,
         )
         if (elevation > 0f) {
+            val outline = shape.createOutline(
+                com.awakekt.awake.core.math2d.Size2D(layerWidth.toFloat(), layerHeight.toFloat()),
+                density,
+                layoutDirection,
+            )
             if (outline is ShapeOutline.Generic || outline is ShapeOutline.RoundedCorners) {
                 val path = when (outline) {
                     is ShapeOutline.Generic -> outline.path
@@ -705,6 +698,10 @@ internal class PaintScope :
                     rotationDegrees = rotationDegrees,
                 )
             } else {
+                val shadowRadius = when (outline) {
+                    is ShapeOutline.Rectangle -> 0f
+                    is ShapeOutline.Rounded -> outline.radius
+                }
                 parentOutput += UiDrawPrimitive.ShadowQuad(
                     x = compositeX,
                     y = compositeY,

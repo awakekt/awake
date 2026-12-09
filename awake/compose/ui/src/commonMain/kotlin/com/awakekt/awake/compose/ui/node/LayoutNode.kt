@@ -114,6 +114,19 @@ class LayoutNode(
      */
     val layers: NodeChildren = NodeChildren(this)
 
+    /** Total overlay layer nodes declared in [layers] and all descendant subtrees. */
+    internal var subtreeLayerCount: Int = 0
+        private set
+
+    internal fun adjustSubtreeLayerCount(delta: Int) {
+        if (delta == 0) return
+        var cursor: LayoutNode? = this
+        while (cursor != null) {
+            cursor.subtreeLayerCount += delta
+            cursor = cursor.parent
+        }
+    }
+
     /**
      * True for a layer that captures focus: a dialog, or a menu that should not let Tab escape it.
      *

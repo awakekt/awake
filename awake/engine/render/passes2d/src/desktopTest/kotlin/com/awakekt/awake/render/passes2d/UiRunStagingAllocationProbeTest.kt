@@ -10,6 +10,11 @@ import com.awakekt.awake.core.graphics2d.ColoredTriangleMesh
 import com.awakekt.awake.core.graphics2d.ColoredVertex
 import com.awakekt.awake.core.graphics2d.DrawCommand
 import com.awakekt.awake.core.graphics2d.DrawPoint
+import com.awakekt.awake.core.graphics2d.DrawShape
+import com.awakekt.awake.core.graphics2d.DrawStroke
+import com.awakekt.awake.core.graphics2d.toPath
+import com.awakekt.awake.core.math2d.Dp
+import com.awakekt.awake.core.math2d.Rectangle
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import kotlin.test.Test
@@ -175,6 +180,56 @@ class UiRunStagingAllocationProbeTest {
         return quietest
     }
 
+    @Test
+    fun unclippedCachedStrokedPathSkipsStrokeToFillPathWork() {
+        val stroke = DrawStroke(Dp(2f))
+        // 16 pre-built rounded strokes (all fit inside StrokedPathMeshCache's 256-entry LRU),
+        // rotated each frame so the span misses RetainedDrawRunCache (exercising the StrokedPath
+        // branch + DynamicRunArrayPool) while keeping exact total vertex/index count constant in
+        // one chunk so pool buffers never resize.
+        val cachedStrokes = List(16) { i ->
+            val rect = Rectangle(i * 32f, 10f, 24f, 24f)
+            val path = DrawShape.RoundedRectangle(Dp(6f)).toPath(rect)
+            DrawCommand.StrokedPath(path, stroke, white)
+        }
+        val cache = RetainedDrawRunCache()
+        val pool = DynamicRunArrayPool()
+        val permutations = List(FRAME_RING) { f ->
+            val list = cachedStrokes.toMutableList()
+            val a = f % list.size
+            val b = (f / list.size + 1) % list.size
+            val c = (f * 7 + 3) % list.size
+            val tmp = list[a]
+            list[a] = list[b]
+            list[b] = list[c]
+            list[c] = tmp
+            list.toList()
+        }
+        fun run(f: Int) {
+            DrawRunCoalescer.coalesce(
+                primitives = permutations[f % FRAME_RING],
+                maxQuadsPerRun = 10_000,
+                retained = cache,
+                pool = pool,
+            )
+        }
+        repeat(WARMUP) { run(it) }
+        var quietest = Long.MAX_VALUE
+        var f = WARMUP
+        repeat(WINDOWS) {
+            val start = allocated()
+            repeat(WINDOW) { run(f++) }
+            quietest = minOf(quietest, (allocated() - start) / WINDOW)
+        }
+        println("PERF unclippedStrokedPath (16 rounded strokes) bytes/frame=$quietest poolResizes=${pool.resizeCount}")
+        // Without the activePathClips.isEmpty() fast-path, calling strokeToFillPath + bounds() on
+        // 16 curved strokes allocates >100 KB/frame even on StrokedPathMeshCache hits.
+        assertTrue(
+            quietest <= MAX_STROKED_PATH_FAST_PATH_BYTES,
+            "unclipped cached StrokedPath allocated $quietest B/frame (ceiling $MAX_STROKED_PATH_FAST_PATH_BYTES)",
+        )
+    }
+
     private companion object {
         // The output list's growth, about 17 bytes a run measured, with headroom below one 16-byte
         // allocation per span on top of it.
@@ -194,5 +249,6 @@ class UiRunStagingAllocationProbeTest {
         // Comfortably above the ~2 KB of wrappers measured, far below the ~700 KB of arrays removed.
         const val MAX_POOLED_BYTES_PER_FRAME = 8_192L
         const val MIN_REDUCTION_FACTOR = 50L
+        const val MAX_STROKED_PATH_FAST_PATH_BYTES = 4_096L
     }
 }

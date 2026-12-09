@@ -453,6 +453,7 @@ class SceneAppLifecycleRuntime internal constructor(
     private var uiWaitMs = 0f
     private var uiStageMs = 0f
     private var simRenderMs = 0f
+    internal var cachedFrameStats: SceneFrameStats? = null
 
     /** Zeroed while disabled rather than left holding the last armed frame -- a stale number
      * displayed next to a live one reads as live. */
@@ -461,7 +462,7 @@ class SceneAppLifecycleRuntime internal constructor(
             val schedule = session.schedule
             ScenePhaseStats(uiBuildMs, uiWaitMs, uiStageMs, simRenderMs, gameMs = schedule.gameMs, renderMs = schedule.renderMs)
         } else {
-            ScenePhaseStats()
+            EMPTY_PHASE_STATS
         }
 
     private inline fun <T> timePhase(record: (Float) -> Unit, block: () -> T): T {
@@ -476,15 +477,6 @@ class SceneAppLifecycleRuntime internal constructor(
         val result = timePhase(record, block)
         observer.after(name)
         return result
-    }
-
-    private inline fun <T> timed(record: (Float) -> Unit, block: () -> T): T {
-        val start = TimeSource.Monotonic.markNow()
-        try {
-            return block()
-        } finally {
-            record(start.elapsedNow().inWholeNanoseconds / 1_000_000f)
-        }
     }
 
     /** The running average frame time in milliseconds over the recent sampling window. */
@@ -884,6 +876,7 @@ class SceneAppLifecycleRuntime internal constructor(
         }
         graphicsLayers.dispose()
         memoryPressureWatcher.close()
+        cachedFrameStats = null
         session.dispose(this)
     }
 
@@ -1282,4 +1275,13 @@ private fun SceneAppLifecycleRuntime.reportUiFailure(failure: Exception, message
         throw failure
     }
     log.error(failure) { message }
+}
+
+private inline fun <T> timed(record: (Float) -> Unit, block: () -> T): T {
+    val start = TimeSource.Monotonic.markNow()
+    try {
+        return block()
+    } finally {
+        record(start.elapsedNow().inWholeNanoseconds / 1_000_000f)
+    }
 }

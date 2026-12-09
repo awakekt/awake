@@ -214,29 +214,72 @@ data class ScenePhaseStats(
         get() = uiBuildMs > 0f || uiWaitMs > 0f || uiStageMs > 0f || simRenderMs > 0f
 }
 
+internal val EMPTY_PHASE_STATS = ScenePhaseStats()
+internal val EMPTY_FRAME_STATS = SceneFrameStats(0f, 0f, 0, 0, 0, phases = EMPTY_PHASE_STATS)
+
 /**
  * Captures and formats the current frame statistics from the active scene lifecycle runtime.
+ *
+ * Reuses the previous snapshot instance whenever all reported values are unchanged so callers
+ * providing [LocalFrameStats] across steady frames allocate nothing.
  *
  * @return A populated [SceneFrameStats] snapshot of the current frame execution.
  */
 fun SceneAppLifecycleRuntime.frameStats(): SceneFrameStats {
     val phases = phaseStats()
+    val frameTimeMs = averageFrameTimeMs.roundToTenth()
+    val currentFps = fps
+    val p99FrameTimeMs = frameSpread.p99FrameTimeMs.roundToTenth()
+    val maxFrameTimeMs = frameSpread.maxFrameTimeMs.roundToTenth()
+    val previous = cachedFrameStats
+    if (previous != null &&
+        matchesFrameTiming(previous, phases, frameTimeMs, currentFps) &&
+        matchesFrameDetails(previous, p99FrameTimeMs, maxFrameTimeMs)
+    ) {
+        return previous
+    }
     return SceneFrameStats(
-        frameTimeMs = averageFrameTimeMs.roundToTenth(),
-        fps = fps,
+        frameTimeMs = frameTimeMs,
+        fps = currentFps,
         trialPasses = phases.trialPasses,
         textCacheHits = 0,
         textCacheMisses = 0,
         phases = phases,
-        p99FrameTimeMs = frameSpread.p99FrameTimeMs.roundToTenth(),
-        maxFrameTimeMs = frameSpread.maxFrameTimeMs.roundToTenth(),
+        p99FrameTimeMs = p99FrameTimeMs,
+        maxFrameTimeMs = maxFrameTimeMs,
         render = rendererFrameStats,
         uiUploads = rendererUiUploads,
         passes = rendererPassStats,
         renderPasses = rendererRenderPasses,
         bufferCreations = rendererBufferCreations,
         resolution = renderQuality?.dynamicResolutionStats,
-    )
+    ).also { cachedFrameStats = it }
+}
+
+private fun matchesFrameTiming(
+    previous: SceneFrameStats,
+    phases: ScenePhaseStats,
+    frameTimeMs: Float,
+    currentFps: Float,
+): Boolean {
+    val samePhases = previous.phases == phases && previous.trialPasses == phases.trialPasses
+    val sameCounters = previous.textCacheHits == 0 && previous.textCacheMisses == 0
+    val sameRates = previous.frameTimeMs == frameTimeMs && previous.fps == currentFps
+    return samePhases && sameCounters && sameRates
+}
+
+private fun SceneAppLifecycleRuntime.matchesFrameDetails(
+    previous: SceneFrameStats,
+    p99FrameTimeMs: Float,
+    maxFrameTimeMs: Float,
+): Boolean {
+    val sameSpread = previous.p99FrameTimeMs == p99FrameTimeMs && previous.maxFrameTimeMs == maxFrameTimeMs
+    val sameCore = previous.render == rendererFrameStats && previous.uiUploads == rendererUiUploads
+    val samePasses = previous.passes == rendererPassStats && previous.renderPasses == rendererRenderPasses
+    val sameExtras = previous.bufferCreations == rendererBufferCreations &&
+        previous.resolution == renderQuality?.dynamicResolutionStats
+    val sameRender = sameCore && samePasses
+    return sameSpread && sameRender && sameExtras
 }
 
 private fun Float.roundToTenth(): Float = (this * 10f).roundToInt() / 10f

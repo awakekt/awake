@@ -13,15 +13,15 @@ import com.awakekt.awake.compose.ui.graphics.GraphicsLayerScope
 import com.awakekt.awake.compose.ui.graphics.RectangleShape
 import com.awakekt.awake.compose.ui.graphics.RenderEffect
 import com.awakekt.awake.compose.ui.graphics.Shape
+import com.awakekt.awake.compose.ui.graphics.ShapeClipCache
 import com.awakekt.awake.compose.ui.graphics.ShapeOutline
+import com.awakekt.awake.compose.ui.graphics.ShapeOutlineCache
 import com.awakekt.awake.compose.ui.graphics.drawscope.DrawScope
 import com.awakekt.awake.compose.ui.graphics.drawscope.LayerDrawScope
 import com.awakekt.awake.compose.ui.graphics.shadow.Shadow
 import com.awakekt.awake.compose.ui.node.DrawModifierNode
 import com.awakekt.awake.core.color.Color
-import com.awakekt.awake.core.graphics2d.toPath
 import com.awakekt.awake.core.math2d.Dp
-import com.awakekt.awake.core.math2d.Size2D
 import com.awakekt.awake.core.math2d.dp
 
 /**
@@ -173,53 +173,74 @@ private class DropShadowNode :
     DrawModifierNode {
     lateinit var shape: Shape
     lateinit var shadow: Shadow
+    private val outlines = ShapeOutlineCache()
+    private var cachedShadow: Shadow? = null
+    private var cachedColor: Color = Color.Transparent
+    private var cachedGradient: com.awakekt.awake.core.graphics2d.UiLinearGradient? = null
+
+    override fun onDetach() {
+        outlines.clear()
+        cachedShadow = null
+        cachedGradient = null
+    }
+
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        val outline = shape.createOutline(Size2D(width.toFloat(), height.toFloat()), density, layoutDirection)
-        val cornerRadius = when (outline) {
-            is ShapeOutline.Rectangle -> 0f
-            is ShapeOutline.Rounded -> outline.radius
-            is ShapeOutline.RoundedCorners,
-            is ShapeOutline.Generic,
-            -> null
+        val currentShadow = shadow
+        if (currentShadow !== cachedShadow && currentShadow != cachedShadow) {
+            resolveShadowPaint(currentShadow)
         }
-        val brush = shadow.brush
+        when (val outline = outlines.outline(shape, width, height, density, layoutDirection)) {
+            is ShapeOutline.Rectangle -> drawBoxShadow(currentShadow, radius = 0f)
+            is ShapeOutline.Rounded -> drawBoxShadow(currentShadow, radius = outline.radius)
+            is ShapeOutline.RoundedCorners -> drawGenericShadow(currentShadow, outline.path)
+            is ShapeOutline.Generic -> drawGenericShadow(currentShadow, outline.path)
+        }
+        drawContent()
+    }
+
+    private fun DrawScope.drawBoxShadow(currentShadow: Shadow, radius: Float) {
+        drawShadow(
+            x = 0f,
+            y = 0f,
+            width = width.toFloat(),
+            height = height.toFloat(),
+            color = cachedColor,
+            radius = radius,
+            offsetX = currentShadow.offset.x.value * density,
+            offsetY = currentShadow.offset.y.value * density,
+            blurRadius = currentShadow.radius.value * density,
+            spread = currentShadow.spread.value * density,
+            gradient = cachedGradient,
+        )
+    }
+
+    private fun DrawScope.drawGenericShadow(currentShadow: Shadow, path: com.awakekt.awake.core.graphics2d.DrawPath) {
+        require(cachedGradient == null && currentShadow.spread.value == 0f) {
+            "Generic shape shadows currently support solid, zero-spread masks only."
+        }
+        (this as LayerDrawScope).drawPathShadow(
+            path = path,
+            color = cachedColor,
+            x = 0f,
+            y = 0f,
+            width = width.toFloat(),
+            height = height.toFloat(),
+            offsetX = currentShadow.offset.x.value * density,
+            offsetY = currentShadow.offset.y.value * density,
+            blurRadius = currentShadow.radius.value * density,
+            rotationDegrees = 0f,
+        )
+    }
+
+    private fun resolveShadowPaint(currentShadow: Shadow) {
+        val brush = currentShadow.brush
         require(brush !is com.awakekt.awake.compose.ui.graphics.LinearGradient) {
             "Gradient shadows support only four-corner brushes; evenly spaced colour stops are supported by backgrounds."
         }
-        val color = (brush as? Brush.SolidColor)?.color ?: shadow.color
-        val gradient = (brush as? Brush.LinearGradient)?.colors
-        if (cornerRadius != null) {
-            drawShadow(
-                color = color.withAlpha(color.a * shadow.alpha),
-                radius = cornerRadius,
-                offsetX = shadow.offset.x.value * density,
-                offsetY = shadow.offset.y.value * density,
-                blurRadius = shadow.radius.value * density,
-                spread = shadow.spread.value * density,
-                gradient = gradient?.withShadowAlpha(shadow.alpha),
-            )
-        } else {
-            require(gradient == null && shadow.spread.value == 0f) {
-                "Generic shape shadows currently support solid, zero-spread masks only."
-            }
-            val path = when (outline) {
-                is ShapeOutline.Generic -> outline.path
-                is ShapeOutline.RoundedCorners -> outline.path
-                else -> error("unreachable")
-            }
-            (this as LayerDrawScope).drawPathShadow(
-                path = path,
-                color = color.withAlpha(color.a * shadow.alpha),
-                x = 0f,
-                y = 0f,
-                width = width.toFloat(),
-                height = height.toFloat(),
-                offsetX = shadow.offset.x.value * density,
-                offsetY = shadow.offset.y.value * density,
-                blurRadius = shadow.radius.value * density,
-            )
-        }
-        drawContent()
+        val baseColor = (brush as? Brush.SolidColor)?.color ?: currentShadow.color
+        cachedColor = baseColor.withAlpha(baseColor.a * currentShadow.alpha)
+        cachedGradient = (brush as? Brush.LinearGradient)?.colors?.withShadowAlpha(currentShadow.alpha)
+        cachedShadow = currentShadow
     }
 
     override fun toString(): String = "dropShadow($shape, $shadow)"
@@ -277,7 +298,7 @@ private class ScaleNode :
     var scaleX: Float = 1f
     var scaleY: Float = 1f
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        withScale(scaleX, scaleY) { drawContent() }
+        withScale(scaleX, scaleY, drawContent)
     }
 
     override fun toString(): String = "scale($scaleX, $scaleY)"
@@ -349,12 +370,17 @@ private class GraphicsLayerBlockNode(
 ) : Modifier.Node(),
     DrawModifierNode {
     private val scope = ReusableGraphicsLayerScope()
+    private val clipCache = ShapeClipCache()
+
+    override fun onDetach() {
+        clipCache.clear()
+    }
 
     override fun DrawScope.draw(drawContent: () -> Unit) {
         scope.reset(density)
         scope.block()
         val drawBlock: () -> Unit = if (scope.clip) {
-            { clipToOutline(scope.shape, drawContent) }
+            { clipCache.clip(this, scope.shape, drawContent) }
         } else {
             drawContent
         }
@@ -417,7 +443,7 @@ private class ClipNode :
     Modifier.Node(),
     DrawModifierNode {
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        clipped { drawContent() }
+        clipped(0f, drawContent)
     }
 
     override fun toString(): String = "clip()"
@@ -440,37 +466,17 @@ private class ShapeClipNode :
     Modifier.Node(),
     DrawModifierNode {
     lateinit var shape: Shape
+    private val clipCache = ShapeClipCache()
+
+    override fun onDetach() {
+        clipCache.clear()
+    }
+
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        clipToOutline(shape, drawContent)
+        clipCache.clip(this, shape, drawContent)
     }
 
     override fun toString(): String = "clip($shape)"
-}
-
-internal fun DrawScope.clipToOutline(shape: Shape, drawContent: () -> Unit) {
-    when (val outline = shape.createOutline(Size2D(width.toFloat(), height.toFloat()), density, layoutDirection)) {
-        is ShapeOutline.Rectangle -> clipped { drawContent() }
-        is ShapeOutline.Rounded -> {
-            val b = outline.bounds
-            val r = outline.radius
-            // Inset-by-radius on every side always lands inside a uniform-radius rounded
-            // rect: at that inset, a corner's straight edges pass through the arc's own
-            // center, and every other point is past the curved region entirely. Lets the
-            // vast majority of content (everything but what's actually near a corner) skip
-            // real polygon clipping -- see `clippedPath`'s doc for why that matters.
-            val safeInterior = if (b.width > 2 * r && b.height > 2 * r) {
-                com.awakekt.awake.core.math2d.Rectangle(b.x + r, b.y + r, b.width - 2 * r, b.height - 2 * r)
-            } else {
-                null
-            }
-            clippedPath(
-                com.awakekt.awake.core.graphics2d.DrawShape.RoundedRectangle(r.dp).toPath(b),
-                safeInterior,
-            ) { drawContent() }
-        }
-        is ShapeOutline.RoundedCorners -> clippedPath(outline.path) { drawContent() }
-        is ShapeOutline.Generic -> clippedPath(outline.path) { drawContent() }
-    }
 }
 
 /**
@@ -503,7 +509,7 @@ private class AlphaNode :
     DrawModifierNode {
     var alpha: Float = 1f
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        withAlpha(alpha) { drawContent() }
+        withAlpha(alpha, drawContent)
     }
 
     override fun toString(): String = "alpha($alpha)"

@@ -10,6 +10,7 @@ import com.awakekt.awake.compose.ui.ModifierNodeElement
 import com.awakekt.awake.compose.ui.graphics.LinearGradient
 import com.awakekt.awake.compose.ui.graphics.Shape
 import com.awakekt.awake.compose.ui.graphics.ShapeOutline
+import com.awakekt.awake.compose.ui.graphics.ShapeOutlineCache
 import com.awakekt.awake.compose.ui.graphics.drawscope.DrawScope
 import com.awakekt.awake.compose.ui.graphics.drawscope.drawRetainedMesh
 import com.awakekt.awake.compose.ui.node.DrawModifierNode
@@ -61,6 +62,10 @@ internal class CornerGradientNode :
     lateinit var shape: Shape
     private val outlines = ShapeOutlineCache()
 
+    override fun onDetach() {
+        outlines.clear()
+    }
+
     override fun DrawScope.draw(drawContent: () -> Unit) {
         drawGradient(gradient, outlines.outline(shape, width, height, density, layoutDirection))
         drawContent()
@@ -91,6 +96,12 @@ internal class GradientBackgroundNode :
     private var builtShape: Shape? = null
     private var mesh: ColoredTriangleMesh? = null
     private var retentionKey: Any = Any()
+
+    override fun onDetach() {
+        builtBrush = null
+        builtShape = null
+        mesh = null
+    }
 
     override fun DrawScope.draw(drawContent: () -> Unit) {
         // Checked field by field, so a frame that keeps the mesh allocates no key to compare (#1742).

@@ -217,7 +217,7 @@ object DrawRunCoalescer {
         } else {
             targetContext?.copy(snapshotSupported = false)
         }
-        val blurWorks = if (effectiveContext != null && primitives.any { it is DrawCommand.BackdropBlur }) {
+        val blurWorks = if (effectiveContext != null && hasBackdropBlur(primitives)) {
             BackdropGrouping.analyze(primitives, effectiveContext)
         } else {
             null
@@ -415,29 +415,41 @@ object DrawRunCoalescer {
                 is DrawCommand.FilledPath -> {
                     @Suppress("UNCHECKED_CAST")
                     val pathSlice = slice as List<DrawCommand.FilledPath>
-                    val tessellated = pathSlice.map { primitive ->
-                        val bounds = primitive.path.bounds()
+                    val needsExactClip = canExactClip(activePathClips)
+                    val tessellated = ArrayList<ColoredTriangleMesh>(pathSlice.size)
+                    for (i in 0 until pathSlice.size) {
+                        val primitive = pathSlice[i]
                         val triangleMesh = primitive.path.tessellateFillAa(primitive.color)
-                        if (canSkipExactClip(safeInteriorRect, bounds.x, bounds.y, bounds.width, bounds.height)) {
+                        val staged = if (!needsExactClip) {
+                            triangleMesh
+                        } else if (safeInteriorRect != null && canSkipExactClip(safeInteriorRect, primitive.path.bounds())) {
                             triangleMesh
                         } else {
-                            exactClipColored(triangleMesh, activePathClips)
+                            triangleMesh.clipToConvexPaths(activePathClips)
                         }
+                        tessellated.add(staged)
                     }
                     chunkColoredVertexTriangleMeshes(runs, tessellated, maxQuadsPerRun, spanPool)
                 }
                 is DrawCommand.StrokedPath -> {
                     @Suppress("UNCHECKED_CAST")
                     val strokedSlice = slice as List<DrawCommand.StrokedPath>
-                    val tessellated = strokedSlice.map { primitive ->
-                        val outlinedPath = primitive.path.strokeToFillPath(primitive.stroke)
-                        val bounds = outlinedPath.bounds()
+                    val needsExactClip = canExactClip(activePathClips)
+                    val tessellated = ArrayList<ColoredTriangleMesh>(strokedSlice.size)
+                    for (i in 0 until strokedSlice.size) {
+                        val primitive = strokedSlice[i]
                         val triangleMesh = StrokedPathMeshCache.mesh(primitive.path, primitive.stroke, primitive.color)
-                        if (canSkipExactClip(safeInteriorRect, bounds.x, bounds.y, bounds.width, bounds.height)) {
+                        val staged = if (!needsExactClip) {
+                            triangleMesh
+                        } else if (
+                            safeInteriorRect != null &&
+                            canSkipExactClip(safeInteriorRect, primitive.path.strokeToFillPath(primitive.stroke).bounds())
+                        ) {
                             triangleMesh
                         } else {
-                            exactClipColored(triangleMesh, activePathClips)
+                            triangleMesh.clipToConvexPaths(activePathClips)
                         }
+                        tessellated.add(staged)
                     }
                     chunkColoredVertexTriangleMeshes(runs, tessellated, maxQuadsPerRun, spanPool)
                 }
@@ -763,16 +775,35 @@ object DrawRunCoalescer {
                 (first.font === (next as DrawCommand.Glyph).font && (first.decoration == null) == (next.decoration == null))
             )
 
+    private fun hasBackdropBlur(primitives: List<DrawCommand>): Boolean {
+        for (i in 0 until primitives.size) {
+            if (primitives[i] is DrawCommand.BackdropBlur) return true
+        }
+        return false
+    }
+
     /** Returns whether a rectangle at ([x], [y], [w], [h]) is fully within [safeInteriorRect], avoiding clipping. */
     fun canSkipExactClip(safeInteriorRect: Rectangle?, x: Float, y: Float, w: Float, h: Float): Boolean =
-        canSkipExactClip(safeInteriorRect, Rectangle(x, y, w, h))
+        safeInteriorRect != null &&
+            x >= safeInteriorRect.x &&
+            y >= safeInteriorRect.y &&
+            x + w <= safeInteriorRect.x + safeInteriorRect.width &&
+            y + h <= safeInteriorRect.y + safeInteriorRect.height
 
     /** Returns whether [bounds] is fully contained within [safeInteriorRect], avoiding exact path clipping. */
     fun canSkipExactClip(safeInteriorRect: Rectangle?, bounds: Rectangle): Boolean =
         safeInteriorRect != null && safeInteriorRect.contains(bounds)
 
     /** Returns whether all [paths] can be converted into convex clip contours. */
-    fun canExactClip(paths: List<DrawPath>): Boolean = paths.isNotEmpty() && paths.all { it.convexClipContour() != null }
+    fun canExactClip(paths: List<DrawPath>): Boolean {
+        var allConvex = paths.isNotEmpty()
+        var i = 0
+        while (allConvex && i < paths.size) {
+            allConvex = paths[i].convexClipContour() != null
+            i++
+        }
+        return allConvex
+    }
 
     /** Clips [mesh] against convex contours extracted from [activePathClips]. */
     fun exactClip(mesh: TriangleMesh, activePathClips: List<DrawPath>): TriangleMesh =

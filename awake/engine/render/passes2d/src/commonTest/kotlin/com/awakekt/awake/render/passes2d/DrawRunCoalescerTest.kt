@@ -572,4 +572,53 @@ class DrawRunCoalescerTest {
         assertEquals(3, fallbackRuns.size)
         assertTrue(fallbackRuns.all { it is StagedDrawRun.QuadRun })
     }
+
+    @Test
+    fun strokedPathMatchesUnclippedSafeInteriorAndExactClipSemantics() {
+        val stroked = strokedCircle(20f, 20f)
+        val unclipped = DrawRunCoalescer.coalesce(listOf(stroked))
+            .filterIsInstance<StagedDrawRun.QuadRun>().single()
+
+        val enclosingClip = drawPath {
+            moveTo(0f, 0f)
+            lineTo(100f, 0f)
+            lineTo(100f, 100f)
+            lineTo(0f, 100f)
+            close()
+        }
+        val safeInterior = DrawRunCoalescer.coalesce(
+            listOf(
+                DrawCommand.ClipPathPush(enclosingClip, Rectangle(0f, 0f, 100f, 100f), Rectangle(10f, 10f, 80f, 80f)),
+                stroked,
+                DrawCommand.ClipPop(Rectangle(0f, 0f, 100f, 100f)),
+            ),
+        ).filterIsInstance<StagedDrawRun.QuadRun>().single()
+
+        assertEquals(unclipped.vertices.toList(), safeInterior.vertices.toList())
+        assertEquals(unclipped.indices.toList(), safeInterior.indices.toList())
+
+        val slicingClip = drawPath {
+            moveTo(0f, 0f)
+            lineTo(30f, 0f)
+            lineTo(30f, 100f)
+            lineTo(0f, 100f)
+            close()
+        }
+        val clipped = DrawRunCoalescer.coalesce(
+            listOf(
+                DrawCommand.ClipPathPush(slicingClip, Rectangle(0f, 0f, 30f, 100f)),
+                stroked,
+                DrawCommand.ClipPop(Rectangle(0f, 0f, 100f, 100f)),
+            ),
+        ).filterIsInstance<StagedDrawRun.QuadRun>().single()
+
+        assertTrue(clipped.indices.isNotEmpty())
+        val stride = VertexFormats2D.FLOATS_PER_VERTEX
+        for (i in 0 until clipped.vertices.size / stride) {
+            assertTrue(
+                clipped.vertices[i * stride] <= 30.01f,
+                "clipped stroked vertex x=${clipped.vertices[i * stride]} exceeded clip right edge",
+            )
+        }
+    }
 }
