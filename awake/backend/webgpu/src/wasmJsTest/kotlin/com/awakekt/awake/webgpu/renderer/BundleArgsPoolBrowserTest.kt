@@ -69,14 +69,15 @@ class BundleArgsPoolBrowserTest {
     }
 
     /**
-     * Props that cannot fold, each with a material of its own, in a field the camera sweeps, so
-     * casters enter and leave the cascades and cells re-record. Folded copies only change counts.
+     * Props that cannot fold, each with its own mesh and material, in a field the camera sweeps, so
+     * casters enter and leave the cascades and cells re-record. Folded copies only change counts
+     * (opaque shadow casters fold by mesh regardless of material).
      */
     private class Scene(private val renderer: Renderer) {
         private val target = renderer.createRenderTarget(BundleBrowserEngine.SIZE, BundleBrowserEngine.SIZE)
         private val ground = renderer.createMesh(quad(GROUND))
         private val groundLit = renderer.createMaterial(uniformFloatCount = MaterialUniformLayouts.LitShadow.total)
-        private val props = List(KINDS) { renderer.createMesh(quad(PROP + it * PROP_STEP, height = 0.4f)) }
+        private val props = List(PROPS) { renderer.createMesh(quad(PROP + (it % KINDS) * PROP_STEP, height = 0.4f)) }
         private val sun = SceneLight(direction = Vec3f(0.3f, 1f, 0.2f), color = Vec3f(1f, 1f, 1f))
         private val scratch = ScenePassScratch()
         private val draws = buildList {
@@ -87,7 +88,7 @@ class BundleArgsPoolBrowserTest {
                 val z = (index / ROW - ROW / 2) * SPACING
                 // Bounds, so the view and each cascade cull a prop they cannot see.
                 val bounds = Aabb(Vec3f(x - 0.3f, 0f, z - 0.3f), Vec3f(x + 0.3f, 0.5f, z + 0.3f))
-                add(RenderDrawCommand(props[index % KINDS], lit, model = Mat4().apply { data[12] = x; data[14] = z }, worldBounds = bounds))
+                add(RenderDrawCommand(props[index], lit, model = Mat4().apply { data[12] = x; data[14] = z }, worldBounds = bounds))
             }
         }
 

@@ -110,7 +110,7 @@ internal class InstanceBatcher(private val rule: FoldRule = SceneInstanceFold) {
             group.add(draw, index)
             last = group
         }
-        order.emit(groups, groupCount) { it.emitInto(kept, rule.keepsOthers) }
+        order.emit(groups, groupCount, keyMaterial = rule.keysOrderByMaterial) { it.emitInto(kept, rule.keepsOthers) }
         for (index in 0 until others.size) kept += others[index]
         return kept
     }

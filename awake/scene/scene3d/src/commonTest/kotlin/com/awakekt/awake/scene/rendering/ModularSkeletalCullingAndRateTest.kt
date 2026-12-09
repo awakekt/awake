@@ -28,11 +28,13 @@ import com.awakekt.awake.render.material.Material
 import com.awakekt.awake.render.mesh.Mesh
 import com.awakekt.awake.scene.core.transform.Transform
 import com.awakekt.awake.scene.core.transform.TransformSystem
+import com.awakekt.awake.scene.rendering.animation.AnimationSystem
 import com.awakekt.awake.scene.rendering.animation.AnimationUpdateRate
 import com.awakekt.awake.scene.rendering.animation.Animator
 import com.awakekt.awake.scene.rendering.animation.ModularCharacterComponent
 import com.awakekt.awake.scene.rendering.animation.ModularSkeletalSystem
 import com.awakekt.awake.scene.rendering.animation.SkinnedPose
+import com.awakekt.awake.scene.rendering.animation.SocketAttachmentComponent
 import com.awakekt.awake.scene.rendering.camera.Camera
 import com.awakekt.awake.scene.rendering.mesh.DetailPin
 import com.awakekt.awake.scene.rendering.mesh.MeshBounds
@@ -145,6 +147,82 @@ class ModularSkeletalCullingAndRateTest {
         collect(world, lookingAt)
         system.update(world, delta = 0.016f)
         assertEquals(4f, pose(world, entity).jointPalette[TRANSLATION_X], 1e-5f, "newly visible finished character must pose at clip end")
+    }
+
+    @Test
+    fun animationSystemAndModularSkeletalSystemAdvanceEachEntityOnceAndPreserveCullingAndRate() {
+        val world = World()
+        val (visibleModular, visibleModularPlayer) = modularCharacter(world, z = 0f)
+        val (farModular, farModularPlayer) = modularCharacter(world, z = -40f)
+        val (plainActor, plainPlayer) = plainSkinnedEntity(world)
+        TransformSystem().update(world, 0f)
+
+        val rate = AnimationUpdateRate.byDistance(near = 10f, far = 30f, farInterval = 0.2f)
+        val animationSystem = AnimationSystem(rate)
+        val modularSystem = ModularSkeletalSystem(rate)
+
+        // Frame 1: camera looks away — modular characters are culled; AnimationSystem runs first and must not clear their culled flag.
+        collect(world, lookingAway)
+        animationSystem.update(world, delta = 0.25f)
+        modularSystem.update(world, delta = 0.25f)
+        assertEquals(0.25f, plainPlayer.time, 1e-5f, "plain skinned actor advances once via AnimationSystem")
+        assertEquals(0.25f, pose(world, plainActor).jointPalette[TRANSLATION_X], 1e-5f)
+        assertEquals(0.25f, visibleModularPlayer.time, 1e-5f, "modular character must advance once, not twice")
+        assertEquals(0f, pose(world, visibleModular).jointPalette[TRANSLATION_X], "culled modular character must not pose when AnimationSystem also runs")
+
+        // Frame 2: camera looks at both modular characters — first visible frame poses both at t = 0.30s.
+        collect(world, lookingAt)
+        animationSystem.update(world, delta = 0.05f)
+        modularSystem.update(world, delta = 0.05f)
+        assertEquals(0.30f, visibleModularPlayer.time, 1e-5f)
+        assertEquals(0.30f, pose(world, visibleModular).jointPalette[TRANSLATION_X], 1e-5f)
+        assertEquals(0.30f, farModularPlayer.time, 1e-5f)
+        assertEquals(0.30f, pose(world, farModular).jointPalette[TRANSLATION_X], 1e-5f)
+
+        // Frame 3: within 0.2s hold interval — near modular poses at 0.35s, far modular holds 0.30s pose while clock reaches 0.35s.
+        collect(world, lookingAt)
+        animationSystem.update(world, delta = 0.05f)
+        modularSystem.update(world, delta = 0.05f)
+        assertEquals(0.35f, visibleModularPlayer.time, 1e-5f)
+        assertEquals(0.35f, pose(world, visibleModular).jointPalette[TRANSLATION_X], 1e-5f)
+        assertEquals(0.35f, farModularPlayer.time, 1e-5f)
+        assertEquals(0.30f, pose(world, farModular).jointPalette[TRANSLATION_X], 1e-5f, "distance rate hold must not be double-decremented")
+    }
+
+    @Test
+    fun headlessAnimationSystemDoesNotDoubleStepOrClearSocketReadOnModularCharacter() {
+        val world = World()
+        val (modular, modularPlayer) = modularCharacter(world)
+        val socketEntity = world.create()
+        world.add(socketEntity, SocketAttachmentComponent(targetEntity = modular, jointIndex = 0))
+
+        val animationSystem = AnimationSystem(hasRenderer = false)
+        val modularSystem = ModularSkeletalSystem(hasRenderer = false)
+
+        animationSystem.update(world, delta = 0.5f)
+        modularSystem.update(world, delta = 0.5f)
+
+        assertEquals(0.5f, modularPlayer.time, 1e-5f, "headless modular character must advance once")
+        assertEquals(0.5f, pose(world, modular).jointPalette[TRANSLATION_X], 1e-5f, "socket target modular character must still pose headlessly")
+    }
+
+    private fun plainSkinnedEntity(world: World): Pair<Entity, AnimationPlayer> {
+        val skeleton = Skeleton(
+            bones = listOf(Bone(Vec3f.ZERO, Quat.IDENTITY, Vec3f(1f, 1f, 1f), null, emptyList())),
+            roots = listOf(0),
+        )
+        val clip = AnimationClip(
+            name = "walk",
+            channels = listOf(
+                AnimationChannel(0, AnimationProperty.Translation, AnimationSampler(floatArrayOf(0f, 4f), floatArrayOf(0f, 0f, 0f, 4f, 0f, 0f), 3)),
+            ),
+        )
+        val skin = Skin(joints = listOf(0), inverseBindMatrices = listOf(Mat4()))
+        val player = AnimationPlayer(AnimationLibrary(skeleton, mapOf("walk" to clip))).apply { play("walk") }
+        val entity = world.create()
+        world.add(entity, Animator(player, skin))
+        world.add(entity, SkinnedPose(FloatArray(MATRIX_FLOATS)))
+        return entity to player
     }
 
     private fun modularCharacter(world: World, z: Float = 0f): Pair<Entity, AnimationPlayer> {
