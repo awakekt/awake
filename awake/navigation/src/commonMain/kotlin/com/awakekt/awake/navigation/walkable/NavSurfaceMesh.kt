@@ -33,9 +33,15 @@ class NavSurfaceMesh(
     private val ground: NavGroundHeight = NavGroundHeight.FLAT,
     private val maxExpandedNodes: Int = NavPathQuery.DEFAULT_MAX_EXPANDED_NODES,
 ) : NavMesh {
+    /** Reused by the single-threaded buffer-backed [findPath] overload so warm requests allocate nothing (#1810). */
+    private val reusableQuery = NavPathQuery(surface, ground, maxExpandedNodes)
+
     override fun findPath(start: Vec3f, end: Vec3f): List<Vec3f> {
         val path = NavPath()
         NavPathQuery(surface, ground, maxExpandedNodes).findPath(start, end, agent, path)
         return path.toList()
     }
+
+    override fun findPath(start: Vec3f, end: Vec3f, out: NavPath): NavPathStatus =
+        reusableQuery.findPath(start, end, agent, out)
 }

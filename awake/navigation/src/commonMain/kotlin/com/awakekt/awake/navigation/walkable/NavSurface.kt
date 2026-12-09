@@ -41,6 +41,37 @@ interface NavSurface {
      * @return Clearance in chamfer units, in `0..NavClearance.MAX`.
      */
     fun clearance(x: Int, z: Int): Int
+
+    /**
+     * Whether samples on this surface may hold more than one walkable elevation layer (such as a
+     * bridge over water or stacked floors, #1810).
+     */
+    val isLayered: Boolean get() = false
+
+    /**
+     * Number of walkable height layers at sample ([x], [z]), or 0 where blocked or uncovered.
+     *
+     * Single-layer surfaces report `1` when [clearance] is positive and `0` otherwise.
+     */
+    fun layerCount(x: Int, z: Int): Int = if (clearance(x, z) > 0) 1 else 0
+
+    /**
+     * World Y elevation of [layer] (`0 until layerCount(x, z)`) at sample ([x], [z]), or `Float.NaN`
+     * when this surface does not store per-layer elevations or [layer] is out of range.
+     */
+    fun layerHeight(x: Int, z: Int, layer: Int): Float = Float.NaN
+
+    /**
+     * Clearance in chamfer units of [layer] at sample ([x], [z]), or `0` when absent.
+     */
+    fun layerClearance(x: Int, z: Int, layer: Int): Int = if (layer == 0) clearance(x, z) else 0
+
+    /**
+     * Maximum vertical height change (metres) permitted when stepping orthogonally between two
+     * connected layers on this surface. Defaults to `Float.POSITIVE_INFINITY` on single-layer
+     * surfaces whose terrain slope is already baked into [clearance].
+     */
+    val maxLayerStep: Float get() = Float.POSITIVE_INFINITY
 }
 
 /** The scale [NavSurface.clearance] is measured in. */

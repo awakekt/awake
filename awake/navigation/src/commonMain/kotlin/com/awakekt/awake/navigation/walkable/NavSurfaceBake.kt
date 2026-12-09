@@ -95,6 +95,10 @@ private class SurfaceBake(private val region: NavRegion, private val margin: Int
 
     /** Blocks every sample whose cell [footprint] touches and whose ground [blocks] accepts. */
     fun block(footprint: NavFootprint, blocks: (groundY: Float) -> Boolean) {
+        if (footprint is NavFootprint.Mesh) {
+            blockMesh(footprint, blocks)
+            return
+        }
         val half = step * HALF
         val x0 = ceil((footprint.minX - half - originX) / step).toInt().coerceAtLeast(0)
         val x1 = floor((footprint.maxX + half - originX) / step).toInt().coerceAtMost(width - 1)
@@ -106,6 +110,35 @@ private class SurfaceBake(private val region: NavRegion, private val margin: Int
                 if (distance[index] == 0) continue
                 val inside = footprint.overlapsCell(originX + x * step, originZ + z * step, half)
                 if (inside && blocks(heights[heightIndex(x, z)])) distance[index] = 0
+            }
+        }
+    }
+
+    /** Rasterizes each triangle over its own clamped cell range instead of the full mesh AABB. */
+    private fun blockMesh(mesh: NavFootprint.Mesh, blocks: (groundY: Float) -> Boolean) {
+        val half = step * HALF
+        val verts = mesh.worldVertices
+        val tris = mesh.triangleIndices
+        for (t in 0 until mesh.triangleCount) {
+            val base = t * TRIANGLE_STRIDE
+            val a = tris[base] * TRIANGLE_STRIDE
+            val b = tris[base + 1] * TRIANGLE_STRIDE
+            val c = tris[base + 2] * TRIANGLE_STRIDE
+            val triMinX = minOf(verts[a], verts[b], verts[c])
+            val triMaxX = maxOf(verts[a], verts[b], verts[c])
+            val triMinZ = minOf(verts[a + 2], verts[b + 2], verts[c + 2])
+            val triMaxZ = maxOf(verts[a + 2], verts[b + 2], verts[c + 2])
+            val x0 = ceil((triMinX - half - originX) / step).toInt().coerceAtLeast(0)
+            val x1 = floor((triMaxX + half - originX) / step).toInt().coerceAtMost(width - 1)
+            val z0 = ceil((triMinZ - half - originZ) / step).toInt().coerceAtLeast(0)
+            val z1 = floor((triMaxZ + half - originZ) / step).toInt().coerceAtMost(depth - 1)
+            for (z in z0..z1) {
+                for (x in x0..x1) {
+                    val index = z * width + x
+                    if (distance[index] == 0) continue
+                    val inside = mesh.triangleOverlapsCell(t, originX + x * step, originZ + z * step, half)
+                    if (inside && blocks(heights[heightIndex(x, z)])) distance[index] = 0
+                }
             }
         }
     }
@@ -128,3 +161,4 @@ private class SurfaceBake(private val region: NavRegion, private val margin: Int
 private const val MARGIN_PAD = 2
 private const val STRAIGHT_ANGLE_DEGREES = 180f
 private const val HALF = 0.5f
+private const val TRIANGLE_STRIDE = 3
