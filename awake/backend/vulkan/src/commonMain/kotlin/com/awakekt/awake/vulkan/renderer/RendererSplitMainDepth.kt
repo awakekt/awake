@@ -19,12 +19,53 @@ import com.awakekt.awake.render.pipeline.BindingSemantic
 import com.awakekt.awake.render.renderer.GpuFramePart
 import com.awakekt.awake.render.renderer.RenderViewport
 import com.awakekt.awake.vulkan.Vulkan
+import com.awakekt.awake.vulkan.device.GraphicsDevice
+import com.awakekt.awake.vulkan.enums.VkFormat
 import com.awakekt.awake.vulkan.enums.VkImageLayout
 import com.awakekt.awake.vulkan.gen.VulkanCommands
 import com.awakekt.awake.vulkan.pipeline.RenderPipeline
 import com.awakekt.awake.vulkan.pipeline.createSceneOpaqueStoreDepthRenderPass
 import com.awakekt.awake.vulkan.pipeline.createScenePostOpaqueRenderPass
+import com.awakekt.awake.vulkan.texture.DepthTarget
 import com.awakekt.awake.vulkan.texture.OffscreenRenderTarget
+
+/** Cached Vulkan render passes, descriptor sets, and telemetry for split main-depth reuse. */
+internal class SplitMainDepthState(
+    graphicsDevice: GraphicsDevice,
+    sceneDepthTarget: DepthTarget?,
+) {
+    var opaqueStoreDepthRenderPass: Long = 0L
+    var opaqueStoreDepthFormat: VkFormat = VkFormat.VK_FORMAT_UNDEFINED
+    var postOpaqueContinueRenderPass: Long = 0L
+    var postOpaqueContinueFormat: VkFormat = VkFormat.VK_FORMAT_UNDEFINED
+    var postOpaquePresentRenderPass: Long = 0L
+    var postOpaquePresentFormat: VkFormat = VkFormat.VK_FORMAT_UNDEFINED
+    val descriptorCache: MainDepthDescriptorCache? = sceneDepthTarget?.let { target ->
+        MainDepthDescriptorCache(graphicsDevice, target.descriptorSetLayout, target.sampler)
+    }
+    var reuses: Long = 0L
+
+    fun destroyRenderPasses(device: Long) {
+        if (opaqueStoreDepthRenderPass != 0L) {
+            Vulkan.vkDestroyRenderPass(device, opaqueStoreDepthRenderPass)
+            opaqueStoreDepthRenderPass = 0L
+        }
+        if (postOpaqueContinueRenderPass != 0L) {
+            Vulkan.vkDestroyRenderPass(device, postOpaqueContinueRenderPass)
+            postOpaqueContinueRenderPass = 0L
+        }
+        if (postOpaquePresentRenderPass != 0L) {
+            Vulkan.vkDestroyRenderPass(device, postOpaquePresentRenderPass)
+            postOpaquePresentRenderPass = 0L
+        }
+    }
+}
+
+internal val Renderer.mainDepthDescriptorCache: MainDepthDescriptorCache?
+    get() = splitMainDepth.descriptorCache
+
+internal val Renderer.mainDepthReuses: Long
+    get() = splitMainDepth.reuses
 
 /** Parameters for recording a split 1x scene pass that reuses main-pass depth as `SceneDepth`. */
 internal data class SplitSceneTarget(
@@ -219,7 +260,7 @@ internal fun Renderer.recordSplitMainDepthScene(
         bindDepthSets(commandBuffer)
         recordScenePostOpaquePhase(renderFeatures, context.withSurfaceSize(target.sceneWidth, target.sceneHeight))
         finishSceneRenderPass(commandBuffer, context.frameIndex, context, target.mergeUiIntoScene, target.timer)
-        mainDepthReuses += 1L
+        splitMainDepth.reuses += 1L
     } finally {
         commandRecorder.setEngineDescriptorSet(BindingSemantic.SceneDepth, fallbackSet)
     }
@@ -252,52 +293,52 @@ internal fun Renderer.finishSceneRenderPass(
 /** Phase 1 of a split 1x scene pass: clears color/depth, stores both, transitions depth to read-only. */
 internal fun Renderer.ensureSceneOpaqueStoreDepthRenderPass(): Long {
     val format = swapchainManager.imageFormat
-    if (sceneOpaqueStoreDepthRenderPass == 0L || sceneOpaqueStoreDepthFormat != format) {
-        if (sceneOpaqueStoreDepthRenderPass != 0L) {
-            Vulkan.vkDestroyRenderPass(device, sceneOpaqueStoreDepthRenderPass)
-            sceneOpaqueStoreDepthRenderPass = 0L
+    if (splitMainDepth.opaqueStoreDepthRenderPass == 0L || splitMainDepth.opaqueStoreDepthFormat != format) {
+        if (splitMainDepth.opaqueStoreDepthRenderPass != 0L) {
+            Vulkan.vkDestroyRenderPass(device, splitMainDepth.opaqueStoreDepthRenderPass)
+            splitMainDepth.opaqueStoreDepthRenderPass = 0L
         }
-        sceneOpaqueStoreDepthRenderPass = createSceneOpaqueStoreDepthRenderPass(graphicsDevice, swapchainManager)
-        sceneOpaqueStoreDepthFormat = format
+        splitMainDepth.opaqueStoreDepthRenderPass = createSceneOpaqueStoreDepthRenderPass(graphicsDevice, swapchainManager)
+        splitMainDepth.opaqueStoreDepthFormat = format
     }
-    return sceneOpaqueStoreDepthRenderPass
+    return splitMainDepth.opaqueStoreDepthRenderPass
 }
 
 /** Phase 2 of a split 1x scene pass: loads color, binds depth read-only, leaves color ready for follow-up passes. */
 internal fun Renderer.ensureScenePostOpaqueContinueRenderPass(): Long {
     val format = swapchainManager.imageFormat
-    if (scenePostOpaqueContinueRenderPass == 0L || scenePostOpaqueContinueFormat != format) {
-        if (scenePostOpaqueContinueRenderPass != 0L) {
-            Vulkan.vkDestroyRenderPass(device, scenePostOpaqueContinueRenderPass)
-            scenePostOpaqueContinueRenderPass = 0L
+    if (splitMainDepth.postOpaqueContinueRenderPass == 0L || splitMainDepth.postOpaqueContinueFormat != format) {
+        if (splitMainDepth.postOpaqueContinueRenderPass != 0L) {
+            Vulkan.vkDestroyRenderPass(device, splitMainDepth.postOpaqueContinueRenderPass)
+            splitMainDepth.postOpaqueContinueRenderPass = 0L
         }
-        scenePostOpaqueContinueRenderPass = createScenePostOpaqueRenderPass(
+        splitMainDepth.postOpaqueContinueRenderPass = createScenePostOpaqueRenderPass(
             graphicsDevice,
             swapchainManager,
             VkImageLayout.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         )
-        scenePostOpaqueContinueFormat = format
+        splitMainDepth.postOpaqueContinueFormat = format
     }
-    return scenePostOpaqueContinueRenderPass
+    return splitMainDepth.postOpaqueContinueRenderPass
 }
 
 /** Phase 2 of a split 1x scene pass transitioning directly to `PRESENT_SRC_KHR` (with or without merged UI). */
 internal fun Renderer.ensureScenePostOpaquePresentRenderPass(): Long {
     val format = swapchainManager.imageFormat
-    if (scenePostOpaquePresentRenderPass == 0L || scenePostOpaquePresentFormat != format) {
-        if (scenePostOpaquePresentRenderPass != 0L) {
+    if (splitMainDepth.postOpaquePresentRenderPass == 0L || splitMainDepth.postOpaquePresentFormat != format) {
+        if (splitMainDepth.postOpaquePresentRenderPass != 0L) {
             invalidateAlternateUiPipelines()
-            Vulkan.vkDestroyRenderPass(device, scenePostOpaquePresentRenderPass)
-            scenePostOpaquePresentRenderPass = 0L
+            Vulkan.vkDestroyRenderPass(device, splitMainDepth.postOpaquePresentRenderPass)
+            splitMainDepth.postOpaquePresentRenderPass = 0L
         }
-        scenePostOpaquePresentRenderPass = createScenePostOpaqueRenderPass(
+        splitMainDepth.postOpaquePresentRenderPass = createScenePostOpaqueRenderPass(
             graphicsDevice,
             swapchainManager,
             VkImageLayout.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
         )
-        scenePostOpaquePresentFormat = format
+        splitMainDepth.postOpaquePresentFormat = format
     }
-    return scenePostOpaquePresentRenderPass
+    return splitMainDepth.postOpaquePresentRenderPass
 }
 
 /** Destroys cached direct-present and split main-depth scene render passes on teardown. */
@@ -306,16 +347,5 @@ internal fun Renderer.destroyCachedSceneRenderPasses() {
         Vulkan.vkDestroyRenderPass(device, sceneToPresentRenderPass)
         sceneToPresentRenderPass = 0L
     }
-    if (sceneOpaqueStoreDepthRenderPass != 0L) {
-        Vulkan.vkDestroyRenderPass(device, sceneOpaqueStoreDepthRenderPass)
-        sceneOpaqueStoreDepthRenderPass = 0L
-    }
-    if (scenePostOpaqueContinueRenderPass != 0L) {
-        Vulkan.vkDestroyRenderPass(device, scenePostOpaqueContinueRenderPass)
-        scenePostOpaqueContinueRenderPass = 0L
-    }
-    if (scenePostOpaquePresentRenderPass != 0L) {
-        Vulkan.vkDestroyRenderPass(device, scenePostOpaquePresentRenderPass)
-        scenePostOpaquePresentRenderPass = 0L
-    }
+    splitMainDepth.destroyRenderPasses(device)
 }

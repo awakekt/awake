@@ -37,6 +37,7 @@ import com.awakekt.awake.vulkan.pipeline.VulkanRenderFrameContext
 import com.awakekt.awake.vulkan.pipeline.VulkanUiPass
 import com.awakekt.awake.vulkan.pipeline.createSceneRenderPass
 import com.awakekt.awake.vulkan.renderer.Renderer
+import com.awakekt.awake.vulkan.renderer.mainDepthReuses
 import com.awakekt.awake.vulkan.swapchain.SwapchainManager
 import com.awakekt.awake.vulkan.texture.DepthTarget
 import kotlinx.coroutines.runBlocking
