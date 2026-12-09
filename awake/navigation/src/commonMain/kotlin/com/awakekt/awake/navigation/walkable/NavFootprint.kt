@@ -198,20 +198,7 @@ sealed class NavFootprint {
             if (withinBounds(x, z, pad = 0f)) {
                 var t = 0
                 while (t < triangleCount && !hit) {
-                    val base = t * AXES
-                    val a = triangleIndices[base] * AXES
-                    val b = triangleIndices[base + 1] * AXES
-                    val c = triangleIndices[base + 2] * AXES
-                    hit = pointInTriangleXz(
-                        x,
-                        z,
-                        worldVertices[a],
-                        worldVertices[a + 2],
-                        worldVertices[b],
-                        worldVertices[b + 2],
-                        worldVertices[c],
-                        worldVertices[c + 2],
-                    )
+                    hit = NavFootprintGeometry.containsPoint(this, t, x, z)
                     t++
                 }
             }
@@ -236,18 +223,8 @@ sealed class NavFootprint {
             return triangleCount > 0 && inX && inZ
         }
 
-        internal fun triangleOverlapsCell(triangleIndex: Int, x: Float, z: Float, half: Float): Boolean {
-            val base = triangleIndex * AXES
-            val a = triangleIndices[base] * AXES
-            val b = triangleIndices[base + 1] * AXES
-            val c = triangleIndices[base + 2] * AXES
-            return triangleOverlapsSquareXz(
-                worldVertices[a], worldVertices[a + 2],
-                worldVertices[b], worldVertices[b + 2],
-                worldVertices[c], worldVertices[c + 2],
-                x - half, z - half, x + half, z + half,
-            )
-        }
+        internal fun triangleOverlapsCell(triangleIndex: Int, x: Float, z: Float, half: Float): Boolean =
+            NavFootprintGeometry.overlapsCell(this, triangleIndex, x, z, half)
     }
 }
 

@@ -27,9 +27,8 @@ internal class NavLayeredPathQuery(
     private val maxExpandedNodes: Int,
     private val snapSamples: Int,
 ) {
+    private val clearance = LayeredClearanceChecker(surface)
     private var required = 1
-    private var maxStepRise = 0f
-    private var maxDiagonalRise = 0f
     private var goalX = 0
     private var goalZ = 0
     private var goalY = 0f
@@ -43,8 +42,9 @@ internal class NavLayeredPathQuery(
         out.clear()
         required = agent.requiredClearance(surface.sampleSize)
         val slopeRise = tan(agent.maxSlopeDegrees * PI.toFloat() / STRAIGHT_ANGLE_DEGREES) * surface.sampleSize
-        maxStepRise = min(surface.maxLayerStep, max(agent.stepHeight, slopeRise))
-        maxDiagonalRise = min(surface.maxLayerStep * SQRT2, max(agent.stepHeight, slopeRise * SQRT2))
+        val maxStepRise = min(surface.maxLayerStep, max(agent.stepHeight, slopeRise))
+        val maxDiagonalRise = min(surface.maxLayerStep * SQRT2, max(agent.stepHeight, slopeRise * SQRT2))
+        clearance.configure(required, maxStepRise, maxDiagonalRise)
         val fromX = surface.sampleOf(from.x, surface.originX)
         val fromZ = surface.sampleOf(from.z, surface.originZ)
         val start = snapLayered(fromX, fromZ, from.y)
@@ -70,7 +70,7 @@ internal class NavLayeredPathQuery(
         }
         val reached = search(start, targetKey, hasTargetGoal, targetY)
         reconstruct(start, if (reached) targetKey else best, out)
-        surface.smoothLayered(out, required, maxStepRise, maxDiagonalRise)
+        clearance.smooth(out)
         val complete = reached && exactGoalLayer >= 0
         val startX = unpackLayeredX(start)
         val startZ = unpackLayeredZ(start)
@@ -138,22 +138,11 @@ internal class NavLayeredPathQuery(
             val nx = x + dx
             val nz = z + dz
             val diagonal = dx != 0 && dz != 0
-            val nextLayer = findConnectedLayer(x, z, hereY, nx, nz, diagonal)
+            val nextLayer = clearance.findConnectedLayer(x, z, hereY, nx, nz)
             if (nextLayer >= 0) {
                 relax(current, nx, nz, nextLayer, cost + if (diagonal) SQRT2 else 1f)
             }
         }
-    }
-
-    @Suppress("LongParameterList")
-    private fun findConnectedLayer(x: Int, z: Int, hereY: Float, nx: Int, nz: Int, diagonal: Boolean): Int {
-        val riseLimit = if (diagonal) maxDiagonalRise else maxStepRise
-        val targetLayer = surface.connectedStandableLayer(nx, nz, hereY, required, riseLimit)
-        if (targetLayer < 0 || !diagonal) return targetLayer
-        val targetY = surface.layerHeight(nx, nz, targetLayer)
-        val sideA = surface.hasBridgeCornerLayer(nx, z, hereY, targetY, required, maxStepRise)
-        val sideB = surface.hasBridgeCornerLayer(x, nz, hereY, targetY, required, maxStepRise)
-        return if (sideA && sideB) targetLayer else -1
     }
 
     private fun relax(parent: Long, x: Int, z: Int, layer: Int, cost: Float) {

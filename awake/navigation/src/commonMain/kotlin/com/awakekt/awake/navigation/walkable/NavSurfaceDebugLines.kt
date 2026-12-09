@@ -101,6 +101,11 @@ fun navSurfaceDebugLines(
 class NavSurfaceDebugWriter(private val ground: NavGroundHeight = NavGroundHeight.FLAT) {
     private val a = Vec3f(0f, 0f, 0f)
     private val b = Vec3f(0f, 0f, 0f)
+    private var activeOut: DebugLines = NOOP_DEBUG_LINES
+    private var activeArm: Float = MARKER_ARM
+    private var activeRequired: Int = 1
+    private var activeShowClearance: Boolean = false
+    private var activeBlockedColor: Color = BLOCKED_COLOR
 
     /** Writes blocked markers, optional clearance markers, and optional [path] for [tile]. */
     fun write(
@@ -111,7 +116,8 @@ class NavSurfaceDebugWriter(private val ground: NavGroundHeight = NavGroundHeigh
         showClearance: Boolean = false,
     ) {
         val region = NavRegion(tile.originX, tile.originZ, tile.width, tile.depth, tile.sampleSize)
-        writeRegion(out, tile, region, agent, showClearance, BLOCKED_COLOR)
+        activeBlockedColor = BLOCKED_COLOR
+        writeRegion(out, tile, region, agent, showClearance)
         if (path != null) writePath(out, path)
     }
 
@@ -127,8 +133,8 @@ class NavSurfaceDebugWriter(private val ground: NavGroundHeight = NavGroundHeigh
             for (tx in 0 until surface.tilesX) {
                 val tile = surface.tileAt(tx, tz) ?: continue
                 val region = NavRegion(tile.originX, tile.originZ, tile.width, tile.depth, tile.sampleSize)
-                val blockedColor = if ((tx + tz) % 2 == 0) BLOCKED_COLOR else BLOCKED_COLOR_ALTERNATE
-                writeRegion(out, tile, region, agent, showClearance, blockedColor)
+                activeBlockedColor = if ((tx + tz) % 2 == 0) BLOCKED_COLOR else BLOCKED_COLOR_ALTERNATE
+                writeRegion(out, tile, region, agent, showClearance)
                 writeTileOutline(out, tile)
             }
         }
@@ -148,7 +154,8 @@ class NavSurfaceDebugWriter(private val ground: NavGroundHeight = NavGroundHeigh
         agent: NavAgent? = null,
         showClearance: Boolean = false,
     ) {
-        writeRegion(out, surface, region, agent, showClearance, BLOCKED_COLOR)
+        activeBlockedColor = BLOCKED_COLOR
+        writeRegion(out, surface, region, agent, showClearance)
         if (path != null) writePath(out, path)
     }
 
@@ -158,82 +165,69 @@ class NavSurfaceDebugWriter(private val ground: NavGroundHeight = NavGroundHeigh
      */
     fun writePath(out: DebugLines, path: NavPath, color: Color = SURFACE_PATH_COLOR) {
         if (path.isEmpty) return
-        a.set(path.x(0), path.y(0) + ROUTE_LIFT, path.z(0))
-        for (i in 1 until path.size) {
-            b.set(path.x(i), path.y(i) + ROUTE_LIFT, path.z(i))
-            out.line(a, b, color)
-            a.set(b)
+        activeOut = out
+        try {
+            a.set(path.x(0), path.y(0) + ROUTE_LIFT, path.z(0))
+            for (i in 1 until path.size) {
+                b.set(path.x(i), path.y(i) + ROUTE_LIFT, path.z(i))
+                out.line(a, b, color)
+                a.set(b)
+            }
+            val last = path.size - 1
+            crossAt(path.x(last), path.y(last) + ROUTE_LIFT, path.z(last), GOAL_ARM, color)
+        } finally {
+            activeOut = NOOP_DEBUG_LINES
         }
-        val last = path.size - 1
-        crossAt(out, path.x(last), path.y(last) + ROUTE_LIFT, path.z(last), GOAL_ARM, color)
     }
 
-    @Suppress("LongParameterList")
     private fun writeRegion(
         out: DebugLines,
         surface: NavSurface,
         region: NavRegion,
         agent: NavAgent?,
         showClearance: Boolean,
-        blockedColor: Color,
     ) {
-        val required = agent?.requiredClearance(surface.sampleSize) ?: 1
-        val arm = min(MARKER_ARM, surface.sampleSize * ARM_SCALE)
-        val xStart = surface.sampleOf(region.originX, surface.originX)
-        val zStart = surface.sampleOf(region.originZ, surface.originZ)
-        for (rz in 0 until region.depth) {
-            val sz = zStart + rz
-            val wz = surface.originZ + sz * surface.sampleSize
-            for (rx in 0 until region.width) {
-                val sx = xStart + rx
-                val wx = surface.originX + sx * surface.sampleSize
-                if (surface.isLayered) {
-                    writeLayeredSample(out, surface, sx, sz, wx, wz, arm, required, showClearance, blockedColor)
-                } else {
-                    writeFlatSample(out, surface.clearance(sx, sz), wx, wz, arm, required, showClearance, blockedColor)
+        activeOut = out
+        activeRequired = agent?.requiredClearance(surface.sampleSize) ?: 1
+        activeArm = min(MARKER_ARM, surface.sampleSize * ARM_SCALE)
+        activeShowClearance = showClearance
+        try {
+            val xStart = surface.sampleOf(region.originX, surface.originX)
+            val zStart = surface.sampleOf(region.originZ, surface.originZ)
+            for (rz in 0 until region.depth) {
+                val sz = zStart + rz
+                val wz = surface.originZ + sz * surface.sampleSize
+                for (rx in 0 until region.width) {
+                    val sx = xStart + rx
+                    val wx = surface.originX + sx * surface.sampleSize
+                    if (surface.isLayered) {
+                        writeLayeredSample(surface, sx, sz, wx, wz)
+                    } else {
+                        writeFlatSample(surface.clearance(sx, sz), wx, wz)
+                    }
                 }
             }
+        } finally {
+            activeOut = NOOP_DEBUG_LINES
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun writeFlatSample(
-        out: DebugLines,
-        clearance: Int,
-        wx: Float,
-        wz: Float,
-        arm: Float,
-        required: Int,
-        showClearance: Boolean,
-        blockedColor: Color,
-    ) {
+    private fun writeFlatSample(clearance: Int, wx: Float, wz: Float) {
         val y = ground.heightAt(wx, wz)
         if (y.isNaN()) return
         when {
-            clearance == 0 -> crossAt(out, wx, y + MARKER_LIFT, wz, arm, blockedColor)
-            clearance < required -> crossAt(out, wx, y + MARKER_LIFT, wz, arm * NARROW_ARM_SCALE, SURFACE_NARROW_COLOR)
-            showClearance -> clearanceTickAt(out, wx, y + MARKER_LIFT, wz, arm, clearance, SURFACE_CLEAR_COLOR)
+            clearance == 0 -> crossAt(wx, y + MARKER_LIFT, wz, activeArm, activeBlockedColor)
+            clearance < activeRequired -> crossAt(wx, y + MARKER_LIFT, wz, activeArm * NARROW_ARM_SCALE, SURFACE_NARROW_COLOR)
+            activeShowClearance -> clearanceTickAt(wx, y + MARKER_LIFT, wz, clearance, SURFACE_CLEAR_COLOR)
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun writeLayeredSample(
-        out: DebugLines,
-        surface: NavSurface,
-        sx: Int,
-        sz: Int,
-        wx: Float,
-        wz: Float,
-        arm: Float,
-        required: Int,
-        showClearance: Boolean,
-        blockedColor: Color,
-    ) {
+    private fun writeLayeredSample(surface: NavSurface, sx: Int, sz: Int, wx: Float, wz: Float) {
         val layers = surface.layerCount(sx, sz)
         val gy = ground.heightAt(wx, wz)
         if (layers == 0) {
             val y = if (gy.isNaN()) 0f else gy
-            crossAt(out, wx, y + MARKER_LIFT, wz, arm, blockedColor)
+            crossAt(wx, y + MARKER_LIFT, wz, activeArm, activeBlockedColor)
             return
         }
         for (layer in 0 until layers) {
@@ -243,9 +237,9 @@ class NavSurfaceDebugWriter(private val ground: NavGroundHeight = NavGroundHeigh
             val elevated = layer > 0 || (!gy.isNaN() && kotlin.math.abs(y - gy) > ELEVATED_LAYER_EPS)
             val baseColor = if (elevated) SURFACE_ELEVATED_LAYER_COLOR else SURFACE_CLEAR_COLOR
             when {
-                c == 0 -> crossAt(out, wx, y + MARKER_LIFT, wz, arm, blockedColor)
-                c < required -> crossAt(out, wx, y + MARKER_LIFT, wz, arm * NARROW_ARM_SCALE, SURFACE_NARROW_COLOR)
-                showClearance || elevated -> clearanceTickAt(out, wx, y + MARKER_LIFT, wz, arm, c, baseColor)
+                c == 0 -> crossAt(wx, y + MARKER_LIFT, wz, activeArm, activeBlockedColor)
+                c < activeRequired -> crossAt(wx, y + MARKER_LIFT, wz, activeArm * NARROW_ARM_SCALE, SURFACE_NARROW_COLOR)
+                activeShowClearance || elevated -> clearanceTickAt(wx, y + MARKER_LIFT, wz, c, baseColor)
             }
         }
     }
@@ -278,36 +272,28 @@ class NavSurfaceDebugWriter(private val ground: NavGroundHeight = NavGroundHeigh
         return if (y.isNaN()) 0f else y
     }
 
-    @Suppress("LongParameterList")
-    private fun crossAt(out: DebugLines, x: Float, y: Float, z: Float, arm: Float, color: Color) {
+    private fun crossAt(x: Float, y: Float, z: Float, arm: Float, color: Color) {
         a.set(x - arm, y, z - arm)
         b.set(x + arm, y, z + arm)
-        out.line(a, b, color)
+        activeOut.line(a, b, color)
         a.set(x - arm, y, z + arm)
         b.set(x + arm, y, z - arm)
-        out.line(a, b, color)
+        activeOut.line(a, b, color)
     }
 
-    @Suppress("LongParameterList")
-    private fun clearanceTickAt(
-        out: DebugLines,
-        x: Float,
-        y: Float,
-        z: Float,
-        maxArm: Float,
-        clearance: Int,
-        color: Color,
-    ) {
+    private fun clearanceTickAt(x: Float, y: Float, z: Float, clearance: Int, color: Color) {
         val scale = (clearance.toFloat() / CLEARANCE_FULL_SCALE).coerceIn(MIN_TICK_SCALE, 1f)
-        val half = maxArm * scale
+        val half = activeArm * scale
         a.set(x - half, y, z)
         b.set(x + half, y, z)
-        out.line(a, b, color)
+        activeOut.line(a, b, color)
         a.set(x, y, z - half)
         b.set(x, y, z + half)
-        out.line(a, b, color)
+        activeOut.line(a, b, color)
     }
 }
+
+private val NOOP_DEBUG_LINES = DebugLines { _, _, _ -> }
 
 private inline fun collectSurfaceLines(
     noinline surfaceAt: (Float, Float) -> Float,
