@@ -35,8 +35,8 @@ import kotlin.test.assertTrue
  * them.
  *
  * Measured on lavapipe (wgpu-native over Mesa): at 0.5, 0 of the 384 stripe pixels differ from
- * scale 1, the worst scene pixel away from edges is 1/255 off, and 530 edge pixels change. On Vulkan the
- * scaled frame takes as many render passes as the unscaled one, 2, as its upscale and UI share a pass.
+ * scale 1, the worst scene pixel away from edges is 1/255 off, and 530 edge pixels change. On Vulkan an
+ * unscaled 1x frame merges scene and UI into 1 pass, and a scaled frame takes 2 (scaled scene + merged upscale/UI).
  */
 class RenderScaleParityTest {
     @Test
@@ -81,11 +81,15 @@ class RenderScaleParityTest {
         println("$backend render scale 0.5: ui differing=$uiDiffering, worst away from edges=$awayWorst/255, edge pixels changed=$edgeChanged")
 
         assertEquals(0, uiDiffering, "$backend: the UI is drawn at full resolution over the upscaled scene")
-        // The upscale and the UI share one pass on the surface (#1709). Recorded apart they took three: a
-        // clear the image pass ended at once, the upscale on a reload, and the UI on another, so a
-        // scaled frame took two passes more than an unscaled one (4 against 2, measured on lavapipe).
-        // WebGPU counts no passes.
-        assertTrue(halfPasses <= fullPasses, "$backend: a scaled frame takes no more render passes than an unscaled one: $halfPasses against $fullPasses")
+        // Unscaled 1x merges scene + UI into 1 pass on Vulkan; scaled frames render 3D into the
+        // offscreen target and merge upscale + UI into a second pass on the surface (#1709).
+        // Recorded apart, scaled took 4 passes (scene + clear + upscale + UI). WebGPU counts 0.
+        if (fullPasses > 0) {
+            assertEquals(1, fullPasses, "$backend: an unscaled 1x frame merges scene and UI into 1 render pass")
+            assertEquals(2, halfPasses, "$backend: a scaled frame merges upscale and UI into 2 render passes")
+        } else {
+            assertEquals(0, halfPasses, "$backend: WebGPU counts no render passes")
+        }
         assertTrue(awayWorst <= SCENE_TOLERANCE, "$backend: the scene away from edges is within $SCENE_TOLERANCE/255: $awayWorst")
         assertTrue(edgeChanged >= MIN_EDGE_CHANGED, "$backend: the scene was rendered at half resolution: $edgeChanged edge pixels changed")
     }
