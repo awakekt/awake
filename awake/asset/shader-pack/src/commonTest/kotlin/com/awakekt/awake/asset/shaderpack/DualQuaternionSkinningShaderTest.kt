@@ -28,6 +28,10 @@ class DualQuaternionSkinningShaderTest {
             "SkinnedTexturedShadowDepthShader" to SkinnedTexturedShadowDepthShader,
             "SkinnedMaskedTexturedDepthShader" to SkinnedMaskedTexturedDepthShader,
             "SkinnedInstancedShadowDepthShader" to SkinnedInstancedShadowDepthShader,
+            "SkinnedInstancedTexturedShader" to SkinnedInstancedTexturedShader,
+            "SkinnedInstancedSimpleLitTexturedShader" to skinnedInstancedSimpleLitTexturedShader(),
+            "SkinnedInstancedTexturedShadowDepthShader" to SkinnedInstancedTexturedShadowDepthShader,
+            "SkinnedInstancedMaskedTexturedDepthShader" to SkinnedInstancedMaskedTexturedDepthShader,
         )
         for ((name, def) in shaders) {
             val wgsl = def.emitWgsl()

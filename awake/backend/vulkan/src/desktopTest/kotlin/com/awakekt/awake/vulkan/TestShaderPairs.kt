@@ -38,6 +38,10 @@ private val SHIPPED_SETS = mapOf(
     "skinned" to PackShaderSets.Skinned,
     "skinned_textured" to PackShaderSets.SkinnedTextured,
     "skinned_instanced" to PackShaderSets.SkinnedInstanced,
+    "skinned_instanced_textured" to PackShaderSets.SkinnedInstancedTextured,
+    "skinned_instanced_textured_simple" to PackShaderSets.SkinnedInstancedTexturedSimpleLit,
+    "skinned_instanced_textured_shadow_depth" to PackShaderSets.SkinnedInstancedTexturedShadowDepth,
+    "skinned_instanced_masked_textured_shadow_depth" to PackShaderSets.SkinnedInstancedMaskedTexturedShadowDepth,
     "skybox" to PackShaderSets.Skybox,
     "particle" to PackShaderSets.Particle,
 )

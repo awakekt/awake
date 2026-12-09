@@ -69,6 +69,10 @@ class ShaderUniformStructTest {
             SkinnedShader to SkinnedDrawLayout,
             SkinnedTexturedShader to SkinnedDrawLayout,
             SkinnedInstancedShader to MaterialUniformLayouts.InstancedDraw,
+            SkinnedInstancedTexturedShader to MaterialUniformLayouts.PbrTexturedDraw,
+            SkinnedInstancedTexturedSolidShader to MaterialUniformLayouts.PbrTexturedDraw,
+            skinnedInstancedSimpleLitTexturedShader() to MaterialUniformLayouts.PbrTexturedDraw,
+            skinnedInstancedSimpleLitTexturedSolidShader() to MaterialUniformLayouts.PbrTexturedDraw,
             SpriteShader to SpriteDrawLayout,
             WorldTextShader to WorldTextDrawLayout,
             TrailShader to TrailDrawLayout,
@@ -95,6 +99,27 @@ class ShaderUniformStructTest {
             )
         }
         assertEquals(GroupBindings.ParticleMaterial, ParticleShader.bindingsForGroup(0))
+    }
+
+    @Test
+    fun skinnedInstancedTexturedDepthShadersMatchPbrTexturedDrawPrefix() {
+        val texturedExpected = MaterialUniformLayouts.PbrTexturedDraw.fields.map { "${it.name} : ${it.wgslType()}" }
+        val opaqueDepth = uniformStructFields(SkinnedInstancedTexturedShadowDepthShader)
+        assertEquals(
+            texturedExpected.take(opaqueDepth.size),
+            opaqueDepth,
+            "skinned_instanced_textured_shadow_depth Uniforms must be a leading prefix of PbrTexturedDraw",
+        )
+        assertEquals(listOf(0), SkinnedInstancedTexturedShadowDepthShader.bindingsForGroup(0)?.entries?.map { it.binding })
+        assertEquals(
+            texturedExpected,
+            uniformStructFields(SkinnedInstancedMaskedTexturedDepthShader),
+            "skinned_instanced_textured_shadow_depth_masked Uniforms must match PbrTexturedDraw",
+        )
+        assertEquals(
+            listOf(0, 1, 2),
+            SkinnedInstancedMaskedTexturedDepthShader.bindingsForGroup(0)?.entries?.map { it.binding },
+        )
     }
 
     @Test

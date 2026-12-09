@@ -7,7 +7,6 @@ package com.awakekt.awake.render.passes
 
 import com.awakekt.awake.core.math.Vec4
 import com.awakekt.awake.render.passes.uniforms.DEFAULT_METALLIC
-import com.awakekt.awake.render.passes.uniforms.DEFAULT_ROUGHNESS
 import com.awakekt.awake.render.pipeline.AlphaMode
 import com.awakekt.awake.render.renderer.SkinnedInstanceLayout
 import com.awakekt.awake.render.renderer.SkinnedMaterialLayout
@@ -35,6 +34,7 @@ internal object SkinnedInstanceFold {
     private const val MAT4_FLOATS = 16
     private const val UNLIT_THRESHOLD = 0.5f
     private const val HASH_STEP = 31
+    private const val DEFAULT_BARE_SKINNED_ROUGHNESS = 1f
 
     /** Whether [draw] is an opaque single skinned draw whose payload fits the skinned-instanced shader. */
     fun canFold(draw: RenderDrawCommand): Boolean =
@@ -89,7 +89,7 @@ internal object SkinnedInstanceFold {
         if (extras.size == MATERIAL_TOTAL) extras[PBR_FACTORS_AT] else DEFAULT_METALLIC
 
     internal fun roughnessOf(extras: FloatArray): Float =
-        if (extras.size == MATERIAL_TOTAL) extras[PBR_FACTORS_AT + 1] else DEFAULT_ROUGHNESS
+        if (extras.size == MATERIAL_TOTAL) extras[PBR_FACTORS_AT + 1] else DEFAULT_BARE_SKINNED_ROUGHNESS
 
     internal fun hasNonWhiteTint(extras: FloatArray): Boolean {
         if (extras.size != MATERIAL_TOTAL) return false

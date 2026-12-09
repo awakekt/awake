@@ -5,26 +5,50 @@
  */
 package com.awakekt.awake.asset.shaderpack
 
+import com.awakekt.awake.asset.shaderdsl.AslArrayHandle
 import com.awakekt.awake.asset.shaderdsl.AslBlockBuilder
 import com.awakekt.awake.asset.shaderdsl.AslExpr
+import com.awakekt.awake.asset.shaderdsl.AslLayoutHandles
+import com.awakekt.awake.asset.shaderdsl.AslShaderBuilder
+import com.awakekt.awake.asset.shaderdsl.AslStorageArrays
+import com.awakekt.awake.asset.shaderdsl.AslVaryings
+import com.awakekt.awake.asset.shaderdsl.AslVertexBuilder
+import com.awakekt.awake.asset.shaderdsl.AslVertexInputHandles
 import com.awakekt.awake.asset.shaderdsl.column
 import com.awakekt.awake.asset.shaderdsl.cross
 import com.awakekt.awake.asset.shaderdsl.dot
+import com.awakekt.awake.asset.shaderdsl.eq
 import com.awakekt.awake.asset.shaderdsl.ge
+import com.awakekt.awake.asset.shaderdsl.gt
+import com.awakekt.awake.asset.shaderdsl.inputsFrom
 import com.awakekt.awake.asset.shaderdsl.inverseSqrt
 import com.awakekt.awake.asset.shaderdsl.lit
 import com.awakekt.awake.asset.shaderdsl.lt
 import com.awakekt.awake.asset.shaderdsl.max
 import com.awakekt.awake.asset.shaderdsl.minus
+import com.awakekt.awake.asset.shaderdsl.namedVarying
 import com.awakekt.awake.asset.shaderdsl.plus
 import com.awakekt.awake.asset.shaderdsl.select
+import com.awakekt.awake.asset.shaderdsl.storageArrayOfArrays
 import com.awakekt.awake.asset.shaderdsl.times
+import com.awakekt.awake.asset.shaderdsl.toU32
+import com.awakekt.awake.asset.shaderdsl.vec2
 import com.awakekt.awake.asset.shaderdsl.vec4
 import com.awakekt.awake.asset.shaderdsl.w
 import com.awakekt.awake.asset.shaderdsl.x
 import com.awakekt.awake.asset.shaderdsl.xyz
 import com.awakekt.awake.asset.shaderdsl.y
 import com.awakekt.awake.asset.shaderdsl.z
+import com.awakekt.awake.core.geometry.GpuDataShape
+import com.awakekt.awake.core.geometry.VertexFormat
+import com.awakekt.awake.core.geometry.VertexSemantic
+import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
+import com.awakekt.awake.render.passes.uniforms.TexturedBlend
+import com.awakekt.awake.render.pipeline.BindingLayout
+import com.awakekt.awake.render.pipeline.BindingSemantic
+import com.awakekt.awake.render.renderer.MAX_JOINTS
+import com.awakekt.awake.render.renderer.SkinnedDrawLayout
+import com.awakekt.awake.render.renderer.UniformLayout
 
 /** Shared ASL skeletal skinning helpers (Linear Blend Skinning and Dual-Quaternion Skinning). */
 internal object AslSkinning {
@@ -115,4 +139,149 @@ internal fun AslBlockBuilder.skinVertex(
     return AslSkinning.Vertex(skinnedPosition, skinnedNormal ?: vec4(0f.lit, 1f.lit, 0f.lit, 0f.lit))
 }
 
+/** Storage array of per-instance joint palettes in the shared joint-palette binding group. */
+internal fun AslShaderBuilder.skinnedJointPalettes(): AslStorageArrays = storageArrayOfArrays(
+    structName = "JointPalette",
+    varName = "palettes",
+    group = BindingLayout.Standard.slot(BindingSemantic.JointPalette),
+    binding = 0,
+    fieldName = "joints",
+    elementShape = GpuDataShape.Mat4,
+    elementCount = MAX_JOINTS,
+)
+
+/** Per-draw uniform layout shared by skinned textured PBR and simple-lit shaders. */
+internal fun skinnedTexturedUniformLayout(instanced: Boolean): UniformLayout =
+    if (instanced) MaterialUniformLayouts.PbrTexturedDraw else SkinnedDrawLayout
+
+/** Canonical shader name for the PBR skinned textured variants. */
+internal fun skinnedTexturedShaderName(
+    instanced: Boolean,
+    allowDiscard: Boolean,
+    includeSurfaceDeposit: Boolean,
+): String {
+    val base = if (instanced) "skinned_instanced_textured" else "skinned_textured"
+    return base + (if (includeSurfaceDeposit) "" else "_nodeposit") + if (allowDiscard) "" else "_solid"
+}
+
+/** Unlit flag check shared by single-draw (`pbrFactors.w > 0.5`) and instanced (`TexturedBlend.Unlit`) skinned shaders. */
+internal fun skinnedMaterialUnlit(pbrFactors: AslExpr, instanced: Boolean): AslExpr = if (instanced) {
+    toU32(pbrFactors.w + 0.5f.lit) eq TexturedBlend.Unlit.code.toUInt().lit
+} else {
+    pbrFactors.w gt SKINNED_UNLIT_THRESHOLD.lit
+}
+
+/**
+ * Joint-palette and optional per-instance tint bindings for a skinned shader that serves both
+ * single-draw (`SkinnedDrawLayout`) and skinned-instanced (`JointPalette` storage group) draws.
+ */
+internal class SkinnedPaletteSource(
+    val instanced: Boolean,
+    private val uniformPalette: AslArrayHandle?,
+    private val storagePalettes: AslStorageArrays?,
+    val instanceTints: AslStorageArrays?,
+) {
+    /** Applies skeletal skinning to [ins] using either per-instance storage palettes or the uniform palette. */
+    fun deform(
+        stage: AslVertexBuilder,
+        ins: AslVertexInputHandles,
+        instance: AslExpr?,
+    ): AslSkinning.Vertex = with(stage) {
+        val inPosition = ins.input(VertexSemantic.Position)
+        val inNormal = ins.input(VertexSemantic.Normal)
+        val joints = ins.input(VertexSemantic.JointIndices)
+        val weights = ins.input(VertexSemantic.JointWeights)
+        val storage = storagePalettes
+        if (storage != null) {
+            val index = requireNotNull(instance)
+            skinVertex(inPosition, inNormal, joints, weights) { slot -> storage.element(index, slot) }
+        } else {
+            val uniform = requireNotNull(uniformPalette)
+            skinVertex(inPosition, inNormal, joints, weights) { slot -> uniform[slot] }
+        }
+    }
+}
+
+/** Declares the joint-palette and optional per-instance tint bindings for a skinned textured shader. */
+internal fun AslShaderBuilder.skinnedPaletteSource(
+    handles: AslLayoutHandles,
+    instanced: Boolean,
+): SkinnedPaletteSource = if (instanced) {
+    SkinnedPaletteSource(
+        instanced = true,
+        uniformPalette = null,
+        storagePalettes = skinnedJointPalettes(),
+        instanceTints = skinnedInstanceTints(),
+    )
+} else {
+    SkinnedPaletteSource(
+        instanced = false,
+        uniformPalette = handles.array("jointPalette"),
+        storagePalettes = null,
+        instanceTints = null,
+    )
+}
+
+/** Varyings and shared vertex/fragment wiring for textured skinned (and skinned-instanced) shaders. */
+internal class SkinnedTexturedVaryings(
+    private val out: AslVaryings,
+    private val instanced: Boolean,
+    includeSurfaceDeposit: Boolean,
+) {
+    val color by out.varying(if (instanced) GpuDataShape.Vec4 else GpuDataShape.Vec3, location = 0)
+    val normal by out.varying(GpuDataShape.Vec3, location = 1)
+    val uv by out.varying(GpuDataShape.Vec2, location = 2)
+    val debug = SkinnedDebugVaryings(out, firstLocation = 3)
+    val depositLocalPos = if (instanced && includeSurfaceDeposit) {
+        out.namedVarying("localDepositPos", GpuDataShape.Vec3, location = 6)
+    } else {
+        null
+    }
+
+    val vertexRgb: AslExpr get() = if (instanced) color.xyz else color
+
+    /** Combines sampled texture alpha with material tint alpha and optional per-instance tint alpha. */
+    fun tintedAlpha(texAlpha: AslExpr, tintAlpha: AslExpr): AslExpr =
+        texAlpha * (if (instanced) tintAlpha * color.w else tintAlpha)
+
+    /** Character-local position for surface-deposit noise evaluation. */
+    fun localDepositPos(model: AslExpr, includeSurfaceDeposit: Boolean): AslExpr = when {
+        !includeSurfaceDeposit -> debug.worldPosition
+        depositLocalPos != null -> depositLocalPos
+        else -> debug.worldPosition - (model * vec4(0f.lit, 0f.lit, 0f.lit, 1f.lit)).xyz
+    }
+
+    /** Emits the shared textured skinned (or skinned-instanced) vertex stage. */
+    fun writeVertex(
+        stage: AslVertexBuilder,
+        palette: SkinnedPaletteSource,
+        viewProjection: AslExpr,
+        model: AslExpr,
+        debugJoint: AslExpr,
+    ) = with(stage) {
+        val instance = if (palette.instanced) instanceIndex() else null
+        val ins = inputsFrom(VertexFormat.PositionNormalColorUvSkin)
+        val joints = ins.input(VertexSemantic.JointIndices)
+        val weights = ins.input(VertexSemantic.JointWeights)
+        val deformed = palette.deform(this, ins, instance)
+        val drawModel = if (palette.instanced) {
+            let("model", instanceModelMatrixAfter(VertexFormat.PositionNormalColorUvSkin))
+        } else {
+            model
+        }
+        val world = let("worldPosition", drawModel * deformed.position)
+        out.position set (viewProjection * world)
+        normal set (drawModel * deformed.normal).xyz
+        debug.write(this, world, joints, weights, debugJoint)
+        color set instanceTintedColor(ins.input(VertexSemantic.Color), palette.instanceTints, instance)
+        if (depositLocalPos != null) {
+            depositLocalPos set (world.xyz - (drawModel * vec4(0f.lit, 0f.lit, 0f.lit, 1f.lit)).xyz)
+        }
+        // Undo createBitmap's OpenGL bottom-up Y flip, as the textured shader does.
+        val inUv = ins.input(VertexSemantic.Uv)
+        uv set vec2(inUv.x, 1f.lit - inUv.y)
+    }
+}
+
 private const val DQ_LEN_EPSILON = 1e-8f
+private const val SKINNED_UNLIT_THRESHOLD = 0.5f

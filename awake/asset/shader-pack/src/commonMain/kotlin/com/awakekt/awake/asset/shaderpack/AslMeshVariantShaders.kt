@@ -45,12 +45,10 @@ import com.awakekt.awake.asset.shaderdsl.rgb
 import com.awakekt.awake.asset.shaderdsl.sampler
 import com.awakekt.awake.asset.shaderdsl.select
 import com.awakekt.awake.asset.shaderdsl.shader
-import com.awakekt.awake.asset.shaderdsl.storageArrayOfArrays
 import com.awakekt.awake.asset.shaderdsl.texture2d
 import com.awakekt.awake.asset.shaderdsl.textureSampleGrad
 import com.awakekt.awake.asset.shaderdsl.times
 import com.awakekt.awake.asset.shaderdsl.toU32
-import com.awakekt.awake.asset.shaderdsl.vec2
 import com.awakekt.awake.asset.shaderdsl.vec3
 import com.awakekt.awake.asset.shaderdsl.vec4
 import com.awakekt.awake.asset.shaderdsl.w
@@ -65,7 +63,6 @@ import com.awakekt.awake.render.passes.uniforms.MAX_POINT_LIGHTS
 import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
 import com.awakekt.awake.render.pipeline.BindingLayout
 import com.awakekt.awake.render.pipeline.BindingSemantic
-import com.awakekt.awake.render.renderer.MAX_JOINTS
 import com.awakekt.awake.render.renderer.SkinnedDrawLayout
 
 @Suppress("LongMethod", "CyclomaticComplexMethod")
@@ -101,19 +98,7 @@ private fun meshVariant(
         val pointLights = if (skinned && !instanced) SkinnedPointLights(frame::array) else null
         val debug = if (skinned && !instanced) SkinnedDebugInputs(frame::value) else null
         val displayTransform = sceneDisplayTransform(decodesDisplayReferred = true)
-        val storagePalettes = if (skinned && instanced) {
-            storageArrayOfArrays(
-                structName = "JointPalette",
-                varName = "palettes",
-                group = BindingLayout.Standard.slot(BindingSemantic.JointPalette),
-                binding = 0,
-                fieldName = "joints",
-                elementShape = GpuDataShape.Mat4,
-                elementCount = MAX_JOINTS,
-            )
-        } else {
-            null
-        }
+        val storagePalettes = if (skinned && instanced) skinnedJointPalettes() else null
 
         val instanceTints = if (skinned && instanced) skinnedInstanceTints() else null
         val out = varyings("VertexOutput")
@@ -138,9 +123,13 @@ private fun meshVariant(
             if (skinned) {
                 val joints = ins.input(VertexSemantic.JointIndices)
                 val weights = ins.input(VertexSemantic.JointWeights)
-                fun palette(slot: AslExpr): AslExpr = storagePalettes?.element(instance!!, slot)
-                    ?: uniformPalette!![slot]
-                val deformed = skinVertex(inPosition, inNormal, joints, weights, ::palette)
+                val deformed = if (storagePalettes != null) {
+                    val index = requireNotNull(instance)
+                    skinVertex(inPosition, inNormal, joints, weights) { slot -> storagePalettes.element(index, slot) }
+                } else {
+                    val uniform = requireNotNull(uniformPalette)
+                    skinVertex(inPosition, inNormal, joints, weights) { slot -> uniform[slot] }
+                }
                 position = deformed.position
                 outNormal = deformed.normal
                 if (debugVaryings != null) debugVaryings.write(this, entityModel!! * position, joints, weights, debug.joint)
@@ -224,22 +213,21 @@ private fun meshVariant(
 
 @Suppress("LongMethod")
 private fun skinnedTextured(
+    instanced: Boolean = false,
     allowDiscard: Boolean = true,
     includeSurfaceDeposit: Boolean = true,
 ): AslShaderDefinition =
-    shader(
-        "skinned_textured" + (if (includeSurfaceDeposit) "" else "_nodeposit") + if (allowDiscard) "" else "_solid",
-    ) {
+    shader(skinnedTexturedShaderName(instanced, allowDiscard, includeSurfaceDeposit)) {
         val u = uniformBlock(
             "Uniforms",
             group = BindingLayout.Standard.slot(BindingSemantic.Material),
             binding = 0,
         )
-        val handles = u.fieldsFrom(SkinnedDrawLayout)
+        val handles = u.fieldsFrom(skinnedTexturedUniformLayout(instanced))
         val frame = frameUniforms()
         val viewProjection = frame.value("viewProjection")
         val model = handles.value("model")
-        val uniformPalette = handles.array("jointPalette")
+        val palette = skinnedPaletteSource(handles, instanced)
         val tint = handles.value("baseColorFactor")
         val glow = handles.value("emissiveFactor")
         val pbrFactors = handles.value("pbrFactors")
@@ -259,31 +247,10 @@ private fun skinnedTextured(
         val occlusionTexture by texture2d(group = matGroup, binding = 7)
         val emissiveTexture by texture2d(group = matGroup, binding = 8)
 
-        val out = varyings("VertexOutput")
-        val color by out.varying(GpuDataShape.Vec3, location = 0)
-        val normal by out.varying(GpuDataShape.Vec3, location = 1)
-        val uv by out.varying(GpuDataShape.Vec2, location = 2)
-        val debugVaryings = SkinnedDebugVaryings(out, firstLocation = 3)
+        val varyings = SkinnedTexturedVaryings(varyings("VertexOutput"), instanced, includeSurfaceDeposit)
 
         vertex {
-            val ins = inputsFrom(VertexFormat.PositionNormalColorUvSkin)
-            val inPosition = ins.input(VertexSemantic.Position)
-            val inNormal = ins.input(VertexSemantic.Normal)
-            val joints = ins.input(VertexSemantic.JointIndices)
-            val weights = ins.input(VertexSemantic.JointWeights)
-
-            val deformed = skinVertex(inPosition, inNormal, joints, weights) { slot -> uniformPalette[slot] }
-            val position = deformed.position
-            val outNormal = deformed.normal
-            val world = let("worldPosition", model * position)
-
-            out.position set (viewProjection * world)
-            normal set (model * outNormal).xyz
-            debugVaryings.write(this, world, joints, weights, debug.joint)
-            color set ins.input(VertexSemantic.Color)
-            // Undo createBitmap's OpenGL bottom-up Y flip, as the textured shader does.
-            val inUv = ins.input(VertexSemantic.Uv)
-            uv set vec2(inUv.x, 1f.lit - inUv.y)
+            varyings.writeVertex(this, palette, viewProjection, model, debug.joint)
         }
 
         val ambient = const("AMBIENT_STRENGTH", 0.35f)
@@ -347,7 +314,9 @@ private fun skinnedTextured(
         }
 
         fragment {
-            val worldPos = debugVaryings.worldPosition
+            val worldPos = varyings.debug.worldPosition
+            val uv = varyings.uv
+            val normal = varyings.normal
             // Compute screen-space derivatives in uniform control flow so unlit skinned draws skip
             // PBR texture fetches, TBN normal perturbation, GGX BRDF, environment reflection, and point lights.
             val dPosDx = let("dPosDx", dpdx(worldPos))
@@ -355,17 +324,18 @@ private fun skinnedTextured(
             val dUvDx = let("dUvDx", dpdx(uv))
             val dUvDy = let("dUvDy", dpdy(uv))
             val texColor = let("texColor", textureSampleGrad(baseColorTexture, baseColorSampler, uv, dUvDx, dUvDy))
-            val alpha = let("alpha", texColor.a * tint.w)
-            val stored = let("stored", texColor.rgb * color * tint.xyz)
+            val vertexRgb = varyings.vertexRgb
+            val alpha = let("alpha", varyings.tintedAlpha(texColor.a, tint.w))
+            val stored = let("stored", texColor.rgb * vertexRgb * tint.xyz)
             val cameraPosition = frame.value("cameraPosition")
 
-            val materialUnlit = pbrFactors.w gt UNLIT_THRESHOLD.lit
+            val materialUnlit = skinnedMaterialUnlit(pbrFactors, instanced)
             val noDebugView = toU32(debug.view.w + 0.5f.lit) eq 0u.lit
             val skipLit = materialUnlit and noDebugView
             val needsLit = select(1u.lit, 0u.lit, skipLit) eq 1u.lit
             val finalColor = variable("finalColor", vec4(0f.lit))
 
-            val localDepositPos = worldPos - (model * vec4(0f.lit, 0f.lit, 0f.lit, 1f.lit)).xyz
+            val localDepositPos = varyings.localDepositPos(model, includeSurfaceDeposit)
             iff(skipLit) {
                 val unlitRgb = variable("unlitRgb", stored)
                 val unlitN = let("unlitN", normalize(normal))
@@ -391,7 +361,7 @@ private fun skinnedTextured(
                     srgbToLinear(textureSampleGrad(emissiveTexture, baseColorSampler, uv, dUvDx, dUvDy).rgb),
                 )
 
-                val albedo = variable("albedo", srgbToLinear(texColor.rgb) * color * tint.xyz)
+                val albedo = variable("albedo", srgbToLinear(texColor.rgb) * vertexRgb * tint.xyz)
                 val metallic = variable("metallic", clamp(mrSample.b * pbrFactors.x, 0f.lit, 1f.lit))
                 val roughness = variable("roughness", clamp(mrSample.g * pbrFactors.y, minRoughness, 1f.lit))
                 val emissive = let("emissive", emissiveMask * glow.xyz)
@@ -464,7 +434,7 @@ private fun skinnedTextured(
                     assign(shadedRgb, displayTransform.unlit(unlitReflected))
                 }
                 val shaded = vec4(shadedRgb, alpha)
-                val debugColor = let("debugColor", skinnedDebugColor(debug, debugVaryings, n, stored, displayTransform, exposure, shaded))
+                val debugColor = let("debugColor", skinnedDebugColor(debug, varyings.debug, n, stored, displayTransform, exposure, shaded))
                 assign(finalColor, debugColor)
             }
 
@@ -615,3 +585,17 @@ fun skinnedTexturedSolidShader(includeSurfaceDeposit: Boolean): AslShaderDefinit
 /** Shader definition for instanced and skinned skeletal mesh rendering with shadows. */
 val SkinnedInstancedShader: AslShaderDefinition =
     meshVariant("skinned_instanced", instanced = true, skinned = true)
+
+/** Shader definition for instanced textured skinned skeletal mesh rendering (`PositionNormalColorUvSkin`). */
+val SkinnedInstancedTexturedShader: AslShaderDefinition = skinnedTextured(instanced = true)
+
+/** [SkinnedInstancedTexturedShader] with optional dynamic surface-deposit math. */
+fun skinnedInstancedTexturedShader(includeSurfaceDeposit: Boolean): AslShaderDefinition =
+    skinnedTextured(instanced = true, includeSurfaceDeposit = includeSurfaceDeposit)
+
+/** Discard-free opaque companion of [SkinnedInstancedTexturedShader]. */
+val SkinnedInstancedTexturedSolidShader: AslShaderDefinition = skinnedTextured(instanced = true, allowDiscard = false)
+
+/** [SkinnedInstancedTexturedSolidShader] with optional dynamic surface-deposit math. */
+fun skinnedInstancedTexturedSolidShader(includeSurfaceDeposit: Boolean): AslShaderDefinition =
+    skinnedTextured(instanced = true, allowDiscard = false, includeSurfaceDeposit = includeSurfaceDeposit)

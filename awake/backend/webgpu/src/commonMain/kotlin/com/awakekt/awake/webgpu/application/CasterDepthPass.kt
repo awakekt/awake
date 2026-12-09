@@ -204,10 +204,12 @@ private suspend fun buildWebGpuInstancedFormatPipelines(
     plan: RenderPlan,
     builder: WebGpuDepthPipelineBuilder,
 ): Map<VertexFormat, DepthOnlyPipeline> = buildMap {
-    plan.scenePipelines.filter { it.key is PipelineKey.InstancedFormat }.forEach { scenePipeline ->
-        val shaders = scenePipeline.depthShaders ?: return@forEach
-        put(scenePipeline.vertexFormat, builder.build(shaders, scenePipeline.vertexFormat, PipelineVariant.Instanced))
-    }
+    plan.scenePipelines
+        .filter { it.key is PipelineKey.InstancedFormat || it.key == PipelineKey.SkinnedInstanced }
+        .forEach { scenePipeline ->
+            val shaders = scenePipeline.depthShaders ?: return@forEach
+            put(scenePipeline.vertexFormat, builder.build(shaders, scenePipeline.vertexFormat, PipelineVariant.Instanced))
+        }
 }
 
 private suspend fun buildWebGpuVariantPipelines(

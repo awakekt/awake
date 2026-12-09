@@ -51,6 +51,9 @@ object PackShaderSets {
     /** Shadow depth pass shader set for instanced skinned skeletal meshes. */
     val SkinnedInstancedShadowDepth = aslShaderSet(SkinnedInstancedShadowDepthShader)
 
+    /** Shadow depth pass shader set for instanced skinned textured skeletal meshes. */
+    val SkinnedInstancedTexturedShadowDepth = aslShaderSet(SkinnedInstancedTexturedShadowDepthShader)
+
     /** Shadow depth pass shader set for skinned skeletal meshes. */
     val SkinnedShadowDepth = aslShaderSet(SkinnedShadowDepthShader)
 
@@ -71,6 +74,9 @@ object PackShaderSets {
 
     /** A masked textured skinned mesh's caster: map `DepthRenderKey(Skinned, Masked)` to it. */
     val SkinnedMaskedTexturedShadowDepth = aslShaderSet(SkinnedMaskedTexturedDepthShader)
+
+    /** A masked textured skinned-instanced mesh's caster: map `DepthRenderKey(SkinnedInstanced, Masked)` to it. */
+    val SkinnedInstancedMaskedTexturedShadowDepth = aslShaderSet(SkinnedInstancedMaskedTexturedDepthShader)
 
     /** Diffuse textured static mesh shader set with lighting and shadows. */
     val Textured = aslShaderSet(::texturedShader).withSolidOpaque(aslShaderSet(::texturedSolidShader))
@@ -138,6 +144,18 @@ object PackShaderSets {
     /** [SkinnedInstanced] without procedural surface-deposit Simplex noise. */
     val SkinnedInstancedNoDeposit = aslShaderSet { skinnedInstancedLitShadowShader(it, includeSurfaceDeposit = false) }
         .withSolidOpaque(aslShaderSet { skinnedInstancedLitShadowSolidShader(it, includeSurfaceDeposit = false) })
+
+    /** Instanced skinned textured skeletal mesh shader set (`PositionNormalColorUvSkin`) with PBR lighting. */
+    val SkinnedInstancedTextured = aslShaderSet(SkinnedInstancedTexturedShader)
+        .withSolidOpaque(aslShaderSet(SkinnedInstancedTexturedSolidShader))
+
+    /** [SkinnedInstancedTextured] without procedural surface-deposit Simplex noise. */
+    val SkinnedInstancedTexturedNoDeposit = aslShaderSet(skinnedInstancedTexturedShader(includeSurfaceDeposit = false))
+        .withSolidOpaque(aslShaderSet(skinnedInstancedTexturedSolidShader(includeSurfaceDeposit = false)))
+
+    /** Lean mobile instanced skinned textured mesh shader set (1 albedo fetch, no TBN/PBR fetches, no deposit noise). */
+    val SkinnedInstancedTexturedSimpleLit = aslShaderSet(skinnedInstancedSimpleLitTexturedShader(includeSurfaceDeposit = false))
+        .withSolidOpaque(aslShaderSet(skinnedInstancedSimpleLitTexturedSolidShader(includeSurfaceDeposit = false)))
 
     /** Procedural gradient skybox shader set with celestial bodies. */
     val Skybox = aslShaderSet(SkyboxShader)

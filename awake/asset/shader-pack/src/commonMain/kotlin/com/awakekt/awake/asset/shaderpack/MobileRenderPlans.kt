@@ -64,6 +64,8 @@ private val MobileShadersNoDeposit: Map<ShaderSet, ShaderSet> by lazy {
         PackShaderSets.InstancedTexturedTintedNoDeposit to PackShaderSets.InstancedTexturedTintedSimpleLit,
         PackShaderSets.SkinnedTextured to PackShaderSets.SkinnedTexturedSimpleLit,
         PackShaderSets.SkinnedTexturedNoDeposit to PackShaderSets.SkinnedTexturedSimpleLit,
+        PackShaderSets.SkinnedInstancedTextured to PackShaderSets.SkinnedInstancedTexturedSimpleLit,
+        PackShaderSets.SkinnedInstancedTexturedNoDeposit to PackShaderSets.SkinnedInstancedTexturedSimpleLit,
         PackShaderSets.LitShadow to PackShaderSets.LitShadowNoDeposit,
         PackShaderSets.Instanced to PackShaderSets.InstancedNoDeposit,
         PackShaderSets.Skinned to PackShaderSets.SkinnedNoDeposit,
@@ -81,6 +83,8 @@ private val MobileShadersWithDeposit: Map<ShaderSet, ShaderSet> by lazy {
         PackShaderSets.InstancedTexturedTintedNoDeposit to InstancedTexturedTintedSimpleLitDeposit,
         PackShaderSets.SkinnedTextured to SkinnedTexturedSimpleLitDeposit,
         PackShaderSets.SkinnedTexturedNoDeposit to SkinnedTexturedSimpleLitDeposit,
+        PackShaderSets.SkinnedInstancedTextured to SkinnedInstancedTexturedSimpleLitDeposit,
+        PackShaderSets.SkinnedInstancedTexturedNoDeposit to SkinnedInstancedTexturedSimpleLitDeposit,
     )
 }
 
@@ -90,6 +94,7 @@ private val NoDepositShaders: Map<ShaderSet, ShaderSet> by lazy {
         PackShaderSets.InstancedTextured to PackShaderSets.InstancedTexturedNoDeposit,
         PackShaderSets.InstancedTexturedTinted to PackShaderSets.InstancedTexturedTintedNoDeposit,
         PackShaderSets.SkinnedTextured to PackShaderSets.SkinnedTexturedNoDeposit,
+        PackShaderSets.SkinnedInstancedTextured to PackShaderSets.SkinnedInstancedTexturedNoDeposit,
         PackShaderSets.LitShadow to PackShaderSets.LitShadowNoDeposit,
         PackShaderSets.Instanced to PackShaderSets.InstancedNoDeposit,
         PackShaderSets.Skinned to PackShaderSets.SkinnedNoDeposit,
@@ -115,4 +120,9 @@ private val InstancedTexturedTintedSimpleLitDeposit: ShaderSet by lazy {
 private val SkinnedTexturedSimpleLitDeposit: ShaderSet by lazy {
     aslShaderSet(skinnedSimpleLitTexturedShader(includeSurfaceDeposit = true))
         .withSolidOpaque(aslShaderSet(skinnedSimpleLitTexturedSolidShader(includeSurfaceDeposit = true)))
+}
+
+private val SkinnedInstancedTexturedSimpleLitDeposit: ShaderSet by lazy {
+    aslShaderSet(skinnedInstancedSimpleLitTexturedShader(includeSurfaceDeposit = true))
+        .withSolidOpaque(aslShaderSet(skinnedInstancedSimpleLitTexturedSolidShader(includeSurfaceDeposit = true)))
 }

@@ -112,9 +112,12 @@ internal class DepthPrePassFeature(
     internal fun pipelineFor(kind: DepthCasterKind, format: VertexFormat): DepthOnlyPipeline? {
         val pipeline = when (kind) {
             DepthCasterKind.Ordinary -> formatPipelines[format] ?: depthOnlyPipeline
-            DepthCasterKind.Instanced -> instancedFormatPipelines[format] ?: variantPipelines[kind]
+            DepthCasterKind.Instanced ->
+                instancedFormatPipelines[format]?.takeUnless { format.isSkinned } ?: variantPipelines[kind]
             // A skinned pipeline's own depth shader first; the plan's variant covers the plain format.
             DepthCasterKind.Skinned -> formatPipelines[format] ?: variantPipelines[kind]
+            DepthCasterKind.SkinnedInstanced ->
+                instancedFormatPipelines[format]?.takeIf { format.isSkinned } ?: variantPipelines[kind]
             else -> variantPipelines[kind]
         }
         return pipeline?.takeIf { it.vertexFormat == format }
