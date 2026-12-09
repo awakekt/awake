@@ -54,41 +54,62 @@ import io.ygdrasil.webgpu.VertexState
  * attachment, a [depthFormat] depth attachment only. Takes the caller's shader and vertex layout, so what it
  * renders and from which viewpoint are the caller's business.
  */
-class DepthOnlyPipeline(
-    private val graphicsDevice: GraphicsDevice,
-    shaderCode: ByteArray,
+class DepthOnlyPipeline internal constructor(
+    spec: WebGpuDepthPipelineSpec,
+) {
+    private val graphicsDevice: GraphicsDevice = spec.graphicsDevice
+
     /**
      * The vertex layout this pipeline reads. A caster is drawn through it only when its mesh format
      * matches.
      */
-    val vertexFormat: VertexFormat,
-    vertexEntryPoint: String = "vertexMain",
-    fragmentEntryPoint: String = "fragmentMain",
-    /** One slot per cascade in this pass's own group-1 block -- see Vulkan's twin for why the
-     * cascade matrix cannot live in the per-draw uniform. */
-    cascadeCount: Int = 0,
-    private val variant: PipelineVariant = PipelineVariant.Opaque,
+    val vertexFormat: VertexFormat = spec.vertexFormat
+
+    private val variant: PipelineVariant = spec.variant
+
     /**
      * Which triangle winding this pipeline treats as front-facing; it must agree with the winding
      * of the geometry it renders.
      */
-    val frontFace: FrontFace = FrontFace.CounterClockwise,
-    /** ABI declared by the selected depth shader, carried from the shared shader set. */
-    bindingsByGroup: Map<Int, GroupBindings> = emptyMap(),
-    /** Whether [bindingsByGroup] is authoritative, including an explicitly empty layout. */
-    bindingsMetadataAvailable: Boolean = false,
-    /** Another pipeline's group-0 layout to use as this one's, so that pipeline's bind group
-     * binds here unchanged; null builds group 0 from [bindingsByGroup]. */
-    groupZeroLayout: GPUBindGroupLayout? = null,
-    /**
-     * Whether a pipeline with a cascade block biases its depth against shadow acne. The scene-depth
-     * pass places its casters by a pass matrix too, but feeds raw depth to depth fog: it passes false.
-     */
-    shadowBias: Boolean = true,
+    val frontFace: FrontFace = spec.frontFace
+
     /** The depth format of the target this pipeline draws into: its `DepthTarget.textureFormat`.
      * WebGPU rejects a pass whose attachment differs from the pipeline's (#1709). */
-    val depthFormat: GPUTextureFormat = GPUTextureFormat.Depth32Float,
-) {
+    val depthFormat: GPUTextureFormat = spec.depthFormat
+
+    constructor(
+        graphicsDevice: GraphicsDevice,
+        shaderCode: ByteArray,
+        vertexFormat: VertexFormat,
+        vertexEntryPoint: String = "vertexMain",
+        fragmentEntryPoint: String = "fragmentMain",
+        cascadeCount: Int = 0,
+        variant: PipelineVariant = PipelineVariant.Opaque,
+        frontFace: FrontFace = FrontFace.CounterClockwise,
+        bindingsByGroup: Map<Int, GroupBindings> = emptyMap(),
+        bindingsMetadataAvailable: Boolean = false,
+        groupZeroLayout: GPUBindGroupLayout? = null,
+        shadowBias: Boolean = true,
+        depthFormat: GPUTextureFormat = GPUTextureFormat.Depth32Float,
+    ) : this(
+        WebGpuDepthPipelineSpec(
+            graphicsDevice = graphicsDevice,
+            shaderCode = shaderCode,
+            vertexFormat = vertexFormat,
+            vertexEntryPoint = vertexEntryPoint,
+            fragmentEntryPoint = fragmentEntryPoint,
+            cascadeCount = cascadeCount,
+            variant = variant,
+            frontFace = frontFace,
+            bindingsByGroup = bindingsByGroup,
+            bindingsMetadataAvailable = bindingsMetadataAvailable,
+            groupZeroLayout = groupZeroLayout,
+            shadowBias = shadowBias,
+            depthFormat = depthFormat,
+            sharedCascadeBuffers = null,
+        ),
+    )
+
     /**
      * What this pipeline binds, group by group. A scene caster's material group always holds the
      * frame block's binding, read or not: one material group per draw serves the shadow, the
@@ -97,7 +118,7 @@ class DepthOnlyPipeline(
      * its feature gave it.
      */
     private val groups: Map<Int, GroupBindings> =
-        if (groupZeroLayout == null) bindingsByGroup.withFrameBlockInMaterialGroup() else bindingsByGroup
+        if (spec.groupZeroLayout == null) spec.bindingsByGroup.withFrameBlockInMaterialGroup() else spec.bindingsByGroup
 
     /** The colorless [depthFormat] render pipeline built from the caller's shader. */
     val pipeline: GPURenderPipeline
@@ -109,29 +130,31 @@ class DepthOnlyPipeline(
      */
     val handle: WebGpuPipelineHandle
 
+    /** The [DepthPrePassFeature] that owns this pipeline, for O(1) ownership checks on pre-resolved draws. */
+    internal var ownerFeature: DepthPrePassFeature? = null
+
     private val device = graphicsDevice.wgpuContext.device
 
     /** Whether this pipeline's shader declares the pass-scoped cascade block. `scene_depth`
      * renders once from the camera and declares none -- and asking wgpu for the layout of a group
      * a shader never declared aborts the process rather than returning an error. */
-    val hasCascadeBlock: Boolean = cascadeCount > 0 && SHADOW_CASCADE_PASS_GROUP in groups
+    val hasCascadeBlock: Boolean = spec.cascadeCount > 0 && SHADOW_CASCADE_PASS_GROUP in groups
 
-    /** One uniform buffer per declared cascade, written per frame. A count without a matching
-     * metadata group is treated as a construction mismatch and does not allocate unreachable
-     * buffers or later request a nonexistent bind-group layout. */
-    private val cascadeBuffers: List<GPUBuffer> = List(if (hasCascadeBlock) cascadeCount else 0) {
-        device.createBuffer(
-            BufferDescriptor(
-                size = (CascadePassUniformLayout.total * Float.SIZE_BYTES).toULong(),
-                usage = GPUBufferUsage.Uniform or GPUBufferUsage.CopyDst,
-            ),
-        )
+    private val ownsCascadeBuffers: Boolean = hasCascadeBlock && spec.sharedCascadeBuffers == null
+
+    /** One uniform buffer per declared cascade, shared across a depth pass when provided or owned
+     * privately by standalone callers. */
+    internal val cascadeUniforms: CascadeUniformBuffers? = if (!hasCascadeBlock) {
+        null
+    } else {
+        spec.sharedCascadeBuffers ?: CascadeUniformBuffers(graphicsDevice, spec.cascadeCount)
     }
 
     private var cascadeBindGroupsBuilt = false
     private val cascadeBindGroups: List<WebGpuBindGroupHandle> by lazy {
         cascadeBindGroupsBuilt = true
-        cascadeBuffers.map { buffer ->
+        val buffers = cascadeUniforms?.buffers.orEmpty()
+        buffers.map { buffer ->
             WebGpuBindGroupHandle(
                 device.createBindGroupReleasingLayout(
                     BindGroupDescriptor(
@@ -192,7 +215,7 @@ class DepthOnlyPipeline(
         // This shader's own group 0, which may use fewer of the material's textures than a scene
         // pipeline declares; a group with more entries than its layout is invalid.
         val declared = groups[0] ?: GroupBindings.StandardMaterial
-        return WebGpuBindGroupHandle(material.bindGroupFor(pipeline, uniformBuffer, declared))
+        return material.drawBindingFor(pipeline, uniformBuffer, declared, edges = false)
     }
 
     /**
@@ -220,151 +243,215 @@ class DepthOnlyPipeline(
     /** [cascade]'s bind group, to bind at group 1 while rendering it. */
     fun cascadeBinding(cascade: Int): MaterialBinding = cascadeBindGroups[cascade]
 
-    // What each cascade's buffer holds, so a matrix it already holds is not written again.
-    private val cascadeWritten = Array(cascadeBuffers.size) { FloatArray(MATRIX_FLOATS) }
-    private val cascadeHolds = BooleanArray(cascadeBuffers.size)
-
     /**
      * Writes [viewProjection] as the matrix [cascade] renders with; a no-op without a block, and when
      * the buffer already holds it. A still frame draws its cascades with the matrices of the last
      * one, and each write builds a staging buffer: every cascade of every depth pipeline, every frame.
      */
     fun writeCascade(cascade: Int, viewProjection: Mat4) {
-        val buffer = cascadeBuffers.getOrNull(cascade) ?: return
-        val data = viewProjection.data
-        val written = cascadeWritten[cascade]
-        if (cascadeHolds[cascade] && data.contentEquals(written)) return
-        written.putFloats(0, data)
-        cascadeHolds[cascade] = true
-        device.queue.writeBufferFloats(buffer, 0uL, data)
+        cascadeUniforms?.writeCascade(cascade, viewProjection)
     }
 
     init {
-        check(bindingsMetadataAvailable) {
-            "WebGPU DepthOnlyPipeline requires explicit shader binding metadata; " +
-                "declare bindingsByGroup on the shared depth shader definition."
-        }
-        val device = graphicsDevice.wgpuContext.device
-        val wgslSource = shaderCode.decodeToString()
-        val shaderModule = device.createShaderModule(ShaderModuleDescriptor(code = wgslSource))
+        var initialized = false
+        try {
+            check(spec.bindingsMetadataAvailable) {
+                "WebGPU DepthOnlyPipeline requires explicit shader binding metadata; " +
+                    "declare bindingsByGroup on the shared depth shader definition."
+            }
+            val wgslSource = spec.shaderCode.decodeToString()
+            val shaderModule = device.createShaderModule(ShaderModuleDescriptor(code = wgslSource))
 
-        val vertexBuffers = mutableListOf<VertexBufferLayout>()
-        if (vertexFormat.attributes.isNotEmpty()) {
-            vertexBuffers += VertexBufferLayout(
-                arrayStride = vertexFormat.strideBytes.toULong(),
-                attributes = vertexFormat.entries.map { (attribute, offsetBytes) ->
-                    VertexAttribute(
-                        shaderLocation = attribute.location.toUInt(),
-                        offset = offsetBytes.toULong(),
-                        format = attribute.format.toGpuVertexFormat(),
-                    )
-                },
-            )
-        }
-        if (variant.instanced) {
-            val firstLocation = (vertexFormat.attributes.maxOfOrNull { it.location } ?: -1) + 1
-            vertexBuffers += VertexBufferLayout(
-                arrayStride = (4 * 4 * Float.SIZE_BYTES).toULong(),
-                stepMode = GPUVertexStepMode.Instance,
-                attributes = (0 until 4).map { row ->
-                    VertexAttribute(
-                        shaderLocation = (firstLocation + row).toUInt(),
-                        offset = (row * 4 * Float.SIZE_BYTES).toULong(),
-                        format = GPUVertexFormat.Float32x4,
-                    )
-                },
-            )
-            if (variant.instanceAlpha) {
+            val vertexBuffers = mutableListOf<VertexBufferLayout>()
+            if (vertexFormat.attributes.isNotEmpty()) {
                 vertexBuffers += VertexBufferLayout(
-                    arrayStride = (4 * Float.SIZE_BYTES).toULong(),
-                    stepMode = GPUVertexStepMode.Instance,
-                    attributes = listOf(
+                    arrayStride = vertexFormat.strideBytes.toULong(),
+                    attributes = vertexFormat.entries.map { (attribute, offsetBytes) ->
                         VertexAttribute(
-                            shaderLocation = (firstLocation + 4).toUInt(),
-                            offset = 0uL,
+                            shaderLocation = attribute.location.toUInt(),
+                            offset = offsetBytes.toULong(),
+                            format = attribute.format.toGpuVertexFormat(),
+                        )
+                    },
+                )
+            }
+            if (variant.instanced) {
+                val firstLocation = (vertexFormat.attributes.maxOfOrNull { it.location } ?: -1) + 1
+                vertexBuffers += VertexBufferLayout(
+                    arrayStride = (4 * 4 * Float.SIZE_BYTES).toULong(),
+                    stepMode = GPUVertexStepMode.Instance,
+                    attributes = (0 until 4).map { row ->
+                        VertexAttribute(
+                            shaderLocation = (firstLocation + row).toUInt(),
+                            offset = (row * 4 * Float.SIZE_BYTES).toULong(),
                             format = GPUVertexFormat.Float32x4,
-                        ),
-                    ),
+                        )
+                    },
                 )
-            }
-            if (variant.instanceFrame) {
-                vertexBuffers += VertexBufferLayout(
-                    arrayStride = Float.SIZE_BYTES.toULong(),
-                    stepMode = GPUVertexStepMode.Instance,
-                    attributes = listOf(
-                        VertexAttribute(
-                            shaderLocation = (firstLocation + 5).toUInt(),
-                            offset = 0uL,
-                            format = GPUVertexFormat.Float32,
+                if (variant.instanceAlpha) {
+                    vertexBuffers += VertexBufferLayout(
+                        arrayStride = (4 * Float.SIZE_BYTES).toULong(),
+                        stepMode = GPUVertexStepMode.Instance,
+                        attributes = listOf(
+                            VertexAttribute(
+                                shaderLocation = (firstLocation + 4).toUInt(),
+                                offset = 0uL,
+                                format = GPUVertexFormat.Float32x4,
+                            ),
                         ),
-                    ),
-                )
+                    )
+                }
+                if (variant.instanceFrame) {
+                    vertexBuffers += VertexBufferLayout(
+                        arrayStride = Float.SIZE_BYTES.toULong(),
+                        stepMode = GPUVertexStepMode.Instance,
+                        attributes = listOf(
+                            VertexAttribute(
+                                shaderLocation = (firstLocation + 5).toUInt(),
+                                offset = 0uL,
+                                format = GPUVertexFormat.Float32,
+                            ),
+                        ),
+                    )
+                }
             }
-        }
 
-        val layout = device.createAwakePipelineLayout(groups, groupZeroLayout)
-        // The pipeline holds what it needs of the module and layout; their own handles end here.
-        pipeline = try {
-            device.createRenderPipeline(
-                RenderPipelineDescriptor(
-                    layout = layout,
-                    vertex = VertexState(
-                        module = shaderModule,
-                        entryPoint = vertexEntryPoint,
-                        buffers = vertexBuffers,
+            val layout = device.createAwakePipelineLayout(groups, spec.groupZeroLayout)
+            // The pipeline holds what it needs of the module and layout; their own handles end here.
+            pipeline = try {
+                device.createRenderPipeline(
+                    RenderPipelineDescriptor(
+                        layout = layout,
+                        vertex = VertexState(
+                            module = shaderModule,
+                            entryPoint = spec.vertexEntryPoint,
+                            buffers = vertexBuffers,
+                        ),
+                        fragment = FragmentState(
+                            module = shaderModule,
+                            entryPoint = spec.fragmentEntryPoint,
+                            targets = emptyList(),
+                        ),
+                        primitive = PrimitiveState(
+                            cullMode = GPUCullMode.None,
+                            // Mesh geometry is authored counter-clockwise when viewed from its outward-facing side.
+                            frontFace = when (frontFace) {
+                                FrontFace.CounterClockwise -> GPUFrontFace.CCW
+                                FrontFace.Clockwise -> GPUFrontFace.CW
+                            },
+                            // The light-space pass clamps depth where the device can, as Vulkan's twin
+                            // does with depthClampEnable: a caster in front of a cascade's near plane is
+                            // flattened onto it instead of clipped. Elsewhere the scene compiler pulls the
+                            // near plane back instead (`GpuDrawPreparer.clampsShadowDepth`).
+                            unclippedDepth = hasCascadeBlock && spec.shadowBias && graphicsDevice.unclippedDepth,
+                        ),
+                        // Bias only the cascade (light-space) pass -- same reasoning and constants as
+                        // Vulkan's twin: the scene-depth pass feeds depth_fog, which reads raw depth.
+                        depthStencil = DepthStencilState(
+                            format = depthFormat,
+                            depthWriteEnabled = true,
+                            depthCompare = GPUCompareFunction.LessEqual,
+                            stencilFront = StencilFaceState(),
+                            stencilBack = StencilFaceState(),
+                            depthBias = if (hasCascadeBlock && spec.shadowBias) SHADOW_DEPTH_BIAS_CONSTANT.toInt() else 0,
+                            depthBiasSlopeScale = if (hasCascadeBlock && spec.shadowBias) SHADOW_DEPTH_BIAS_SLOPE else 0f,
+                        ),
                     ),
-                    fragment = FragmentState(
-                        module = shaderModule,
-                        entryPoint = fragmentEntryPoint,
-                        targets = emptyList(),
-                    ),
-                    primitive = PrimitiveState(
-                        cullMode = GPUCullMode.None,
-                        // Mesh geometry is authored counter-clockwise when viewed from its outward-facing side.
-                        frontFace = when (frontFace) {
-                            FrontFace.CounterClockwise -> GPUFrontFace.CCW
-                            FrontFace.Clockwise -> GPUFrontFace.CW
-                        },
-                        // The light-space pass clamps depth where the device can, as Vulkan's twin
-                        // does with depthClampEnable: a caster in front of a cascade's near plane is
-                        // flattened onto it instead of clipped. Elsewhere the scene compiler pulls the
-                        // near plane back instead (`GpuDrawPreparer.clampsShadowDepth`).
-                        unclippedDepth = hasCascadeBlock && shadowBias && graphicsDevice.unclippedDepth,
-                    ),
-                    // Bias only the cascade (light-space) pass -- same reasoning and constants as
-                    // Vulkan's twin: the scene-depth pass feeds depth_fog, which reads raw depth.
-                    depthStencil = DepthStencilState(
-                        format = depthFormat,
-                        depthWriteEnabled = true,
-                        depthCompare = GPUCompareFunction.LessEqual,
-                        stencilFront = StencilFaceState(),
-                        stencilBack = StencilFaceState(),
-                        depthBias = if (hasCascadeBlock && shadowBias) SHADOW_DEPTH_BIAS_CONSTANT.toInt() else 0,
-                        depthBiasSlopeScale = if (hasCascadeBlock && shadowBias) SHADOW_DEPTH_BIAS_SLOPE else 0f,
-                    ),
-                ),
+                )
+            } finally {
+                layout.close()
+                shaderModule.close()
+            }
+            handle = WebGpuPipelineHandle(
+                pipeline,
+                hasGroupZeroBindings = !spec.bindingsMetadataAvailable || 0 in groups,
+                bindingsByGroup = groups,
+                depthOwner = this,
             )
+            initialized = true
         } finally {
-            layout.close()
-            shaderModule.close()
+            if (!initialized && ownsCascadeBuffers) cascadeUniforms?.destroy()
         }
-        handle = WebGpuPipelineHandle(
-            pipeline,
-            hasGroupZeroBindings = !bindingsMetadataAvailable || 0 in groups,
-            bindingsByGroup = groups,
-        )
     }
 
-    /** Closes the cached bind groups, then the per-cascade uniform buffers, then the pipeline. */
+    /** Closes the cached bind groups, then owned per-cascade uniform buffers, then the pipeline. */
     fun destroy() {
         if (cascadeBindGroupsBuilt) cascadeBindGroups.forEach { it.bindGroup.close() }
         materialBindGroups.values.forEach { it.bindGroup.close() }
         paletteBindGroups.values.forEach { it.bindGroup.close() }
         materialBindGroups.clear()
         paletteBindGroups.clear()
-        cascadeBuffers.forEach { it.close() }
+        if (ownsCascadeBuffers) cascadeUniforms?.destroy()
         pipeline.close()
     }
+}
+
+/** Configuration for constructing an internal WebGPU [DepthOnlyPipeline] with optional shared cascades. */
+internal class WebGpuDepthPipelineSpec(
+    val graphicsDevice: GraphicsDevice,
+    val shaderCode: ByteArray,
+    val vertexFormat: VertexFormat,
+    val vertexEntryPoint: String = "vertexMain",
+    val fragmentEntryPoint: String = "fragmentMain",
+    val cascadeCount: Int = 0,
+    val variant: PipelineVariant = PipelineVariant.Opaque,
+    val frontFace: FrontFace = FrontFace.CounterClockwise,
+    val bindingsByGroup: Map<Int, GroupBindings> = emptyMap(),
+    val bindingsMetadataAvailable: Boolean = false,
+    val groupZeroLayout: GPUBindGroupLayout? = null,
+    val shadowBias: Boolean = true,
+    val depthFormat: GPUTextureFormat = GPUTextureFormat.Depth32Float,
+    val sharedCascadeBuffers: CascadeUniformBuffers? = null,
+)
+
+/**
+ * Pass-scoped cascade uniform buffers shared across every [DepthOnlyPipeline] in a depth pass so
+ * one `queue.writeBuffer` upload per active cascade serves all caster variants.
+ */
+internal class CascadeUniformBuffers(
+    graphicsDevice: GraphicsDevice,
+    val cascadeCount: Int,
+) {
+    private val device = graphicsDevice.wgpuContext.device
+
+    val buffers: List<GPUBuffer> = List(cascadeCount) {
+        device.createBuffer(
+            BufferDescriptor(
+                size = (CascadePassUniformLayout.total * Float.SIZE_BYTES).toULong(),
+                usage = GPUBufferUsage.Uniform or GPUBufferUsage.CopyDst,
+            ),
+        )
+    }
+
+    // What each cascade's buffer holds, so a matrix it already holds is not written again.
+    private val cascadeWritten = Array(cascadeCount) { FloatArray(CascadePassUniformLayout.total) }
+    private val cascadeHolds = BooleanArray(cascadeCount)
+
+    /** Actual `writeBufferFloats` uploads issued over this buffer set's lifetime, for tests. */
+    var writes: Long = 0L
+        private set
+
+    fun writeCascade(cascade: Int, viewProjection: Mat4) {
+        val buffer = buffers.getOrNull(cascade) ?: return
+        val data = viewProjection.data
+        val written = cascadeWritten[cascade]
+        if (cascadeHolds[cascade] && floatsBitEqual(data, written)) return
+        written.putFloats(0, data)
+        cascadeHolds[cascade] = true
+        writes += 1L
+        device.queue.writeBufferFloats(buffer, 0uL, data)
+    }
+
+    fun destroy() {
+        buffers.forEach { it.close() }
+    }
+}
+
+private fun floatsBitEqual(a: FloatArray, b: FloatArray): Boolean {
+    if (a.size != b.size) return false
+    var index = 0
+    while (index < a.size && a[index].toRawBits() == b[index].toRawBits()) index += 1
+    return index == a.size
 }
 
 /** [this] with the frame block's binding in group 0, where group 0 exists and lacks it. */
@@ -378,5 +465,3 @@ private fun Map<Int, GroupBindings>.withFrameBlockInMaterialGroup(): Map<Int, Gr
     )
     return this + (0 to GroupBindings(material.entries + frame))
 }
-
-private const val MATRIX_FLOATS = 16

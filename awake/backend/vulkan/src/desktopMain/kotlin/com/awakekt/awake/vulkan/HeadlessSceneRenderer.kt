@@ -31,10 +31,12 @@ import com.awakekt.awake.vulkan.enums.VkPolygonMode
 import com.awakekt.awake.vulkan.gen.VulkanDescriptors
 import com.awakekt.awake.vulkan.handles.DescriptorSetLayoutHandle
 import com.awakekt.awake.vulkan.material.Material
+import com.awakekt.awake.vulkan.pipeline.CascadeUniformSlots
 import com.awakekt.awake.vulkan.pipeline.DepthOnlyPipeline
 import com.awakekt.awake.vulkan.pipeline.DepthPrePassFeature
 import com.awakekt.awake.vulkan.pipeline.PipelineTable
 import com.awakekt.awake.vulkan.pipeline.RenderPipeline
+import com.awakekt.awake.vulkan.pipeline.VulkanDepthPipelineSpec
 import com.awakekt.awake.vulkan.pipeline.VulkanLinePass
 import com.awakekt.awake.vulkan.pipeline.VulkanPipelineFactory
 import com.awakekt.awake.vulkan.pipeline.VulkanUiPass
@@ -212,138 +214,7 @@ fun vulkanHeadlessScene(width: Int, height: Int): HeadlessRenderSession {
         fragmentEntryPoint = "fragmentMain",
         variant = PipelineVariant.AlphaBlendedParticle,
     )
-    val depthPrePass = DepthPrePassFeature(
-        depthTarget,
-        DepthOnlyPipeline(
-            graphicsDevice = graphicsDevice,
-            renderPass = depthTarget.renderPass,
-            descriptorSetLayout = descriptorSetLayout,
-            shaders = runBlocking { spirvPair(PackShaderSets.ShadowDepth) },
-            vertexFormat = VertexFormat.PositionNormalColor,
-            targetSize = depthTarget.size,
-            vertexEntryPoint = "vertexMain",
-            fragmentEntryPoint = "fragmentMain",
-            cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-            framesInFlight = FRAMES_IN_FLIGHT,
-            variant = PipelineVariant.Opaque,
-            extraDescriptorSetLayouts = emptyList(),
-            shadowBias = true,
-            hasFragmentStage = false,
-        ),
-        // As VulkanEngine builds it when a render plan opts particles into shadows.
-        variantPipelines = mapOf(
-            DepthCasterKind.Particle to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                renderPass = depthTarget.renderPass,
-                descriptorSetLayout = descriptorSetLayout,
-                shaders = runBlocking { spirvPair(PackShaderSets.ParticleShadowDepth) },
-                vertexFormat = VertexFormat.PositionUv,
-                targetSize = depthTarget.size,
-                vertexEntryPoint = "vertexMain",
-                fragmentEntryPoint = "fragmentMain",
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = FRAMES_IN_FLIGHT,
-                variant = PipelineVariant.AlphaBlendedParticle,
-                extraDescriptorSetLayouts = emptyList(),
-                shadowBias = true,
-                hasFragmentStage = false,
-            ),
-        ),
-        // As VulkanEngine builds it: every other opaque scene format casts through the same shader.
-        formatPipelines = mapOf(
-            VertexFormat.PositionNormalColorUv to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                renderPass = depthTarget.renderPass,
-                descriptorSetLayout = descriptorSetLayout,
-                shaders = runBlocking { spirvPair(PackShaderSets.ShadowDepth) },
-                vertexFormat = VertexFormat.PositionNormalColorUv,
-                targetSize = depthTarget.size,
-                vertexEntryPoint = "vertexMain",
-                fragmentEntryPoint = "fragmentMain",
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = FRAMES_IN_FLIGHT,
-                variant = PipelineVariant.Opaque,
-                extraDescriptorSetLayouts = emptyList(),
-                shadowBias = true,
-                hasFragmentStage = false,
-            ),
-            // As VulkanEngine builds a skinned pipeline that names its depth shader.
-            VertexFormat.PositionNormalColorUvSkin to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                renderPass = depthTarget.renderPass,
-                descriptorSetLayout = descriptorSetLayout,
-                shaders = runBlocking { spirvPair(PackShaderSets.SkinnedTexturedShadowDepth) },
-                vertexFormat = VertexFormat.PositionNormalColorUvSkin,
-                targetSize = depthTarget.size,
-                vertexEntryPoint = "vertexMain",
-                fragmentEntryPoint = "fragmentMain",
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = FRAMES_IN_FLIGHT,
-                variant = PipelineVariant.Opaque,
-                extraDescriptorSetLayouts = emptyList(),
-                shadowBias = true,
-                hasFragmentStage = false,
-            ),
-        ),
-        keyedVariantPipelines = mapOf(
-            DepthRenderKey(DepthCasterKind.Ordinary, AlphaMode.Masked) to DepthOnlyPipeline(
-                graphicsDevice,
-                depthTarget.renderPass,
-                descriptorSetLayout,
-                runBlocking { spirvPair(PackShaderSets.MaskedTexturedShadowDepth) },
-                VertexFormat.PositionNormalColorUv,
-                depthTarget.size,
-                vertexEntryPoint = "vertexMain",
-                fragmentEntryPoint = "fragmentMain",
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = FRAMES_IN_FLIGHT,
-            ),
-            DepthRenderKey(DepthCasterKind.Skinned, AlphaMode.Masked) to DepthOnlyPipeline(
-                graphicsDevice,
-                depthTarget.renderPass,
-                descriptorSetLayout,
-                runBlocking { spirvPair(PackShaderSets.SkinnedMaskedTexturedShadowDepth) },
-                VertexFormat.PositionNormalColorUvSkin,
-                depthTarget.size,
-                vertexEntryPoint = "vertexMain",
-                fragmentEntryPoint = "fragmentMain",
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = FRAMES_IN_FLIGHT,
-            ),
-            // As a project plan declares it: folded copies of cut-out foliage cast through their alpha.
-            DepthRenderKey(DepthCasterKind.Instanced, AlphaMode.Masked) to DepthOnlyPipeline(
-                graphicsDevice,
-                depthTarget.renderPass,
-                descriptorSetLayout,
-                runBlocking { spirvPair(PackShaderSets.InstancedMaskedTexturedShadowDepth) },
-                VertexFormat.PositionNormalColorUv,
-                depthTarget.size,
-                vertexEntryPoint = "vertexMain",
-                fragmentEntryPoint = "fragmentMain",
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = FRAMES_IN_FLIGHT,
-                variant = PipelineVariant.Instanced,
-            ),
-        ),
-        instancedFormatPipelines = mapOf(
-            VertexFormat.PositionNormalColorUv to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                renderPass = depthTarget.renderPass,
-                descriptorSetLayout = descriptorSetLayout,
-                shaders = runBlocking { spirvPair(PackShaderSets.InstancedTexturedShadowDepth) },
-                vertexFormat = VertexFormat.PositionNormalColorUv,
-                targetSize = depthTarget.size,
-                vertexEntryPoint = "vertexMain",
-                fragmentEntryPoint = "fragmentMain",
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = FRAMES_IN_FLIGHT,
-                variant = PipelineVariant.Instanced,
-                extraDescriptorSetLayouts = emptyList(),
-                shadowBias = true,
-                hasFragmentStage = false,
-            ),
-        ),
-    )
+    val depthPrePass = buildHeadlessDepthPrePass(graphicsDevice, depthTarget, descriptorSetLayout)
     val linePipeline = LineRenderPipeline(
         graphicsDevice,
         swapchainManager,
@@ -440,4 +311,75 @@ fun vulkanHeadlessScene(width: Int, height: Int): HeadlessRenderSession {
             graphicsDevice.destroy()
         }
     }
+}
+
+private fun buildHeadlessDepthPrePass(
+    graphicsDevice: GraphicsDevice,
+    depthTarget: DepthTarget,
+    descriptorSetLayout: DescriptorSetLayoutHandle,
+): DepthPrePassFeature {
+    val sharedCascades = CascadeUniformSlots(graphicsDevice, MAX_SHADOW_TARGET_LAYERS, FRAMES_IN_FLIGHT)
+    val built = ArrayList<DepthOnlyPipeline>()
+    val builder = HeadlessDepthBuilder(graphicsDevice, depthTarget, descriptorSetLayout, sharedCascades, built)
+    var completed = false
+    return try {
+        val feature = DepthPrePassFeature(
+            depthTarget,
+            builder.build(PackShaderSets.ShadowDepth, VertexFormat.PositionNormalColor),
+            // As VulkanEngine builds it when a render plan opts particles into shadows.
+            variantPipelines = mapOf(
+                DepthCasterKind.Particle to builder.build(PackShaderSets.ParticleShadowDepth, VertexFormat.PositionUv, PipelineVariant.AlphaBlendedParticle),
+            ),
+            // As VulkanEngine builds it: every other opaque scene format casts through the same shader.
+            formatPipelines = mapOf(
+                VertexFormat.PositionNormalColorUv to builder.build(PackShaderSets.ShadowDepth, VertexFormat.PositionNormalColorUv),
+                VertexFormat.PositionNormalColorUvSkin to builder.build(PackShaderSets.SkinnedTexturedShadowDepth, VertexFormat.PositionNormalColorUvSkin),
+            ),
+            keyedVariantPipelines = mapOf(
+                DepthRenderKey(DepthCasterKind.Ordinary, AlphaMode.Masked) to builder.build(PackShaderSets.MaskedTexturedShadowDepth, VertexFormat.PositionNormalColorUv, hasFragmentStage = true),
+                DepthRenderKey(DepthCasterKind.Skinned, AlphaMode.Masked) to builder.build(PackShaderSets.SkinnedMaskedTexturedShadowDepth, VertexFormat.PositionNormalColorUvSkin, hasFragmentStage = true),
+                DepthRenderKey(DepthCasterKind.Instanced, AlphaMode.Masked) to builder.build(PackShaderSets.InstancedMaskedTexturedShadowDepth, VertexFormat.PositionNormalColorUv, PipelineVariant.Instanced, hasFragmentStage = true),
+            ),
+            instancedFormatPipelines = mapOf(
+                VertexFormat.PositionNormalColorUv to builder.build(PackShaderSets.InstancedTexturedShadowDepth, VertexFormat.PositionNormalColorUv, PipelineVariant.Instanced),
+            ),
+            ownedCascadeSlots = sharedCascades,
+        )
+        completed = true
+        feature
+    } finally {
+        if (!completed) {
+            built.forEach(DepthOnlyPipeline::destroy)
+            sharedCascades.destroy()
+        }
+    }
+}
+
+private class HeadlessDepthBuilder(
+    private val graphicsDevice: GraphicsDevice,
+    private val depthTarget: DepthTarget,
+    private val descriptorSetLayout: DescriptorSetLayoutHandle,
+    private val sharedCascades: CascadeUniformSlots,
+    private val built: MutableList<DepthOnlyPipeline>,
+) {
+    fun build(
+        shaders: ShaderSet,
+        format: VertexFormat,
+        variant: PipelineVariant = PipelineVariant.Opaque,
+        hasFragmentStage: Boolean = false,
+    ): DepthOnlyPipeline = DepthOnlyPipeline(
+        VulkanDepthPipelineSpec(
+            graphicsDevice = graphicsDevice,
+            renderPass = depthTarget.renderPass,
+            descriptorSetLayout = descriptorSetLayout,
+            shaders = runBlocking { spirvPair(shaders) },
+            vertexFormat = format,
+            targetSize = depthTarget.size,
+            cascadeCount = MAX_SHADOW_TARGET_LAYERS,
+            framesInFlight = FRAMES_IN_FLIGHT,
+            variant = variant,
+            hasFragmentStage = hasFragmentStage,
+            sharedCascadeSlots = sharedCascades,
+        ),
+    ).also { built += it }
 }

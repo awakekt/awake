@@ -56,10 +56,37 @@ class GraphicsLayerCompositor {
         viewportWidth: Int,
         viewportHeight: Int,
     ): List<UiDrawPrimitive> {
+        val resolved = if (layers.isEmpty()) {
+            if (slots.isNotEmpty()) {
+                slots.values.forEach(Slot::destroy)
+                slots.clear()
+            }
+            primitives.resolve(renderer, emptyMap(), emptyMap())
+        } else {
+            compositeWithLayers(renderer, primitives, layers, font)
+        }
+        images.endFrame()
+        if (!resolved.hasDestinationSampling()) {
+            frameTargets?.destroy()
+            frameTargets = null
+            return resolved
+        }
+        // Split at each blend that samples what is under it, with the clips around it replayed: on the
+        // drawn positions, so no translate range is cut in two or a clip met outside its range.
+        return targetsFor(renderer, viewportWidth, viewportHeight).composite(renderer, resolved.flattened(), font)
+    }
+
+    private fun compositeWithLayers(
+        renderer: Renderer,
+        primitives: List<UiDrawPrimitive>,
+        layers: List<GraphicsLayerFrame>,
+        font: UiFont,
+    ): List<UiDrawPrimitive> {
         val used = HashSet<Int>(layers.size)
         val materials = HashMap<Int, Material>(layers.size)
         val flat = flattenable(primitives, layers)
-        for (layer in layers) {
+        for (index in layers.indices) {
+            val layer = layers[index]
             if (layer.id in flat) continue
             used += layer.id
             val slot = slotFor(renderer, layer)
@@ -73,24 +100,17 @@ class GraphicsLayerCompositor {
                 slot.material
             }
         }
-        slots.entries.removeAll { (id, slot) ->
-            if (id in used) {
-                false
-            } else {
-                slot.destroy()
-                true
+        if (slots.isNotEmpty()) {
+            slots.entries.removeAll { (id, slot) ->
+                if (id in used) {
+                    false
+                } else {
+                    slot.destroy()
+                    true
+                }
             }
         }
-        val resolved = primitives.resolve(renderer, materials, flat)
-        images.endFrame()
-        if (resolved.none { it is UiDrawPrimitive.Texture && it.blendMode.requiresDestinationSampling }) {
-            frameTargets?.destroy()
-            frameTargets = null
-            return resolved
-        }
-        // Split at each blend that samples what is under it, with the clips around it replayed: on the
-        // drawn positions, so no translate range is cut in two or a clip met outside its range.
-        return targetsFor(renderer, viewportWidth, viewportHeight).composite(renderer, resolved.flattened(), font)
+        return primitives.resolve(renderer, materials, flat)
     }
 
     private fun targetsFor(renderer: Renderer, width: Int, height: Int): FrameTargets {
@@ -137,7 +157,7 @@ class GraphicsLayerCompositor {
         for (i in indices) {
             val primitive = this[i]
             if (primitive is UiDrawPrimitive.Texture && primitive.material.isResolvable()) {
-                out.addAll(resolved(primitive, renderer, materials, flat))
+                appendResolved(out, primitive, renderer, materials, flat)
             } else {
                 out += primitive
             }
@@ -145,28 +165,28 @@ class GraphicsLayerCompositor {
         return out
     }
 
-    private fun resolved(
+    private fun appendResolved(
+        out: MutableList<UiDrawPrimitive>,
         primitive: UiDrawPrimitive.Texture,
         renderer: Renderer,
         materials: Map<Int, Material>,
         flat: Map<Int, GraphicsLayerFrame>,
-    ): List<UiDrawPrimitive> = when (val slot = primitive.material) {
-        is GraphicsLayerPlaceholder -> flat[slot.id]?.drawnDirectly(primitive) { directMaterial(renderer, it) }
-            ?: listOf(primitive.copy(material = materials.getValue(slot.id)))
-        is ImageBitmap -> listOf(primitive.copy(material = images.materialFor(renderer, slot, primitive.filterQuality)))
-        else -> listOf(primitive)
-    }
-
-    // Indexed: an iterator is an allocation where nothing removes it, as on wasm.
-    private fun List<UiDrawPrimitive>.anyResolvable(): Boolean {
-        for (i in indices) {
-            val primitive = this[i]
-            if (primitive is UiDrawPrimitive.Texture && primitive.material.isResolvable()) return true
+    ) {
+        when (val slot = primitive.material) {
+            is GraphicsLayerPlaceholder -> {
+                val direct = flat[slot.id]?.drawnDirectly(primitive) { directMaterial(renderer, it) }
+                if (direct != null) {
+                    out.addAll(direct)
+                } else {
+                    out.add(primitive.copy(material = materials.getValue(slot.id)))
+                }
+            }
+            is ImageBitmap -> out.add(
+                primitive.copy(material = images.materialFor(renderer, slot, primitive.filterQuality)),
+            )
+            else -> out.add(primitive)
         }
-        return false
     }
-
-    private fun Any.isResolvable(): Boolean = this is GraphicsLayerPlaceholder || this is ImageBitmap
 
     /**
      * What [picture], drawn straight into the parent, samples. The offscreen pass it replaces
@@ -398,3 +418,22 @@ private fun GraphicsLayerFrame.drawsAsIs(primitive: UiDrawPrimitive): Boolean {
     val inside = minOf(primitive.x, primitive.y) >= 0f && primitive.x + primitive.w <= width && primitive.y + primitive.h <= height
     return plain && inside
 }
+
+// Indexed: an iterator is an allocation where nothing removes it, as on wasm.
+private fun List<UiDrawPrimitive>.anyResolvable(): Boolean {
+    for (i in indices) {
+        val primitive = this[i]
+        if (primitive is UiDrawPrimitive.Texture && primitive.material.isResolvable()) return true
+    }
+    return false
+}
+
+private fun List<UiDrawPrimitive>.hasDestinationSampling(): Boolean {
+    for (i in indices) {
+        val primitive = this[i]
+        if (primitive is UiDrawPrimitive.Texture && primitive.blendMode.requiresDestinationSampling) return true
+    }
+    return false
+}
+
+private fun Any.isResolvable(): Boolean = this is GraphicsLayerPlaceholder || this is ImageBitmap

@@ -12,6 +12,7 @@ import com.awakekt.awake.render.command.GpuShadowCascadeData
 import com.awakekt.awake.render.command.GpuSubPass
 import com.awakekt.awake.render.command.PreparedDraw
 import com.awakekt.awake.render.passes.ContentDepthSource
+import com.awakekt.awake.render.passes.resolvedDepthRenderKey
 import com.awakekt.awake.render.passes.uniforms.SHADOW_CASCADE_PASS_GROUP
 import com.awakekt.awake.render.pipeline.AlphaMode
 import com.awakekt.awake.render.pipeline.BindingLayout
@@ -61,6 +62,7 @@ internal class DepthPrePassFeature(
     private val formatPipelines: Map<VertexFormat, DepthOnlyPipeline> = emptyMap(),
     private val keyedVariantPipelines: Map<DepthRenderKey, DepthOnlyPipeline> = emptyMap(),
     private val instancedFormatPipelines: Map<VertexFormat, DepthOnlyPipeline> = emptyMap(),
+    private val ownedCascadeSlots: CascadeUniformSlots? = null,
 ) {
     /** The owning `Renderer`'s counter, set when it takes this feature: a pass is built first. */
     internal var stats: RenderStatsCounter? = null
@@ -71,6 +73,12 @@ internal class DepthPrePassFeature(
     /** Total depth render passes recorded over this feature's lifetime, for pass-count regression tests. */
     internal var passesRecorded: Long = 0L
         private set
+
+    /** Draws that bound `PreparedDraw.depthPipeline` directly without recomputing a key or map lookup, for tests. */
+    internal var preResolvedPipelineHits: Long = 0L
+
+    /** Shared cascade uniform slots owned by this feature, reused by dynamically attached content casters. */
+    internal val sharedCascadeSlots: CascadeUniformSlots? get() = ownedCascadeSlots
 
     /** A content feature's depth pipeline and what hands it a draw each frame. Its pipeline is
      * the caller's to destroy, once removed from [contentCasters]. */
@@ -86,30 +94,20 @@ internal class DepthPrePassFeature(
         addAll(formatPipelines.values)
         addAll(instancedFormatPipelines.values)
     }.distinct()
-    private val cachedCascadePipelines = ArrayList<DepthOnlyPipeline>(baseCascadePipelines)
-    private val cachedContentCasterPipelines = ArrayList<DepthOnlyPipeline>()
 
-    /** Every pipeline the cascade matrices are written to, content casters' included. */
-    private val cascadePipelines: List<DepthOnlyPipeline>
-        get() {
-            var matches = contentCasters.size == cachedContentCasterPipelines.size
-            var checkIndex = 0
-            while (matches && checkIndex < contentCasters.size) {
-                matches = contentCasters[checkIndex].pipeline === cachedContentCasterPipelines[checkIndex]
-                checkIndex += 1
-            }
-            if (!matches) {
-                cachedCascadePipelines.clear()
-                cachedCascadePipelines.addAll(baseCascadePipelines)
-                cachedContentCasterPipelines.clear()
-                for (i in contentCasters.indices) {
-                    val p = contentCasters[i].pipeline
-                    cachedContentCasterPipelines.add(p)
-                    if (p !in cachedCascadePipelines) cachedCascadePipelines.add(p)
-                }
-            }
-            return cachedCascadePipelines
+    /** Total mapped-memory cascade writes across this pass's distinct cascade slot tables, for tests. */
+    internal val cascadeWrites: Long
+        get() = buildList {
+            ownedCascadeSlots?.let(::add)
+            for (i in baseCascadePipelines.indices) baseCascadePipelines[i].cascadeUniforms?.let(::add)
+            for (i in contentCasters.indices) contentCasters[i].pipeline.cascadeUniforms?.let(::add)
+        }.distinct().sumOf { it.writes }
+
+    init {
+        for (i in baseCascadePipelines.indices) {
+            baseCascadePipelines[i].ownerFeature = this
         }
+    }
 
     internal fun pipelineFor(kind: DepthCasterKind, format: VertexFormat): DepthOnlyPipeline? {
         val pipeline = when (kind) {
@@ -126,7 +124,7 @@ internal class DepthPrePassFeature(
         // A masked caster cannot use an opaque fallback: that would write depth for discarded
         // texels and make later passes treat transparent holes as solid geometry. Until the
         // backend has a keyed masked resource, omit this draw from the depth pass safely.
-        if (key.alphaMode == com.awakekt.awake.render.pipeline.AlphaMode.Masked) {
+        if (key.alphaMode == AlphaMode.Masked) {
             return keyedVariantPipelines[key]?.takeIf { it.vertexFormat == format }
         }
         return (keyedVariantPipelines[key] ?: pipelineFor(key.kind, format))
@@ -154,6 +152,7 @@ internal class DepthPrePassFeature(
 
     private var initializedLayers = BooleanArray(depthTarget.layers)
     private var dirtyLayers = BooleanArray(depthTarget.layers)
+    private val cascadeDrawState = CascadeDrawState()
 
     /**
      * Holds [layers] at [size] in [depthTarget], or releases it to its 1x1 stand-in when [layers] is
@@ -187,7 +186,6 @@ internal class DepthPrePassFeature(
         // invariants without incurring per-frame render pass overhead.
         // Hoist the pre- and post-pass memory barriers outside the cascade loop so distinct
         // layers can overlap on the GPU instead of draining the pipeline after every cascade.
-        val allPipelines = cascadePipelines
         val activeCount = minOf(viewProjections.size, depthTarget.layers)
         var anyRecorded = false
         for (cascade in 0 until activeCount) {
@@ -195,17 +193,14 @@ internal class DepthPrePassFeature(
                 recordPreDepthBarrier(commandBuffer)
                 anyRecorded = true
             }
-            val source = viewProjections[cascade]
-            for (i in allPipelines.indices) allPipelines[i].writeCascade(frameIndex, cascade, source)
             if (countsShadowPasses) stats?.beginShadowPass()
-            recordCascade(commandBuffer, frameIndex, drawCalls, castFormat, cascade, environment)
+            recordCascade(commandBuffer, frameIndex, drawCalls, cascade, viewProjections[cascade], environment)
             stats?.countAs(RenderPassKind.Other)
             initializedLayers[cascade] = true
             dirtyLayers[cascade] = true
         }
         val initializedAny = finalizeInactiveLayers(
             commandBuffer = commandBuffer,
-            castFormat = castFormat,
             activeLayersMask = 0L,
             clearDirtyLimit = 0,
             preBarrierAlreadyEmitted = anyRecorded,
@@ -225,7 +220,6 @@ internal class DepthPrePassFeature(
         environment: GpuEnvironmentState,
     ) {
         if (subPasses.isEmpty()) return
-        val allPipelines = cascadePipelines
         var activeLayersMask = 0L
         var anyRecorded = false
         for (i in subPasses.indices) {
@@ -238,16 +232,14 @@ internal class DepthPrePassFeature(
                 anyRecorded = true
             }
             if (layer < Long.SIZE_BITS) activeLayersMask = activeLayersMask or (1L shl layer)
-            for (p in allPipelines.indices) allPipelines[p].writeCascade(frameIndex, layer, subPass.viewProjection)
             if (countsShadowPasses) stats?.beginShadowPass()
-            recordCascade(commandBuffer, frameIndex, subPass.resolvedDraws, castFormat, layer, environment)
+            recordCascade(commandBuffer, frameIndex, subPass.resolvedDraws, layer, subPass.viewProjection, environment)
             stats?.countAs(RenderPassKind.Other)
             initializedLayers[layer] = true
             dirtyLayers[layer] = true
         }
         val finalizedAny = finalizeInactiveLayers(
             commandBuffer = commandBuffer,
-            castFormat = castFormat,
             activeLayersMask = activeLayersMask,
             clearDirtyLimit = minOf(4, depthTarget.layers),
             preBarrierAlreadyEmitted = anyRecorded,
@@ -262,7 +254,7 @@ internal class DepthPrePassFeature(
      */
     fun initializeLayers(commandBuffer: Long, castFormat: VertexFormat, clearDirty: Boolean = false) {
         val clearLimit = if (clearDirty) depthTarget.layers else 0
-        if (finalizeInactiveLayers(commandBuffer, castFormat, 0L, clearLimit, preBarrierAlreadyEmitted = false)) {
+        if (finalizeInactiveLayers(commandBuffer, 0L, clearLimit, preBarrierAlreadyEmitted = false)) {
             recordPostDepthBarrier(commandBuffer)
         }
     }
@@ -271,7 +263,6 @@ internal class DepthPrePassFeature(
     // layer still in UNDEFINED, reusing the caller's pre-pass barrier when one was already emitted.
     private fun finalizeInactiveLayers(
         commandBuffer: Long,
-        castFormat: VertexFormat,
         activeLayersMask: Long,
         clearDirtyLimit: Int,
         preBarrierAlreadyEmitted: Boolean,
@@ -287,7 +278,7 @@ internal class DepthPrePassFeature(
                     emitted = true
                 }
                 // No draws, so no cascade set is bound and any frame's slot would do.
-                recordCascade(commandBuffer, 0, emptyList(), castFormat, layer)
+                recordCascade(commandBuffer, 0, emptyList(), layer, cascadeViewProjection = null)
                 initializedLayers[layer] = true
                 dirtyLayers[layer] = false
                 recordedAny = true
@@ -300,8 +291,8 @@ internal class DepthPrePassFeature(
         commandBuffer: Long,
         frameIndex: Int,
         drawCalls: List<PreparedDraw>,
-        castFormat: VertexFormat,
         cascade: Int,
+        cascadeViewProjection: Mat4?,
         content: GpuEnvironmentState? = null,
     ) {
         passesRecorded += 1L
@@ -315,133 +306,25 @@ internal class DepthPrePassFeature(
         )
         VulkanCommands.vkCmdSetViewportRect(commandBuffer, 0f, 0f, depthTarget.width.toFloat(), depthTarget.height.toFloat(), 0f, 1f)
         VulkanCommands.vkCmdSetScissorRect(commandBuffer, 0, 0, depthTarget.width, depthTarget.height)
-        var boundPipeline: DepthOnlyPipeline? = null
-        var boundMaterialSet = NO_SET
-        var boundVertex0 = NO_SET
-        var boundVertex1 = NO_SET
-        var boundVertex2 = NO_SET
-        var boundVertex3 = NO_SET
-        var boundIndex = NO_SET
+        val state = cascadeDrawState.begin(commandBuffer, frameIndex, cascade, cascadeViewProjection)
         var drawIndex = 0
         while (drawIndex < drawCalls.size) {
-            val prepared = drawCalls[drawIndex]
-            // An instance buffer, not a count above one, makes a draw instanced: a lone copy still
-            // takes its model from the buffer.
-            val instanced = prepared.instanceVertexBuffer != null
-            val kind = when {
-                instanced && prepared.jointPaletteBinding != null ->
-                    DepthCasterKind.SkinnedInstanced
-                // Particles alone carry frames; a tinted prop carries colours too.
-                instanced && prepared.instanceFrameBuffer != null ->
-                    DepthCasterKind.Particle
-                instanced -> DepthCasterKind.Instanced
-                prepared.vertexFormat?.isSkinned == true -> DepthCasterKind.Skinned
-                else -> DepthCasterKind.Ordinary
-            }
-            // Keyed by coverage too: a masked caster draws through its cut-out shader, or not at all.
-            val alphaMode = prepared.depthRenderKey?.alphaMode ?: AlphaMode.Opaque
-            val pipeline = prepared.vertexFormat?.let { pipelineFor(DepthRenderKey.of(kind, alphaMode), it) }
-            val vertexBuffer = prepared.vertexBuffer as? VulkanBufferBinding
-            val indexBuffer = prepared.indexBuffer as? VulkanBufferBinding
-            val depthMaterial = prepared.depthMaterialBinding ?: prepared.materialBinding
-            val paletteBinding = prepared.depthJointPaletteBinding ?: prepared.jointPaletteBinding
-            val instanceBuffer = prepared.instanceVertexBuffer as? VulkanBufferBinding
-            if (pipeline == null || vertexBuffer == null || depthMaterial == null) {
-                drawIndex += 1
-                continue
-            }
-            var drawPipeline = 0L
-            if (boundPipeline !== pipeline) {
-                drawPipeline = pipeline.pipelineHandle
-                if (pipeline.hasCascadeBlock) {
-                    VulkanDescriptors.vkCmdBindDescriptorSet(
-                        commandBuffer,
-                        pipeline.pipelineLayout,
-                        SHADOW_CASCADE_PASS_GROUP,
-                        pipeline.cascadeBinding(frameIndex, cascade),
-                    )
-                }
-                boundPipeline = pipeline
-                boundMaterialSet = NO_SET
-            }
-            val drawVertex0 = if (vertexBuffer.handle != boundVertex0) {
-                boundVertex0 = vertexBuffer.handle
-                vertexBuffer.handle
-            } else {
-                0L
-            }
-            if (kind != DepthCasterKind.Ordinary && instanceBuffer != null) {
-                if (instanceBuffer.handle != boundVertex1) {
-                    VulkanBuffers.vkCmdBindVertexBuffer(commandBuffer, 1, instanceBuffer.handle, 0L)
-                    boundVertex1 = instanceBuffer.handle
-                }
-                (prepared.instanceColorBuffer as? VulkanBufferBinding)?.let {
-                    if (it.handle != boundVertex2) {
-                        VulkanBuffers.vkCmdBindVertexBuffer(commandBuffer, 2, it.handle, 0L)
-                        boundVertex2 = it.handle
-                    }
-                }
-                (prepared.instanceFrameBuffer as? VulkanBufferBinding)?.let {
-                    if (it.handle != boundVertex3) {
-                        VulkanBuffers.vkCmdBindVertexBuffer(commandBuffer, 3, it.handle, 0L)
-                        boundVertex3 = it.handle
-                    }
-                }
-            }
-            // Alike instanced casters share one set (#1555): bound once until the pipeline changes.
-            val materialSet = (depthMaterial as VulkanMaterialBinding).descriptorSetHandle
-            val drawSet0 = if (materialSet != boundMaterialSet) {
-                boundMaterialSet = materialSet
-                materialSet
-            } else {
-                0L
-            }
-            if (kind == DepthCasterKind.SkinnedInstanced && paletteBinding != null) {
-                VulkanDescriptors.vkCmdBindDescriptorSet(
-                    commandBuffer,
-                    pipeline.pipelineLayout,
-                    BindingLayout.Standard.slot(com.awakekt.awake.render.pipeline.BindingSemantic.JointPalette),
-                    (paletteBinding as VulkanMaterialBinding).descriptorSetHandle,
-                )
-            }
-            if (indexBuffer != null) {
-                val drawIndexBuffer = if (indexBuffer.handle != boundIndex) {
-                    boundIndex = indexBuffer.handle
-                    indexBuffer.handle
-                } else {
-                    0L
-                }
-                VulkanCommands.vkCmdDrawIndexedWithState(
-                    commandBuffer = commandBuffer,
-                    pipeline = drawPipeline,
-                    pipelineLayout = pipeline.pipelineLayout,
-                    descriptorSet0 = drawSet0,
-                    vertexBuffer0 = drawVertex0,
-                    indexBuffer = drawIndexBuffer,
-                    indexCount = prepared.elementCount,
-                    instanceCount = prepared.instances,
-                    firstIndex = 0,
-                )
-            } else {
-                VulkanCommands.vkCmdDrawWithState(
-                    commandBuffer = commandBuffer,
-                    pipeline = drawPipeline,
-                    pipelineLayout = pipeline.pipelineLayout,
-                    descriptorSet0 = drawSet0,
-                    vertexBuffer0 = drawVertex0,
-                    vertexCount = prepared.elementCount,
-                    instanceCount = prepared.instances,
-                )
-            }
-            stats?.recordDraw(prepared.elementCount, prepared.instances)
+            recordCascadeDraw(drawCalls[drawIndex], state)
             drawIndex += 1
         }
-        if (content != null) recordContentCasters(commandBuffer, frameIndex, cascade, content)
+        state.end()
+        if (content != null) recordContentCasters(commandBuffer, frameIndex, cascade, cascadeViewProjection, content)
         Vulkan.vkCmdEndRenderPass(commandBuffer)
     }
 
     /** Each content caster's draw for this frame, through its own pipeline and its own group 0. */
-    private fun recordContentCasters(commandBuffer: Long, frameIndex: Int, cascade: Int, environment: GpuEnvironmentState) {
+    private fun recordContentCasters(
+        commandBuffer: Long,
+        frameIndex: Int,
+        cascade: Int,
+        cascadeViewProjection: Mat4?,
+        environment: GpuEnvironmentState,
+    ) {
         for (index in contentCasters.indices) {
             val caster = contentCasters[index]
             val draw = caster.source.depthDraw(frameIndex, environment)
@@ -449,12 +332,15 @@ internal class DepthPrePassFeature(
             if (draw == null || vertexBuffer == null) continue
             val pipeline = caster.pipeline
             pipeline.bind(commandBuffer)
-            VulkanDescriptors.vkCmdBindDescriptorSet(
-                commandBuffer,
-                pipeline.pipelineLayout,
-                SHADOW_CASCADE_PASS_GROUP,
-                pipeline.cascadeBinding(frameIndex, cascade),
-            )
+            if (pipeline.hasCascadeBlock) {
+                if (cascadeViewProjection != null) pipeline.writeCascade(frameIndex, cascade, cascadeViewProjection)
+                VulkanDescriptors.vkCmdBindDescriptorSet(
+                    commandBuffer,
+                    pipeline.pipelineLayout,
+                    SHADOW_CASCADE_PASS_GROUP,
+                    pipeline.cascadeBinding(frameIndex, cascade),
+                )
+            }
             VulkanDescriptors.vkCmdBindDescriptorSet(
                 commandBuffer,
                 pipeline.pipelineLayout,
@@ -467,14 +353,187 @@ internal class DepthPrePassFeature(
     }
 
     fun destroy() {
-        buildList {
-            add(depthOnlyPipeline)
-            addAll(variantPipelines.values)
-            addAll(formatPipelines.values)
-            addAll(keyedVariantPipelines.values)
-            addAll(instancedFormatPipelines.values)
-        }.distinct().forEach { it.destroy() }
+        for (i in baseCascadePipelines.indices) {
+            baseCascadePipelines[i].destroy()
+        }
+        ownedCascadeSlots?.destroy()
         depthTarget.destroy()
+    }
+}
+
+private class CascadeDrawState {
+    var commandBuffer = 0L
+    var frameIndex = 0
+    var cascade = 0
+    var cascadeViewProjection: Mat4? = null
+    var boundPipeline: DepthOnlyPipeline? = null
+    var boundMaterialSet = NO_SET
+    var boundVertex0 = NO_SET
+    var boundVertex1 = NO_SET
+    var boundVertex2 = NO_SET
+    var boundVertex3 = NO_SET
+    var boundIndex = NO_SET
+
+    fun begin(
+        commandBuffer: Long,
+        frameIndex: Int,
+        cascade: Int,
+        cascadeViewProjection: Mat4?,
+    ): CascadeDrawState {
+        this.commandBuffer = commandBuffer
+        this.frameIndex = frameIndex
+        this.cascade = cascade
+        this.cascadeViewProjection = cascadeViewProjection
+        boundPipeline = null
+        boundMaterialSet = NO_SET
+        boundVertex0 = NO_SET
+        boundVertex1 = NO_SET
+        boundVertex2 = NO_SET
+        boundVertex3 = NO_SET
+        boundIndex = NO_SET
+        return this
+    }
+
+    fun end() {
+        boundPipeline = null
+        cascadeViewProjection = null
+    }
+}
+
+/**
+ * Resolves the depth pipeline for [prepared], taking its pre-resolved [PreparedDraw.depthPipeline]
+ * directly when it belongs to this feature (0 map lookups) and otherwise resolving against this
+ * feature's own pipelines (e.g. camera scene-depth/mask passes or hand-built test draws).
+ */
+private fun DepthPrePassFeature.resolvePipelineForDraw(prepared: PreparedDraw): DepthOnlyPipeline? {
+    val preResolved = prepared.depthPipeline as? DepthOnlyPipeline
+    return if (preResolved != null && preResolved.ownerFeature === this) {
+        preResolvedPipelineHits += 1L
+        preResolved
+    } else {
+        prepared.vertexFormat?.let { format ->
+            pipelineFor(prepared.resolvedDepthRenderKey(), format)
+        }
+    }
+}
+
+private fun DepthPrePassFeature.recordCascadeDraw(
+    prepared: PreparedDraw,
+    state: CascadeDrawState,
+) {
+    val pipeline = resolvePipelineForDraw(prepared)
+    val vertexBuffer = prepared.vertexBuffer as? VulkanBufferBinding
+    if (pipeline == null || vertexBuffer == null) return
+    val drawPipeline = state.bindPipelineForCascade(pipeline)
+    val drawVertex0 = state.nextVertex0(vertexBuffer.handle)
+    val instanceBuffer = prepared.instanceVertexBuffer as? VulkanBufferBinding
+    if (instanceBuffer != null) state.bindInstanceBuffers(instanceBuffer, prepared)
+    val depthMaterial = prepared.depthMaterialBinding ?: prepared.materialBinding
+    val drawSet0 = state.nextMaterialSet((depthMaterial as VulkanMaterialBinding).descriptorSetHandle)
+    if (instanceBuffer != null && prepared.jointPaletteBinding != null) {
+        val paletteBinding = prepared.depthJointPaletteBinding ?: prepared.jointPaletteBinding
+        if (paletteBinding != null) {
+            VulkanDescriptors.vkCmdBindDescriptorSet(
+                state.commandBuffer,
+                pipeline.pipelineLayout,
+                BindingLayout.Standard.slot(com.awakekt.awake.render.pipeline.BindingSemantic.JointPalette),
+                (paletteBinding as VulkanMaterialBinding).descriptorSetHandle,
+            )
+        }
+    }
+    state.issueCascadeDraw(pipeline, drawPipeline, drawSet0, drawVertex0, prepared)
+    stats?.recordDraw(prepared.elementCount, prepared.instances)
+}
+
+private fun CascadeDrawState.bindPipelineForCascade(pipeline: DepthOnlyPipeline): Long {
+    if (boundPipeline === pipeline) return 0L
+    if (pipeline.hasCascadeBlock) {
+        val viewProjection = cascadeViewProjection
+        if (viewProjection != null) pipeline.writeCascade(frameIndex, cascade, viewProjection)
+        VulkanDescriptors.vkCmdBindDescriptorSet(
+            commandBuffer,
+            pipeline.pipelineLayout,
+            SHADOW_CASCADE_PASS_GROUP,
+            pipeline.cascadeBinding(frameIndex, cascade),
+        )
+    }
+    boundPipeline = pipeline
+    boundMaterialSet = NO_SET
+    return pipeline.pipelineHandle
+}
+
+private fun CascadeDrawState.nextVertex0(handle: Long): Long = if (handle != boundVertex0) {
+    boundVertex0 = handle
+    handle
+} else {
+    0L
+}
+
+private fun CascadeDrawState.nextMaterialSet(handle: Long): Long = if (handle != boundMaterialSet) {
+    boundMaterialSet = handle
+    handle
+} else {
+    0L
+}
+
+private fun CascadeDrawState.bindInstanceBuffers(
+    instanceBuffer: VulkanBufferBinding,
+    prepared: PreparedDraw,
+) {
+    if (instanceBuffer.handle != boundVertex1) {
+        VulkanBuffers.vkCmdBindVertexBuffer(commandBuffer, 1, instanceBuffer.handle, 0L)
+        boundVertex1 = instanceBuffer.handle
+    }
+    (prepared.instanceColorBuffer as? VulkanBufferBinding)?.let {
+        if (it.handle != boundVertex2) {
+            VulkanBuffers.vkCmdBindVertexBuffer(commandBuffer, 2, it.handle, 0L)
+            boundVertex2 = it.handle
+        }
+    }
+    (prepared.instanceFrameBuffer as? VulkanBufferBinding)?.let {
+        if (it.handle != boundVertex3) {
+            VulkanBuffers.vkCmdBindVertexBuffer(commandBuffer, 3, it.handle, 0L)
+            boundVertex3 = it.handle
+        }
+    }
+}
+
+private fun CascadeDrawState.issueCascadeDraw(
+    pipeline: DepthOnlyPipeline,
+    drawPipeline: Long,
+    drawSet0: Long,
+    drawVertex0: Long,
+    prepared: PreparedDraw,
+) {
+    val indexBuffer = prepared.indexBuffer as? VulkanBufferBinding
+    if (indexBuffer != null) {
+        val drawIndexBuffer = if (indexBuffer.handle != boundIndex) {
+            boundIndex = indexBuffer.handle
+            indexBuffer.handle
+        } else {
+            0L
+        }
+        VulkanCommands.vkCmdDrawIndexedWithState(
+            commandBuffer = commandBuffer,
+            pipeline = drawPipeline,
+            pipelineLayout = pipeline.pipelineLayout,
+            descriptorSet0 = drawSet0,
+            vertexBuffer0 = drawVertex0,
+            indexBuffer = drawIndexBuffer,
+            indexCount = prepared.elementCount,
+            instanceCount = prepared.instances,
+            firstIndex = 0,
+        )
+    } else {
+        VulkanCommands.vkCmdDrawWithState(
+            commandBuffer = commandBuffer,
+            pipeline = drawPipeline,
+            pipelineLayout = pipeline.pipelineLayout,
+            descriptorSet0 = drawSet0,
+            vertexBuffer0 = drawVertex0,
+            vertexCount = prepared.elementCount,
+            instanceCount = prepared.instances,
+        )
     }
 }
 

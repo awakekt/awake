@@ -31,6 +31,7 @@ import com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline
 import com.awakekt.awake.webgpu.pipeline.DepthPrePassFeature
 import com.awakekt.awake.webgpu.pipeline.RenderPipeline
 import com.awakekt.awake.webgpu.pipeline.WebGpuContentGroup
+import com.awakekt.awake.webgpu.pipeline.WebGpuDepthPipelineSpec
 import com.awakekt.awake.webgpu.renderer.canCopyExternalImage
 import com.awakekt.awake.webgpu.renderer.copyExternalImage
 import com.awakekt.awake.webgpu.texture.GpuMipmaps
@@ -217,18 +218,22 @@ internal class WebGpuContentFeatureGpu(
         // once that is built.
         val built = pipeline.groupZeroLayout.use { groupZero ->
             passes.map { pass ->
+                val sharedCascades = pass.sharedCascadeBuffers
                 pass to DepthOnlyPipeline(
-                    graphicsDevice = graphicsDevice,
-                    shaderCode = shaderCode,
-                    vertexFormat = depth.vertexFormat,
-                    vertexEntryPoint = depth.vertexEntryPoint,
-                    fragmentEntryPoint = depth.fragmentEntryPoint,
-                    cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                    frontFace = depth.frontFace,
-                    bindingsByGroup = depth.bindingsByGroup,
-                    bindingsMetadataAvailable = depth.bindingsMetadataAvailable,
-                    groupZeroLayout = groupZero,
-                    depthFormat = pass.depthTarget.textureFormat,
+                    WebGpuDepthPipelineSpec(
+                        graphicsDevice = graphicsDevice,
+                        shaderCode = shaderCode,
+                        vertexFormat = depth.vertexFormat,
+                        vertexEntryPoint = depth.vertexEntryPoint,
+                        fragmentEntryPoint = depth.fragmentEntryPoint,
+                        cascadeCount = sharedCascades?.cascadeCount ?: MAX_SHADOW_TARGET_LAYERS,
+                        frontFace = depth.frontFace,
+                        bindingsByGroup = depth.bindingsByGroup,
+                        bindingsMetadataAvailable = depth.bindingsMetadataAvailable,
+                        groupZeroLayout = groupZero,
+                        depthFormat = pass.depthTarget.textureFormat,
+                        sharedCascadeBuffers = sharedCascades,
+                    ),
                 )
             }
         }

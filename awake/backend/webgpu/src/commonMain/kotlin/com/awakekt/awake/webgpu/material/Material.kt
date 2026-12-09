@@ -86,7 +86,7 @@ class Material(
     /** Bind-group layouts belong to one concrete pipeline object; a material may be drawn
      * through several pipeline variants, so each variant needs its own compatible bind group. */
     internal val bindGroups = HashMap<GPURenderPipeline, GPUBindGroup>()
-    internal val drawBindGroups = HashMap<GPURenderPipeline, MutableMap<GPUBuffer, GPUBindGroup>>()
+    internal val drawBindGroups = HashMap<GPURenderPipeline, HashMap<GPUBuffer, WebGpuBindGroupHandle>>()
 
     /** Per-draw groups this material created, over its life: a warm frame creates none (#1621). */
     internal var drawGroupsCreated = 0L
@@ -164,22 +164,39 @@ class Material(
         pipeline: GPURenderPipeline,
         uniformBuffer: GPUBuffer,
         pipelineBindings: GroupBindings = bindings,
-    ): GPUBindGroup = bindGroupFor(pipeline, uniformBuffer, pipelineBindings, edges = false)
+    ): GPUBindGroup = drawBindingFor(pipeline, uniformBuffer, pipelineBindings, edges = false).bindGroup
 
-    /** As above, binding the wireframe-overlay [edges]' frame block where [pipeline] draws them. */
-    internal fun bindGroupFor(
+    /**
+     * Cached [WebGpuBindGroupHandle] for a caller-owned per-draw [uniformBuffer], avoiding a
+     * per-draw wrapper allocation on textured draws. All four arguments are required so Kotlin/Wasm
+     * hot paths never pay the default-parameter dispatch penalty.
+     */
+    internal fun drawBindingFor(
         pipeline: GPURenderPipeline,
         uniformBuffer: GPUBuffer,
         pipelineBindings: GroupBindings,
         edges: Boolean,
-    ): GPUBindGroup = refreshSamplers().let { drawBindGroups.getOrPut(pipeline) { HashMap() } }.getOrPut(uniformBuffer) {
-        drawGroupsCreated += 1
-        device.createBindGroupReleasingLayout(
-            BindGroupDescriptor(
-                layout = pipeline.getBindGroupLayout(0u),
-                entries = bindGroupEntries(pipelineBindings, uniformBuffer, edges),
-            ),
-        )
+    ): WebGpuBindGroupHandle {
+        refreshSamplers()
+        var byBuffer = drawBindGroups[pipeline]
+        if (byBuffer == null) {
+            byBuffer = HashMap()
+            drawBindGroups[pipeline] = byBuffer
+        }
+        var handle = byBuffer[uniformBuffer]
+        if (handle == null) {
+            drawGroupsCreated += 1
+            handle = WebGpuBindGroupHandle(
+                device.createBindGroupReleasingLayout(
+                    BindGroupDescriptor(
+                        layout = pipeline.getBindGroupLayout(0u),
+                        entries = bindGroupEntries(pipelineBindings, uniformBuffer, edges),
+                    ),
+                ),
+            )
+            byBuffer[uniformBuffer] = handle
+        }
+        return handle
     }
 
     private fun bindGroupEntries(
@@ -216,12 +233,14 @@ class Material(
     }
 
     /** [bindGroupFor] as the shared render layer's opaque handle, cached per pipeline too. */
-    fun bindingFor(pipeline: WebGpuPipelineHandle): WebGpuBindGroupHandle =
-        bindGroupHandles.getOrPut(pipeline.pipeline) {
+    fun bindingFor(pipeline: WebGpuPipelineHandle): WebGpuBindGroupHandle {
+        refreshSamplers()
+        return bindGroupHandles.getOrPut(pipeline.pipeline) {
             WebGpuBindGroupHandle(bindGroupFor(pipeline.pipeline, pipeline.bindingsByGroup[0] ?: pipeline.materialBindings ?: bindings))
         }
+    }
 
-    private val bindGroupHandles = HashMap<GPURenderPipeline, WebGpuBindGroupHandle>()
+    internal val bindGroupHandles = HashMap<GPURenderPipeline, WebGpuBindGroupHandle>()
 
     /** Writes this material's whole `Uniforms` block, not just its MVP -- callers pass the
      * concatenated field list their shader declares. Like every other `queue.writeBuffer` on this
@@ -252,7 +271,7 @@ class Material(
         previewSampler = null
         sourceTarget = null
         bindGroups.values.forEach(GPUBindGroup::close)
-        drawBindGroups.values.forEach { groups -> groups.values.forEach(GPUBindGroup::close) }
+        drawBindGroups.values.forEach { groups -> groups.values.forEach { it.bindGroup.close() } }
         ownedSampler?.close()
         ownedSampler = null
         uniformBuffer?.close()
@@ -306,5 +325,10 @@ internal fun materialPbrBindings(bindings: GroupBindings): List<Int> =
 
 /** Closes the per-draw groups built for [buffer], whose slot a draw of this material gave back (#1621). */
 internal fun Material.dropDrawGroups(buffer: GPUBuffer) {
-    drawBindGroups.values.forEach { groups -> groups.remove(buffer)?.close() }
+    val iterator = drawBindGroups.values.iterator()
+    while (iterator.hasNext()) {
+        val groups = iterator.next()
+        groups.remove(buffer)?.bindGroup?.close()
+        if (groups.isEmpty()) iterator.remove()
+    }
 }
