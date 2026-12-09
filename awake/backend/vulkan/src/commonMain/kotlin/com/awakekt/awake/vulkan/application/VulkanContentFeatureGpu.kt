@@ -20,6 +20,7 @@ import com.awakekt.awake.render.passes.ContentGeometry
 import com.awakekt.awake.render.passes.uniforms.MAX_SHADOW_TARGET_LAYERS
 import com.awakekt.awake.render.pipeline.PipelineRegistry
 import com.awakekt.awake.render.pipeline.PipelineSpec
+import com.awakekt.awake.render.pipeline.PipelineVariant
 import com.awakekt.awake.render.texture.TextureAsset
 import com.awakekt.awake.render.texture.toTextureAsset
 import com.awakekt.awake.vulkan.commands.TransferContext
@@ -30,6 +31,7 @@ import com.awakekt.awake.vulkan.pipeline.DepthOnlyPipeline
 import com.awakekt.awake.vulkan.pipeline.DepthPrePassFeature
 import com.awakekt.awake.vulkan.pipeline.RenderPipeline
 import com.awakekt.awake.vulkan.pipeline.ShaderPair
+import com.awakekt.awake.vulkan.pipeline.VulkanDepthPipelineSpec
 import com.awakekt.awake.vulkan.texture.Texture
 
 /**
@@ -220,19 +222,25 @@ internal class VulkanContentFeatureGpu(
         val built = passes.map { pass ->
             val target = pass.depthTarget
             pass to DepthOnlyPipeline(
-                graphicsDevice,
-                target.renderPass,
-                setLayout,
-                shaders,
-                depth.vertexFormat,
-                target.size,
-                depth.vertexEntryPoint,
-                depth.fragmentEntryPoint,
-                // Every layer the array can grow to, not the layers it holds now (#1688).
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                framesInFlight = framesInFlight,
-                frontFace = depth.frontFace,
-                shadowBias = pass === depthPass,
+                VulkanDepthPipelineSpec(
+                    graphicsDevice = graphicsDevice,
+                    renderPass = target.renderPass,
+                    descriptorSetLayout = setLayout,
+                    shaders = shaders,
+                    vertexFormat = depth.vertexFormat,
+                    targetSize = target.size,
+                    vertexEntryPoint = depth.vertexEntryPoint,
+                    fragmentEntryPoint = depth.fragmentEntryPoint,
+                    // Every layer the array can grow to, not the layers it holds now (#1688).
+                    cascadeCount = pass.sharedCascadeSlots?.cascadeCount ?: MAX_SHADOW_TARGET_LAYERS,
+                    framesInFlight = framesInFlight,
+                    variant = PipelineVariant.Opaque,
+                    frontFace = depth.frontFace,
+                    extraDescriptorSetLayouts = emptyList(),
+                    shadowBias = pass === depthPass,
+                    hasFragmentStage = true,
+                    sharedCascadeSlots = pass.sharedCascadeSlots,
+                ),
             )
         }
         return object : ContentDepthCaster {

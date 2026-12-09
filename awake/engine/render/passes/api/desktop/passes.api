@@ -292,6 +292,10 @@ public final class com/awakekt/awake/render/passes/PointShadowPassesKt {
 	public static final fun toSubPasses (Lcom/awakekt/awake/render/passes/PointShadowMatrices;Lcom/awakekt/awake/render/texture/RenderTarget;Ljava/util/List;)Ljava/util/List;
 }
 
+public final class com/awakekt/awake/render/passes/PreparedDrawDepthKeyKt {
+	public static final fun resolvedDepthRenderKey (Lcom/awakekt/awake/render/command/PreparedDraw;)Lcom/awakekt/awake/render/pipeline/DepthRenderKey;
+}
+
 public abstract interface class com/awakekt/awake/render/passes/RenderFeature {
 	public abstract fun destroy ()V
 	public abstract fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;

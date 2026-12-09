@@ -29,10 +29,12 @@ import com.awakekt.awake.webgpu.debug.LineRenderPipeline
 import com.awakekt.awake.webgpu.device.GraphicsDevice
 import com.awakekt.awake.webgpu.device.withGpuTiming
 import com.awakekt.awake.webgpu.handles.DescriptorSetLayoutHandle
+import com.awakekt.awake.webgpu.pipeline.CascadeUniformBuffers
 import com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline
 import com.awakekt.awake.webgpu.pipeline.DepthPrePassFeature
 import com.awakekt.awake.webgpu.pipeline.RenderPipeline
 import com.awakekt.awake.webgpu.pipeline.UiShaderSources
+import com.awakekt.awake.webgpu.pipeline.WebGpuDepthPipelineSpec
 import com.awakekt.awake.webgpu.pipeline.WebGpuLinePass
 import com.awakekt.awake.webgpu.pipeline.WebGpuPipelineFactory
 import com.awakekt.awake.webgpu.pipeline.WebGpuShaderResolver
@@ -41,6 +43,7 @@ import com.awakekt.awake.webgpu.swapchain.SwapchainManager
 import com.awakekt.awake.webgpu.texture.DepthTarget
 import com.awakekt.awake.webgpu.texture.webGpuDepthFormat
 import io.ygdrasil.webgpu.GPUPrimitiveTopology
+import io.ygdrasil.webgpu.GPUTextureFormat
 import io.ygdrasil.webgpu.glfwContextRenderer
 import kotlinx.coroutines.runBlocking
 import com.awakekt.awake.webgpu.renderer.Renderer as WebGpuRenderer
@@ -238,104 +241,7 @@ fun webGpuHeadlessScene(shadowDepthFormat: ShadowDepthFormat): HeadlessRenderSes
         bindingsByGroup = PackShaderSets.Particle.webGpu.bindingsByGroup,
         bindingsMetadataAvailable = PackShaderSets.Particle.webGpu.bindingsMetadataAvailable,
     )
-    val depthPrePass = DepthPrePassFeature(
-        // As WebGpuEngine builds it: the default cascades, grown to the layers a frame draws (#1688).
-        depthTarget = DepthTarget(
-            graphicsDevice,
-            size = DepthTarget.DORMANT_SIZE,
-            layers = 1,
-            arrayed = true,
-            comparison = true,
-            format = shadowDepthFormat,
-        ),
-        depthOnlyPipeline = DepthOnlyPipeline(
-            graphicsDevice = graphicsDevice,
-            shaderCode = wgsl(PackShaderSets.ShadowDepth),
-            vertexFormat = VertexFormat.PositionNormalColor,
-            cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-            depthFormat = shadowTextureFormat,
-            bindingsByGroup = PackShaderSets.ShadowDepth.webGpu.bindingsByGroup,
-            bindingsMetadataAvailable = PackShaderSets.ShadowDepth.webGpu.bindingsMetadataAvailable,
-        ),
-        // As WebGpuEngine builds it when a render plan opts particles into shadows.
-        variantPipelines = mapOf(
-            DepthCasterKind.Particle to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                shaderCode = wgsl(PackShaderSets.ParticleShadowDepth),
-                vertexFormat = VertexFormat.PositionUv,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                depthFormat = shadowTextureFormat,
-                variant = PipelineVariant.AlphaBlendedParticle,
-                bindingsByGroup = PackShaderSets.ParticleShadowDepth.webGpu.bindingsByGroup,
-                bindingsMetadataAvailable = PackShaderSets.ParticleShadowDepth.webGpu.bindingsMetadataAvailable,
-            ),
-        ),
-        // As WebGpuEngine builds it: every other opaque scene format casts through the same shader.
-        formatPipelines = mapOf(
-            VertexFormat.PositionNormalColorUv to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                shaderCode = wgsl(PackShaderSets.ShadowDepth),
-                vertexFormat = VertexFormat.PositionNormalColorUv,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                depthFormat = shadowTextureFormat,
-                bindingsByGroup = PackShaderSets.ShadowDepth.webGpu.bindingsByGroup,
-                bindingsMetadataAvailable = PackShaderSets.ShadowDepth.webGpu.bindingsMetadataAvailable,
-            ),
-            // As WebGpuEngine builds a skinned pipeline that names its depth shader.
-            VertexFormat.PositionNormalColorUvSkin to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                shaderCode = wgsl(PackShaderSets.SkinnedTexturedShadowDepth),
-                vertexFormat = VertexFormat.PositionNormalColorUvSkin,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                depthFormat = shadowTextureFormat,
-                bindingsByGroup = PackShaderSets.SkinnedTexturedShadowDepth.webGpu.bindingsByGroup,
-                bindingsMetadataAvailable = PackShaderSets.SkinnedTexturedShadowDepth.webGpu.bindingsMetadataAvailable,
-            ),
-        ),
-        keyedVariantPipelines = mapOf(
-            DepthRenderKey(DepthCasterKind.Ordinary, AlphaMode.Masked) to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                shaderCode = wgsl(PackShaderSets.MaskedTexturedShadowDepth),
-                vertexFormat = VertexFormat.PositionNormalColorUv,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                depthFormat = shadowTextureFormat,
-                bindingsByGroup = PackShaderSets.MaskedTexturedShadowDepth.webGpu.bindingsByGroup,
-                bindingsMetadataAvailable = PackShaderSets.MaskedTexturedShadowDepth.webGpu.bindingsMetadataAvailable,
-            ),
-            DepthRenderKey(DepthCasterKind.Skinned, AlphaMode.Masked) to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                shaderCode = wgsl(PackShaderSets.SkinnedMaskedTexturedShadowDepth),
-                vertexFormat = VertexFormat.PositionNormalColorUvSkin,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                depthFormat = shadowTextureFormat,
-                bindingsByGroup = PackShaderSets.SkinnedMaskedTexturedShadowDepth.webGpu.bindingsByGroup,
-                bindingsMetadataAvailable = PackShaderSets.SkinnedMaskedTexturedShadowDepth.webGpu.bindingsMetadataAvailable,
-            ),
-            // As a project plan declares it: folded copies of cut-out foliage cast through their alpha.
-            DepthRenderKey(DepthCasterKind.Instanced, AlphaMode.Masked) to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                shaderCode = wgsl(PackShaderSets.InstancedMaskedTexturedShadowDepth),
-                vertexFormat = VertexFormat.PositionNormalColorUv,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                depthFormat = shadowTextureFormat,
-                variant = PipelineVariant.Instanced,
-                bindingsByGroup = PackShaderSets.InstancedMaskedTexturedShadowDepth.webGpu.bindingsByGroup,
-                bindingsMetadataAvailable = PackShaderSets.InstancedMaskedTexturedShadowDepth.webGpu.bindingsMetadataAvailable,
-            ),
-        ),
-        instancedFormatPipelines = mapOf(
-            VertexFormat.PositionNormalColorUv to DepthOnlyPipeline(
-                graphicsDevice = graphicsDevice,
-                shaderCode = wgsl(PackShaderSets.InstancedTexturedShadowDepth),
-                vertexFormat = VertexFormat.PositionNormalColorUv,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                depthFormat = shadowTextureFormat,
-                variant = PipelineVariant.Instanced,
-                bindingsByGroup = PackShaderSets.InstancedTexturedShadowDepth.webGpu.bindingsByGroup,
-                bindingsMetadataAvailable = PackShaderSets.InstancedTexturedShadowDepth.webGpu.bindingsMetadataAvailable,
-            ),
-        ),
-    )
+    val depthPrePass = buildHeadlessDepthPrePass(graphicsDevice, shadowDepthFormat, shadowTextureFormat)
     val linePipeline = LineRenderPipeline(graphicsDevice, swapchainManager, wgsl(EngineShaderSets.DebugLine))
     // Content features attach as WebGpuEngine attaches them, casting into the cascades.
     val contentPipelines = PipelineRegistry(WebGpuPipelineFactory(graphicsDevice, swapchainManager, WebGpuShaderResolver()))
@@ -417,4 +323,83 @@ fun webGpuHeadlessScene(shadowDepthFormat: ShadowDepthFormat): HeadlessRenderSes
             WebGpuUncapturedErrors.failIfAny("webGpuHeadlessScene's session")
         }
     }
+}
+
+private suspend fun buildHeadlessDepthPrePass(
+    graphicsDevice: GraphicsDevice,
+    depthFormat: ShadowDepthFormat,
+    textureFormat: GPUTextureFormat,
+): DepthPrePassFeature {
+    val sharedCascades = CascadeUniformBuffers(graphicsDevice, MAX_SHADOW_TARGET_LAYERS)
+    val built = ArrayList<DepthOnlyPipeline>()
+    val builder = HeadlessDepthBuilder(graphicsDevice, textureFormat, sharedCascades, built)
+    var depthTarget: DepthTarget? = null
+    var completed = false
+    return try {
+        // As WebGpuEngine builds it: the default cascades, grown to the layers a frame draws (#1688).
+        val target = DepthTarget(
+            graphicsDevice,
+            size = DepthTarget.DORMANT_SIZE,
+            layers = 1,
+            arrayed = true,
+            comparison = true,
+            format = depthFormat,
+        )
+        depthTarget = target
+        val feature = DepthPrePassFeature(
+            depthTarget = target,
+            depthOnlyPipeline = builder.build(PackShaderSets.ShadowDepth, VertexFormat.PositionNormalColor),
+            // As WebGpuEngine builds it when a render plan opts particles into shadows.
+            variantPipelines = mapOf(
+                DepthCasterKind.Particle to builder.build(PackShaderSets.ParticleShadowDepth, VertexFormat.PositionUv, PipelineVariant.AlphaBlendedParticle),
+            ),
+            // As WebGpuEngine builds it: every other opaque scene format casts through the same shader.
+            formatPipelines = mapOf(
+                VertexFormat.PositionNormalColorUv to builder.build(PackShaderSets.ShadowDepth, VertexFormat.PositionNormalColorUv),
+                VertexFormat.PositionNormalColorUvSkin to builder.build(PackShaderSets.SkinnedTexturedShadowDepth, VertexFormat.PositionNormalColorUvSkin),
+            ),
+            keyedVariantPipelines = mapOf(
+                DepthRenderKey(DepthCasterKind.Ordinary, AlphaMode.Masked) to builder.build(PackShaderSets.MaskedTexturedShadowDepth, VertexFormat.PositionNormalColorUv),
+                DepthRenderKey(DepthCasterKind.Skinned, AlphaMode.Masked) to builder.build(PackShaderSets.SkinnedMaskedTexturedShadowDepth, VertexFormat.PositionNormalColorUvSkin),
+                DepthRenderKey(DepthCasterKind.Instanced, AlphaMode.Masked) to builder.build(PackShaderSets.InstancedMaskedTexturedShadowDepth, VertexFormat.PositionNormalColorUv, PipelineVariant.Instanced),
+            ),
+            instancedFormatPipelines = mapOf(
+                VertexFormat.PositionNormalColorUv to builder.build(PackShaderSets.InstancedTexturedShadowDepth, VertexFormat.PositionNormalColorUv, PipelineVariant.Instanced),
+            ),
+            ownedCascadeBuffers = sharedCascades,
+        )
+        completed = true
+        feature
+    } finally {
+        if (!completed) {
+            built.forEach(DepthOnlyPipeline::destroy)
+            depthTarget?.destroy()
+            sharedCascades.destroy()
+        }
+    }
+}
+
+private class HeadlessDepthBuilder(
+    private val graphicsDevice: GraphicsDevice,
+    private val textureFormat: GPUTextureFormat,
+    private val sharedCascades: CascadeUniformBuffers,
+    private val built: MutableList<DepthOnlyPipeline>,
+) {
+    suspend fun build(
+        shaders: ShaderSet,
+        format: VertexFormat,
+        variant: PipelineVariant = PipelineVariant.Opaque,
+    ): DepthOnlyPipeline = DepthOnlyPipeline(
+        WebGpuDepthPipelineSpec(
+            graphicsDevice = graphicsDevice,
+            shaderCode = wgsl(shaders),
+            vertexFormat = format,
+            cascadeCount = MAX_SHADOW_TARGET_LAYERS,
+            variant = variant,
+            bindingsByGroup = shaders.webGpu.bindingsByGroup,
+            bindingsMetadataAvailable = shaders.webGpu.bindingsMetadataAvailable,
+            depthFormat = textureFormat,
+            sharedCascadeBuffers = sharedCascades,
+        ),
+    ).also { built += it }
 }

@@ -18,7 +18,8 @@ internal fun Material.refreshSamplers() {
     samplerGeneration = current
     bindGroups.values.forEach(GPUBindGroup::close)
     bindGroups.clear()
-    drawBindGroups.values.forEach { groups -> groups.values.forEach(GPUBindGroup::close) }
+    bindGroupHandles.clear()
+    drawBindGroups.values.forEach { groups -> groups.values.forEach { it.bindGroup.close() } }
     drawBindGroups.clear()
     texture?.let { previewSampler = it.sampler }
     samplerRebuilds++
