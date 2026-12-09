@@ -90,12 +90,17 @@ class OffscreenRenderTarget(
         } else {
             null
         }
+        val depthUsage = if (sampleCount == 1) {
+            GPUTextureUsage.RenderAttachment or GPUTextureUsage.TextureBinding
+        } else {
+            GPUTextureUsage.RenderAttachment
+        }
         val depth = device.createTexture(
             TextureDescriptor(
                 size = size,
                 format = GPUTextureFormat.Depth32Float,
                 sampleCount = sampleCount.toUInt(),
-                usage = GPUTextureUsage.RenderAttachment,
+                usage = depthUsage,
                 dimension = GPUTextureDimension.TwoD,
             ),
         )
@@ -108,10 +113,14 @@ class OffscreenRenderTarget(
     /** Where a multisampled scene pass resolves, or `null` at 1x. */
     internal val sceneResolveView: GPUTextureView? get() = colorView.takeIf { scene().multisampleColor != null }
 
+    /** The live depth view when scene attachments were allocated, without forcing allocation. */
+    internal val activeDepthView: GPUTextureView? get() = scene?.depthView
+
     /**
      * The `Depth32Float` attachment sized like the colour texture, so offscreen draws occlude as
-     * on-screen ones do. It is a render attachment only and cannot be sampled. The first read
-     * allocates it, with the multisampled colour; a target only UI passes draw into never reads it.
+     * on-screen ones do. At 1x it also allows `TextureBinding` so split scene passes can sample
+     * main depth read-only as `SceneDepth`. The first read allocates it, with the multisampled
+     * colour; a target only UI passes draw into never reads it.
      */
     val depthTexture: GPUTexture get() = scene().depth
 
@@ -135,11 +144,11 @@ class OffscreenRenderTarget(
     override fun destroy() {
         if (destroyed) return
         destroyed = true
+        onDestroy?.invoke()
         colorView.close()
         colorTexture.close()
         scene?.close()
         scene = null
-        onDestroy?.invoke()
     }
 }
 

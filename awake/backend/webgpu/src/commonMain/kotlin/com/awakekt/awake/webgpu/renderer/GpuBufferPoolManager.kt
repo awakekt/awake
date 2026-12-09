@@ -32,6 +32,8 @@ import io.ygdrasil.webgpu.GPUBindGroup
 import io.ygdrasil.webgpu.GPUBuffer
 import io.ygdrasil.webgpu.GPUBufferUsage
 import io.ygdrasil.webgpu.GPURenderPipeline
+import io.ygdrasil.webgpu.GPUSampler
+import io.ygdrasil.webgpu.GPUTextureView
 
 /**
  * Manages reusable, grow-on-demand dynamic mesh and instance buffer pools across frames in WebGPU.
@@ -79,6 +81,10 @@ internal class GpuBufferPoolManager(
 
     /** [shadowBindGroupSlots] for the scene-depth target's groups, which a resized scene-depth target rebuilds (#1709). */
     internal val sceneDepthBindGroupSlots = mutableMapOf<GPURenderPipeline, Int>()
+
+    /** Cached `SceneDepth` bind groups sampling a 1x main-pass depth view read-only, keyed by depth view. */
+    internal val mainSceneDepthBindGroups =
+        HashMap<GPUTextureView, MutableMap<GPURenderPipeline, WebGpuBindGroupHandle>>()
     private val uniformSlotPools = mutableMapOf<GPURenderPipeline, MutableList<UniformSlot>>()
 
     private val skinnedInstancedUniformResources = mutableMapOf<GPURenderPipeline, WebGpuUniformResources>()
@@ -210,6 +216,7 @@ internal class GpuBufferPoolManager(
         uniformSlotPools.remove(pipeline)?.forEach(UniformSlot::close)
         skinnedInstancedUniformResources.remove(pipeline)?.close()
         shadowBindGroups.values.forEach { groups -> groups.remove(pipeline)?.bindGroup?.close() }
+        mainSceneDepthBindGroups.values.forEach { groups -> groups.remove(pipeline)?.bindGroup?.close() }
         shadowBindGroupSlots.remove(pipeline)
         maskBindGroupSlots.remove(pipeline)
         sceneDepthBindGroupSlots.remove(pipeline)
@@ -253,6 +260,8 @@ internal class GpuBufferPoolManager(
         skinnedInstancedUniformResources.clear()
         shadowBindGroups.values.forEach { groups -> groups.values.forEach { it.bindGroup.close() } }
         shadowBindGroups.clear()
+        mainSceneDepthBindGroups.values.forEach { groups -> groups.values.forEach { it.bindGroup.close() } }
+        mainSceneDepthBindGroups.clear()
         shadowBindGroupSlots.clear()
         maskBindGroupSlots.clear()
         sceneDepthBindGroupSlots.clear()
@@ -306,6 +315,31 @@ internal fun GpuBufferPoolManager.sceneDepthBindingFor(
     pipeline: WebGpuPipelineHandle,
     depthTarget: com.awakekt.awake.webgpu.texture.DepthTarget,
 ): MaterialBinding = depthBindingFor(pipeline, BindingSemantic.SceneDepth, depthTarget)
+
+/** Cached `SceneDepth` bind group sampling a 1x main-pass [depthView] read-only alongside [sampler]. */
+internal fun GpuBufferPoolManager.mainSceneDepthBindingFor(
+    pipeline: WebGpuPipelineHandle,
+    depthView: GPUTextureView,
+    sampler: GPUSampler,
+): MaterialBinding = mainSceneDepthBindGroups.getOrPut(depthView) { mutableMapOf() }.getOrPut(pipeline.pipeline) {
+    val slot = pipeline.bindingLayout.slot(BindingSemantic.SceneDepth)
+    WebGpuBindGroupHandle(
+        graphicsDevice.wgpuContext.device.createBindGroupReleasingLayout(
+            BindGroupDescriptor(
+                layout = pipeline.pipeline.getBindGroupLayout(slot.toUInt()),
+                entries = listOf(
+                    BindGroupEntry(binding = 0u, resource = depthView),
+                    BindGroupEntry(binding = 1u, resource = sampler),
+                ),
+            ),
+        ),
+    )
+}
+
+/** Closes and removes every cached `SceneDepth` bind group referencing a retired [depthView]. */
+internal fun GpuBufferPoolManager.dropMainSceneDepthView(depthView: GPUTextureView) {
+    mainSceneDepthBindGroups.remove(depthView)?.values?.forEach { it.bindGroup.close() }
+}
 
 /** [shadowBindingFor] for the mask target, read whole as an array. Cached under its own semantic. */
 internal fun GpuBufferPoolManager.maskBindingFor(

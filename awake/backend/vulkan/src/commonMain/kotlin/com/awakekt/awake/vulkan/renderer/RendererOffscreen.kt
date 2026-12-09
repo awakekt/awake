@@ -111,10 +111,12 @@ internal fun Renderer.performCreateRenderTarget(width: Int, height: Int): Render
         onDestroy = {
             flushPendingOffscreenUiPassesIfReferencing(target)
             createdRenderTargets.remove(target)
+            mainDepthDescriptorCache?.retire(target.depthImageView)
             dropStagedUiSampling(target)
             bufferPools.releaseUiSlots(target)
         },
     )
+    target.sampleableDepth = sceneDepthTarget != null && renderPipeline.multisample.count == 1
     createdRenderTargets += target
     return target
 }

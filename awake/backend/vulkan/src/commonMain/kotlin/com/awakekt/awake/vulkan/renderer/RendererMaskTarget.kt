@@ -9,6 +9,7 @@ import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.render.command.GpuEnvironmentState
 import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.MASK_TARGET_LAYER_COUNT
+import com.awakekt.awake.render.passes.canSplitSceneForMainDepthReuse
 import com.awakekt.awake.render.passes.maskExtentHeight
 import com.awakekt.awake.render.passes.maskExtentWidth
 import com.awakekt.awake.vulkan.pipeline.PipelineTable
@@ -20,14 +21,17 @@ import com.awakekt.awake.vulkan.texture.DepthTarget
  * each target stays at a dormant 1x1 stand-in until a frame actually needs it, grows immediately
  * to the rectangular scene extent (`surfaceWidth x surfaceHeight`) on demand so fog's
  * mask-vs-scene-depth texel grids stay aligned, and releases back to 1x1 once a residency window
- * passes with no active consumer.
+ * passes with no active consumer. When [canReuseMainDepthForSceneDepth] holds, the standalone
+ * scene-depth target is unnecessary and stays dormant.
  */
 internal fun Renderer.settleMaskTarget(input: GpuPassInput) {
     val scenePass = sceneDepthPassFeature
     val mask = maskPass
     if (scenePass == null && mask == null) return
     val scenePlan = scenePass?.let { pass ->
-        val needed = if (needsSceneDepth(input.environment)) 1 else 0
+        val standaloneNeeded = needsSceneDepth(input.environment) &&
+            !canReuseMainDepthForSceneDepth(input, swapchainManager.currentFrame)
+        val needed = if (standaloneNeeded) 1 else 0
         val resident = if (pass.depthTarget.resident) 1 else 0
         val hold = sceneDepthResidency.frame(needed, resident)
         planTargetResize(
@@ -66,7 +70,9 @@ internal fun Renderer.ensureMaskTarget(width: Int, height: Int, input: GpuPassIn
     val mask = maskPass
     if (scenePass == null && mask == null) return
     val scenePlan = scenePass?.let { pass ->
-        val needed = if (needsSceneDepth(input.environment)) 1 else 0
+        val standaloneNeeded = needsSceneDepth(input.environment) &&
+            !canReuseMainDepthForSceneDepth(input, commandBuffers.size)
+        val needed = if (standaloneNeeded) 1 else 0
         val resident = if (pass.depthTarget.resident) 1 else 0
         val hold = sceneDepthResidency.layersFor(needed, resident)
         planTargetResize(
@@ -130,6 +136,35 @@ private fun Renderer.applyScreenDepthPlans(scenePlan: Long, maskPlan: Long) {
             mask.resize(MASK_TARGET_LAYER_COUNT, maskExtentWidth(maskPlan), maskExtentHeight(maskPlan))
         }
     }
+}
+
+/**
+ * Whether [input] can split the main 1x scene pass after opaque geometry and sample its own depth
+ * attachment read-only as `SceneDepth`, eliminating the duplicate camera-space depth pre-pass.
+ *
+ * Falls back to the standalone pre-pass when MSAA is active, any scene draw pipeline reads
+ * `SceneDepth`, a sub-rect viewport is set, debug lines are staged (Vulkan's line pipeline keeps
+ * `depthWriteEnable = true`), any transparent draw writes depth, or a pre-split feature needs depth.
+ */
+internal fun Renderer.canReuseMainDepthForSceneDepth(
+    input: GpuPassInput,
+    frameIndex: Int,
+): Boolean {
+    var reusable = sceneDepthTarget != null &&
+        renderPipeline.multisample.count == 1 &&
+        !anyScenePipelineSamplesSceneDepth &&
+        input.viewport == null &&
+        lineMesh.vertexCount(frameIndex) == 0 &&
+        canSplitSceneForMainDepthReuse(renderFeatures, input.environment)
+    val transparentDraws = input.resolvedTransparentDraws
+    var i = 0
+    while (reusable && i < transparentDraws.size) {
+        if ((transparentDraws[i].pipeline as? RenderPipeline)?.depthWriteEnabled == true) {
+            reusable = false
+        }
+        i += 1
+    }
+    return reusable
 }
 
 internal fun Renderer.needsSceneDepth(environment: GpuEnvironmentState?): Boolean {

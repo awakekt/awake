@@ -21,6 +21,7 @@ import com.awakekt.awake.render.passes.RenderFrameContext
 import com.awakekt.awake.render.passes.RenderPassSlot
 import com.awakekt.awake.render.passes.ShadowArrayResidency
 import com.awakekt.awake.render.passes2d.UiRenderFeature
+import com.awakekt.awake.render.renderer.RenderViewport
 import com.awakekt.awake.render.renderer.ShadowDepthFormat
 import com.awakekt.awake.vulkan.commands.TransferContext
 import com.awakekt.awake.vulkan.debug.LineRenderPipeline
@@ -45,9 +46,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Verifies dynamic `needsSceneDepth` gating, independent lazy 1x1 residency for `sceneDepthTarget`
- * and `maskTarget`, `Depth16Unorm` formatting, residency-window release, and `trimMemory()`
- * reclamation under Vulkan validation layers.
+ * Verifies main-pass depth reuse for post-opaque `SceneDepth` consumers, fallback standalone
+ * `needsSceneDepth` gating, independent lazy 1x1 residency for `sceneDepthTarget` and `maskTarget`,
+ * `Depth16Unorm` formatting, residency-window release, and `trimMemory()` reclamation under Vulkan
+ * validation layers.
  */
 class RendererSceneDepthResidencyTest {
 
@@ -66,6 +68,9 @@ class RendererSceneDepthResidencyTest {
             val sceneDepthPass = fixture.sceneDepthPass
             val maskPass = fixture.maskPass
             val idleInput = passInput(maskLayers = emptyList())
+            val fallbackViewportInput = idleInput.copy(
+                viewport = RenderViewport(0f, 0f, TARGET_SIZE.toFloat(), TARGET_SIZE.toFloat()),
+            )
 
             assertFalse(sceneDepthPass.depthTarget.resident)
             assertFalse(maskPass.depthTarget.resident)
@@ -81,15 +86,25 @@ class RendererSceneDepthResidencyTest {
             assertFalse(maskPass.depthTarget.resident, "idle frame must not grow maskTarget")
             assertEquals(scenePassesAfterInit, sceneDepthPass.passesRecorded, "idle frames must record 0 scene-depth passes")
             assertEquals(maskPassesAfterInit, maskPass.passesRecorded, "idle frames must record 0 mask passes")
+            assertEquals(0L, renderer.mainDepthReuses, "idle frames must not split the main scene pass")
 
+            // Post-opaque 1x full-viewport consumer reuses main-pass depth without running a depth pre-pass.
             needsDepth = true
-            val beforeActiveDepth = sceneDepthPass.passesRecorded
             renderer.draw(idleInput)
+            assertEquals(1L, renderer.mainDepthReuses, "post-opaque SceneDepth consumer must reuse main depth")
+            assertFalse(sceneDepthPass.depthTarget.resident, "main-depth reuse must keep standalone sceneDepthTarget dormant")
+            assertEquals(scenePassesAfterInit, sceneDepthPass.passesRecorded, "main-depth reuse must record 0 depth pre-passes")
+            assertFalse(maskPass.depthTarget.resident, "maskTarget must remain dormant while unmasked")
+
+            // Explicit viewport falls back to the standalone scene-depth pre-pass and grows sceneDepthTarget.
+            val beforeFallbackDepth = sceneDepthPass.passesRecorded
+            renderer.draw(fallbackViewportInput)
+            assertEquals(1L, renderer.mainDepthReuses, "viewport fallback must not reuse main depth")
             assertTrue(sceneDepthPass.depthTarget.resident)
             assertEquals(TARGET_SIZE, sceneDepthPass.depthTarget.width)
             assertEquals(TARGET_SIZE, sceneDepthPass.depthTarget.height)
             assertFalse(maskPass.depthTarget.resident, "maskTarget must remain dormant while unmasked")
-            assertEquals(1L, sceneDepthPass.passesRecorded - beforeActiveDepth)
+            assertEquals(1L, sceneDepthPass.passesRecorded - beforeFallbackDepth)
             assertTrue(renderer.sceneDepthTargetBytes >= TARGET_SIZE.toLong() * TARGET_SIZE.toLong() * 2L)
 
             needsDepth = false

@@ -64,6 +64,7 @@ class SwapchainManager(
     private var configuredWidth = 0u
     private var configuredHeight = 0u
     internal var onSurfaceResize: (() -> Unit)? = null
+    internal var onDepthViewRetired: ((GPUTextureView) -> Unit)? = null
 
     private val renderingContext get() = graphicsDevice.wgpuContext.renderingContext
 
@@ -86,6 +87,7 @@ class SwapchainManager(
     }
 
     private fun closeAttachments() {
+        depthTextureView?.let { onDepthViewRetired?.invoke(it) }
         depthTextureView?.close()
         depthTextureHandle?.close()
         multisampleColorView?.close()
@@ -131,12 +133,17 @@ class SwapchainManager(
             null
         }
         multisampleColorView = multisampleColorHandle?.createView()
+        val depthUsage = if (sampleCount == 1) {
+            GPUTextureUsage.RenderAttachment or GPUTextureUsage.TextureBinding
+        } else {
+            GPUTextureUsage.RenderAttachment
+        }
         depthTextureHandle = graphicsDevice.wgpuContext.device.createTexture(
             TextureDescriptor(
                 size = io.ygdrasil.webgpu.Extent3D(width = width, height = height),
                 format = GPUTextureFormat.Depth32Float,
                 sampleCount = sampleCount.toUInt(),
-                usage = GPUTextureUsage.RenderAttachment,
+                usage = depthUsage,
             ),
         )
         depthTextureView = depthTextureHandle?.createView(TextureViewDescriptor())

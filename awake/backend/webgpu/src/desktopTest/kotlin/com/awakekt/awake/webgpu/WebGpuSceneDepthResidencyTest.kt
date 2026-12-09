@@ -18,6 +18,7 @@ import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.GpuSubPass
 import com.awakekt.awake.render.command.MASK_TARGET_LAYER_COUNT
 import com.awakekt.awake.render.passes.ShadowArrayResidency
+import com.awakekt.awake.render.renderer.RenderViewport
 import com.awakekt.awake.render.renderer.ShadowDepthFormat
 import com.awakekt.awake.showcase.app.EngineShowcaseRenderPlan
 import com.awakekt.awake.webgpu.renderer.Renderer
@@ -28,9 +29,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * WebGPU counterpart of Vulkan's `RendererSceneDepthResidencyTest`: verifies dynamic
- * `needsSceneDepth` pass skipping, independent lazy 1x1 residency for `sceneDepthTarget` and
- * `maskTarget`, and `Depth16Unorm` target sizing.
+ * WebGPU counterpart of Vulkan's `RendererSceneDepthResidencyTest`: verifies main-pass depth reuse
+ * for post-opaque consumers (`DepthFog`), fallback standalone `needsSceneDepth` pass skipping,
+ * independent lazy 1x1 residency for `sceneDepthTarget` and `maskTarget`, and `Depth16Unorm` target
+ * sizing.
  */
 class WebGpuSceneDepthResidencyTest {
 
@@ -55,6 +57,9 @@ class WebGpuSceneDepthResidencyTest {
                 passUniforms = FloatArray(0),
                 resolvedPath = true,
             )
+            val fallbackViewportInput = idleInput.copy(
+                viewport = RenderViewport(0f, 0f, SIZE.toFloat(), SIZE.toFloat()),
+            )
             val maskedInput = idleInput.copy(
                 maskPasses = listOf(GpuSubPass(target = null, targetLayer = 0, viewProjection = Mat4())),
             )
@@ -63,10 +68,7 @@ class WebGpuSceneDepthResidencyTest {
                 engine.present()
             }
 
-            assertEquals(ShadowDepthFormat.Depth16Unorm, sceneDepthPass.depthTarget.format)
-            assertEquals(ShadowDepthFormat.Depth16Unorm, maskPass.depthTarget.format)
-            assertEquals(2L, renderer.sceneDepthTargetBytes, "dormant 1x1 D16 sceneDepthTarget is 2 bytes")
-            assertEquals(2L * MASK_TARGET_LAYER_COUNT, renderer.maskTargetBytes, "dormant 1x1x3 D16 maskTarget is 6 bytes")
+            assertDormantInitialState(renderer, sceneDepthPass, maskPass)
 
             drawAndPresent(idleInput)
             val scenePassesAfterInit = sceneDepthPass.passesRecorded
@@ -76,9 +78,19 @@ class WebGpuSceneDepthResidencyTest {
             assertFalse(maskPass.depthTarget.resident)
             assertEquals(scenePassesAfterInit, sceneDepthPass.passesRecorded, "idle frames must record 0 scene-depth passes")
             assertEquals(maskPassesAfterInit, maskPass.passesRecorded, "idle frames must record 0 mask passes")
+            assertEquals(0L, renderer.mainDepthReuses)
 
+            // Post-opaque DepthFog reuses main-pass depth without allocating standalone sceneDepthTarget.
             fogVisible = true
             drawAndPresent(idleInput)
+            assertEquals(1L, renderer.mainDepthReuses, "DepthFog must reuse main-pass depth on 1x full-viewport frames")
+            assertFalse(sceneDepthPass.depthTarget.resident, "standalone sceneDepthTarget must stay dormant during main-depth reuse")
+            assertEquals(scenePassesAfterInit, sceneDepthPass.passesRecorded, "main-depth reuse must record 0 depth pre-passes")
+            assertFalse(maskPass.depthTarget.resident)
+
+            // Explicit viewport falls back to the standalone scene-depth pre-pass and grows sceneDepthTarget.
+            drawAndPresent(fallbackViewportInput)
+            assertEquals(1L, renderer.mainDepthReuses, "viewport fallback must not reuse main depth")
             assertTrue(sceneDepthPass.depthTarget.resident)
             assertEquals(SIZE.toLong() * SIZE.toLong() * 2L, renderer.sceneDepthTargetBytes)
             assertFalse(maskPass.depthTarget.resident)
@@ -96,6 +108,17 @@ class WebGpuSceneDepthResidencyTest {
             engine.destroy()
             WebGpuUncapturedErrors.failIfAny("WebGpuSceneDepthResidencyTest")
         }
+    }
+
+    private fun assertDormantInitialState(
+        renderer: Renderer,
+        sceneDepthPass: com.awakekt.awake.webgpu.pipeline.DepthPrePassFeature,
+        maskPass: com.awakekt.awake.webgpu.pipeline.DepthPrePassFeature,
+    ) {
+        assertEquals(ShadowDepthFormat.Depth16Unorm, sceneDepthPass.depthTarget.format)
+        assertEquals(ShadowDepthFormat.Depth16Unorm, maskPass.depthTarget.format)
+        assertEquals(2L, renderer.sceneDepthTargetBytes, "dormant 1x1 D16 sceneDepthTarget is 2 bytes")
+        assertEquals(2L * MASK_TARGET_LAYER_COUNT, renderer.maskTargetBytes, "dormant 1x1x3 D16 maskTarget is 6 bytes")
     }
 
     private fun buildResidencyLifecycle(): AwakeAppLifecycle {

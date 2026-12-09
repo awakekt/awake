@@ -28,6 +28,7 @@ import com.awakekt.awake.webgpu.pipeline.hasBindingGroup
 import com.awakekt.awake.webgpu.ui.DynamicMesh
 import io.ygdrasil.webgpu.GPUCommandEncoder
 import io.ygdrasil.webgpu.GPURenderPassEncoder
+import io.ygdrasil.webgpu.GPUTextureView
 
 /**
  * The one adapter bridging `Renderer`'s internals to the feature port, mirroring Vulkan's
@@ -51,6 +52,8 @@ internal class WebGpuFrameContext(
     private val parentTarget: WebGpuImagePassParentTarget? = null,
     /** The scene pass's retained bundles; null for a pass that records every draw directly. */
     retained: com.awakekt.awake.webgpu.pipeline.bundles.RetainedPassBundles? = null,
+    /** When non-null, `SceneDepth` bindings sample this main-pass depth view instead of `sceneDepthPass`. */
+    private val activeSceneDepthView: GPUTextureView? = null,
 ) : WebGpuRenderFrameContext {
 
     /** Single-buffered on this backend; the ports still take it because Vulkan's resources are
@@ -69,7 +72,13 @@ internal class WebGpuFrameContext(
      */
     override fun sceneDepthBinding(pipeline: PipelineHandle): MaterialBinding? {
         val depthTarget = renderer.sceneDepthPass?.depthTarget ?: return null
-        return renderer.bufferPools.sceneDepthBindingFor(pipeline as WebGpuPipelineHandle, depthTarget)
+        val handle = pipeline as WebGpuPipelineHandle
+        val mainDepth = activeSceneDepthView
+        return if (mainDepth != null) {
+            renderer.bufferPools.mainSceneDepthBindingFor(handle, mainDepth, depthTarget.sampler)
+        } else {
+            renderer.bufferPools.sceneDepthBindingFor(handle, depthTarget)
+        }
     }
 
     /** The engine's target for [semantic] as a group built against [pipeline]'s layout, or null
@@ -81,9 +90,7 @@ internal class WebGpuFrameContext(
         return when (semantic) {
             BindingSemantic.ShadowDepth -> (renderer.depthPrePass?.depthTarget ?: renderer.depthPrePassPlaceholder)
                 ?.let { renderer.bufferPools.shadowBindingFor(handle, it) }
-            BindingSemantic.SceneDepth ->
-                renderer.sceneDepthPass?.depthTarget
-                    ?.let { renderer.bufferPools.sceneDepthBindingFor(handle, it) }
+            BindingSemantic.SceneDepth -> sceneDepthBinding(handle)
             BindingSemantic.MaskDepth ->
                 renderer.maskPass?.depthTarget
                     ?.let { renderer.bufferPools.maskBindingFor(handle, it) }

@@ -355,6 +355,9 @@ public final class com/awakekt/awake/asset/shaderpack/CloudLayerRenderFeature : 
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/asset/shaderpack/DebugSurface {
@@ -398,6 +401,9 @@ public final class com/awakekt/awake/asset/shaderpack/DepthFogRenderFeature : co
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/asset/shaderpack/InfiniteGridFields {
@@ -435,6 +441,9 @@ public final class com/awakekt/awake/asset/shaderpack/OutlineRenderFeature : com
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/asset/shaderpack/PackShaderSets {
@@ -549,6 +558,9 @@ public final class com/awakekt/awake/asset/shaderpack/ShadowMapViewRenderFeature
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/asset/shaderpack/ShadowUniforms {
@@ -731,6 +743,9 @@ public final class com/awakekt/awake/asset/shaderpack/StylizedWaterRenderFeature
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/asset/shaderpack/SunFlareContentFeatureKt {
@@ -802,6 +817,9 @@ public final class com/awakekt/awake/asset/shaderpack/SunFlareRenderFeature : co
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/asset/shaderpack/TerrainClipmapOutputs {
@@ -869,6 +887,9 @@ public final class com/awakekt/awake/asset/shaderpack/TerrainRenderFeature : com
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun recordPostOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
+	public fun writesSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 }
 
 public final class com/awakekt/awake/asset/shaderpack/TerrainUniformLayout {

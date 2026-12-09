@@ -56,7 +56,13 @@ internal fun Renderer.recordResolvedCommandBuffer(
     recordPendingOffscreenUiPasses(commandBuffer, frameIndex, countAsInline = true)
     val shadowRan = recordDepthPrePass(commandBuffer, frameIndex, depthDraws, prePasses, environment)
     timer?.mark(commandBuffer, frameIndex, GpuFramePart.ShadowDepth, active = shadowRan)
-    val sceneDepthRan = recordSceneDepthPass(commandBuffer, frameIndex, depthDraws, cameraDepthPass(viewProjection), environment)
+    val reuseMainDepth = passInput != null && canReuseMainDepthForSceneDepth(passInput, frameIndex)
+    val sceneDepthRan = if (reuseMainDepth) {
+        sceneDepthPassFeature?.initializeLayers(commandBuffer, renderPipeline.vertexFormat, clearDirty = true)
+        false
+    } else {
+        recordSceneDepthPass(commandBuffer, frameIndex, depthDraws, cameraDepthPass(viewProjection), environment)
+    }
     timer?.mark(commandBuffer, frameIndex, GpuFramePart.SceneDepth, active = sceneDepthRan)
     val maskRan = recordMaskPass(commandBuffer, frameIndex, passInput?.maskPasses.orEmpty(), environment)
     timer?.mark(commandBuffer, frameIndex, GpuFramePart.Mask, active = maskRan)
@@ -74,44 +80,34 @@ internal fun Renderer.recordResolvedCommandBuffer(
     } else {
         passInput
     }
-    val clearRgba = environment.clearColorOr(clearColor)
     val postChain = passInput?.postPassChain ?: ImagePassChain.Empty
     val hasUiDraws = uiRenderPipeline != null && uiRuns.isNotEmpty()
     val directPresentPass = resolveDirectPresentScenePass(scaled, postChain, postPasses, hasUiDraws)
-    val mergeUiIntoScene = directPresentPass != 0L && hasUiDraws
-    if (mergeUiIntoScene) warmMergedUiPipelines(directPresentPass)
-    statsCounter.recordPass()
-    VulkanCommands.vkCmdBeginRenderPassColorDepth(
-        commandBuffer = commandBuffer,
-        renderPass = if (directPresentPass != 0L) directPresentPass else renderPipeline.renderPass,
-        framebuffer = scaled?.framebuffer ?: ensureSwapchainSceneFramebuffers()[acquiredImageIndex],
-        width = sceneWidth,
-        height = sceneHeight,
-        r = clearRgba.r,
-        g = clearRgba.g,
-        b = clearRgba.b,
-        a = clearRgba.a,
-        depth = 1f,
+    val context = recordResolvedScenePass(
+        ResolvedScenePassRequest(
+            commandBuffer = commandBuffer,
+            frameIndex = frameIndex,
+            acquiredImageIndex = acquiredImageIndex,
+            reuseMainDepth = reuseMainDepth,
+            directPresentPass = directPresentPass,
+            mergeUiIntoScene = directPresentPass != 0L && hasUiDraws,
+            framebuffer = scaled?.framebuffer ?: ensureSwapchainSceneFramebuffers()[acquiredImageIndex],
+            scaled = scaled,
+            sceneWidth = sceneWidth,
+            sceneHeight = sceneHeight,
+            outputWidth = outputWidth,
+            outputHeight = outputHeight,
+            sceneViewport = sceneViewport,
+            clearRgba = environment.clearColorOr(clearColor),
+            sorted = resolveSceneDraws(passInput, drawCalls),
+            primary = pipelineFor(renderPipeline.vertexFormat) ?: renderPipeline,
+            viewProjection = viewProjection,
+            cameraEye = cameraEye,
+            environment = environment,
+            scenePassInput = scenePassInput,
+            timer = timer,
+        ),
     )
-    val sorted = resolveSceneDraws(passInput, drawCalls)
-    val context = VulkanFrameContext(
-        renderer = this,
-        commandBuffer = commandBuffer,
-        frameIndex = frameIndex,
-        groupedDrawCalls = sorted.opaqueByPipeline,
-        transparentDrawCalls = sorted.transparent,
-        primaryPipeline = pipelineFor(renderPipeline.vertexFormat) ?: renderPipeline,
-        viewProjection = viewProjection,
-        cameraEye = cameraEye,
-        environment = environment,
-        passInput = scenePassInput,
-        acquiredImageIndex = acquiredImageIndex,
-        uiTargetRenderPass = if (mergeUiIntoScene) directPresentPass else 0L,
-    )
-    setSceneViewportAndScissor(commandBuffer, scaled, sceneViewport, outputWidth, outputHeight, sceneWidth, sceneHeight)
-    bindDepthSets(commandBuffer)
-    recordSharedPassFeatures(RenderPassSlot.Scene, context.withSurfaceSize(sceneWidth, sceneHeight))
-    finishSceneRenderPass(commandBuffer, frameIndex, context, mergeUiIntoScene, timer)
 
     recordPostPasses(commandBuffer, postPasses)
     recordResolvedPostAndOutput(
@@ -131,29 +127,6 @@ internal fun Renderer.recordResolvedCommandBuffer(
     )
     timer?.end(commandBuffer, frameIndex)
     Vulkan.vkEndCommandBuffer(commandBuffer)
-}
-
-private fun Renderer.finishSceneRenderPass(
-    commandBuffer: Long,
-    frameIndex: Int,
-    context: VulkanFrameContext,
-    mergeUiIntoScene: Boolean,
-    timer: GpuFrameTimer?,
-) {
-    if (mergeUiIntoScene) {
-        val outputWidth = context.surfaceWidth
-        val outputHeight = context.surfaceHeight
-        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Scene)
-        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Post, active = false)
-        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Upscale, active = false)
-        VulkanCommands.vkCmdSetViewportRect(commandBuffer, 0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), 0f, 1f)
-        VulkanCommands.vkCmdSetScissorRect(commandBuffer, 0, 0, outputWidth, outputHeight)
-        recordSharedPassFeatures(RenderPassSlot.Ui, context)
-        Vulkan.vkCmdEndRenderPass(commandBuffer)
-    } else {
-        Vulkan.vkCmdEndRenderPass(commandBuffer)
-        timer?.mark(commandBuffer, frameIndex, GpuFramePart.Scene)
-    }
 }
 
 @Suppress("LongParameterList")
@@ -228,7 +201,7 @@ private fun Renderer.resolveDirectPresentScenePass(
 }
 
 @Suppress("LongParameterList")
-private fun setSceneViewportAndScissor(
+internal fun setSceneViewportAndScissor(
     commandBuffer: Long,
     scaled: OffscreenRenderTarget?,
     sceneViewport: RenderViewport?,

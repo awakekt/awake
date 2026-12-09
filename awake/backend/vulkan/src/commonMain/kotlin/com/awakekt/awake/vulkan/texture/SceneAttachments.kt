@@ -27,9 +27,13 @@ internal class SceneAttachments(
     colorFormat: Int,
     colorView: Long,
     sampleCount: Int,
+    sampleableDepth: Boolean = false,
 ) {
     /** The attachments this holder allocated, in framebuffer order before the resolved colour. */
     val attachments: List<ColorAttachment>
+
+    /** Depth image view attached to [framebuffer], usable as `SceneDepth` when `sampleableDepth` is enabled. */
+    val depthView: Long
 
     /** Framebuffer for the scene render pass. */
     val framebuffer: Long
@@ -43,16 +47,24 @@ internal class SceneAttachments(
             } else {
                 null
             }
+            val depthSampleable = sampleableDepth && sampleCount == 1
+            val depthUsage = VkImageUsageFlagBits2.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT or
+                if (depthSampleable) {
+                    VkImageUsageFlagBits2.VK_IMAGE_USAGE_SAMPLED_BIT
+                } else {
+                    VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT
+                }
             val depth = ColorAttachment(
                 graphicsDevice,
                 width,
                 height,
                 VkFormat.VK_FORMAT_D32_SFLOAT.value,
                 sampleCount,
-                usage = VkImageUsageFlagBits2.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT or
-                    VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                usage = depthUsage,
                 aspectMask = VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.value,
+                transient = !depthSampleable,
             ).also(allocated::add)
+            depthView = depth.view
             framebuffer = Vulkan.vkCreateFramebuffer(
                 graphicsDevice.device,
                 VkFramebufferCreateInfo(

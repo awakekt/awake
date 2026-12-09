@@ -41,7 +41,7 @@ internal class RendererGpuPassExecutor(
         renderer.settleShadowArray(input)
         renderer.settleMaskTarget(input)
         renderer.graphicsDevice.frameUniforms.write(currentFrame, input)
-        val depthDraws = renderer.prepareDepthDraws(input)
+        val depthDraws = renderer.prepareDepthDraws(input, currentFrame)
         Vulkan.vkResetCommandBuffer(renderer.commandBuffers[currentFrame], 0)
         renderer.recordResolvedCommandBuffer(
             renderer.commandBuffers[currentFrame], currentFrame, imageIndex, emptyList(),
@@ -72,68 +72,119 @@ private fun Renderer.recordToTexture(target: RenderTarget, input: GpuPassInput):
     ensureShadowLayers(input)
     val offscreen = target as OffscreenRenderTarget
     ensureMaskTarget(offscreen.width, offscreen.height, input)
-    val sceneRect = input.viewport?.clampedTo(offscreen.width.toFloat(), offscreen.height.toFloat())
     check(input.resolvedPath) { "Vulkan requires a resolved GpuPassInput." }
     val sorted = input.drawsForRecording()
-    val depthDraws = prepareDepthDraws(input)
+    val offscreenSlot = commandBuffers.size
+    val reuseMainDepth = offscreen.sampleableDepth && canReuseMainDepthForSceneDepth(input, offscreenSlot)
+    val depthDraws = prepareDepthDraws(input, offscreenSlot, reuseMainDepth)
     return { commandBuffer ->
-        prepareResources(commandBuffers.size, commandBuffer)
-        graphicsDevice.frameUniforms.write(commandBuffers.size, input)
+        prepareResources(offscreenSlot, commandBuffer)
+        graphicsDevice.frameUniforms.write(offscreenSlot, input)
         // The offscreen frame's own slots, past the last frame in flight, as its materials use.
-        recordDepthPrePass(commandBuffer, commandBuffers.size, depthDraws, input.prePasses, input.environment)
-        recordSceneDepthPass(commandBuffer, commandBuffers.size, depthDraws, cameraDepthPass(input.viewProjection), input.environment)
-        recordMaskPass(commandBuffer, commandBuffers.size, input.maskPasses, input.environment)
-        offscreen.prepareForColorAttachment(commandBuffer)
-        val clearRgba = input.environment.clearColorOr(clearColor)
-        VulkanCommands.vkCmdBeginRenderPassColorDepth(
-            commandBuffer = commandBuffer,
-            renderPass = renderPipeline.renderPass,
-            framebuffer = offscreen.framebuffer,
-            width = offscreen.width,
-            height = offscreen.height,
-            r = clearRgba.r,
-            g = clearRgba.g,
-            b = clearRgba.b,
-            a = clearRgba.a,
-            depth = 1f,
-        )
-        if (sceneRect != null) {
-            VulkanCommands.vkCmdSetViewportRect(commandBuffer, sceneRect.x, sceneRect.y, sceneRect.width, sceneRect.height, 0f, 1f)
-            VulkanCommands.vkCmdSetScissorRect(commandBuffer, sceneRect.x.toInt(), sceneRect.y.toInt(), ceil(sceneRect.width).toInt(), ceil(sceneRect.height).toInt())
+        recordDepthPrePass(commandBuffer, offscreenSlot, depthDraws, input.prePasses, input.environment)
+        if (reuseMainDepth) {
+            sceneDepthPassFeature?.initializeLayers(commandBuffer, renderPipeline.vertexFormat, clearDirty = true)
         } else {
-            VulkanCommands.vkCmdSetViewportRect(commandBuffer, 0f, 0f, offscreen.width.toFloat(), offscreen.height.toFloat(), 0f, 1f)
-            VulkanCommands.vkCmdSetScissorRect(commandBuffer, 0, 0, offscreen.width, offscreen.height)
+            recordSceneDepthPass(commandBuffer, offscreenSlot, depthDraws, cameraDepthPass(input.viewProjection), input.environment)
         }
-        // The depth cascade pass uses set 1 for its pass-scoped matrix. Rebind the
-        // scene-owned shadow map before any lit pipeline is selected; offscreen
-        // recording has no Renderer.recordCommandBuffer helper to do this for it.
-        bindDepthSets(commandBuffer)
-        recordSharedPassFeatures(
-            RenderPassSlot.Scene,
-            VulkanFrameContext(
-                renderer = this,
-                commandBuffer = commandBuffer,
-                frameIndex = commandBuffers.size,
-                groupedDrawCalls = sorted.opaqueByPipeline,
-                transparentDrawCalls = sorted.transparent,
-                primaryPipeline = pipelineFor(renderPipeline.vertexFormat) ?: renderPipeline,
-                viewProjection = input.viewProjection,
-                cameraEye = input.cameraEye,
-                environment = input.environment,
-                passInput = input,
-                surfaceWidth = offscreen.width,
-                surfaceHeight = offscreen.height,
-            ),
-        )
-        Vulkan.vkCmdEndRenderPass(commandBuffer)
+        recordMaskPass(commandBuffer, offscreenSlot, input.maskPasses, input.environment)
+        offscreen.prepareForColorAttachment(commandBuffer)
+        recordOffscreenScenePass(commandBuffer, offscreen, offscreenSlot, input, sorted, reuseMainDepth)
         recordPostPassesToTexture(commandBuffer, offscreen, input)
         offscreen.transitionToShaderReadOnly(commandBuffer)
     }
 }
 
-private fun Renderer.prepareDepthDraws(input: GpuPassInput): List<PreparedDraw> {
+private fun Renderer.recordOffscreenScenePass(
+    commandBuffer: Long,
+    offscreen: OffscreenRenderTarget,
+    offscreenSlot: Int,
+    input: GpuPassInput,
+    sorted: com.awakekt.awake.render.command.SortedDraws<out PreparedDraw>,
+    reuseMainDepth: Boolean,
+) {
+    val clearRgba = input.environment.clearColorOr(clearColor)
+    val primary = pipelineFor(renderPipeline.vertexFormat) ?: renderPipeline
+    val context = VulkanFrameContext(
+        renderer = this,
+        commandBuffer = commandBuffer,
+        frameIndex = offscreenSlot,
+        groupedDrawCalls = sorted.opaqueByPipeline,
+        transparentDrawCalls = sorted.transparent,
+        primaryPipeline = primary,
+        viewProjection = input.viewProjection,
+        cameraEye = input.cameraEye,
+        environment = input.environment,
+        passInput = input,
+        surfaceWidth = offscreen.width,
+        surfaceHeight = offscreen.height,
+    )
+    if (reuseMainDepth) {
+        recordSplitMainDepthScene(
+            target = SplitSceneTarget(
+                commandBuffer = commandBuffer,
+                framebuffer = offscreen.framebuffer,
+                mainDepthView = offscreen.depthImageView,
+                phase2RenderPass = ensureScenePostOpaqueContinueRenderPass(),
+                sceneWidth = offscreen.width,
+                sceneHeight = offscreen.height,
+                outputWidth = offscreen.width,
+                outputHeight = offscreen.height,
+                scaled = null,
+                sceneViewport = null,
+                clearRgba = clearRgba,
+                mergeUiIntoScene = false,
+                timer = null,
+            ),
+            context = context,
+        )
+    } else {
+        recordSingleOffscreenScenePass(commandBuffer, offscreen, input, clearRgba, context)
+    }
+}
+
+private fun Renderer.recordSingleOffscreenScenePass(
+    commandBuffer: Long,
+    offscreen: OffscreenRenderTarget,
+    input: GpuPassInput,
+    clearRgba: com.awakekt.awake.core.color.Color,
+    context: VulkanFrameContext,
+) {
+    VulkanCommands.vkCmdBeginRenderPassColorDepth(
+        commandBuffer = commandBuffer,
+        renderPass = renderPipeline.renderPass,
+        framebuffer = offscreen.framebuffer,
+        width = offscreen.width,
+        height = offscreen.height,
+        r = clearRgba.r,
+        g = clearRgba.g,
+        b = clearRgba.b,
+        a = clearRgba.a,
+        depth = 1f,
+    )
+    val sceneRect = input.viewport?.clampedTo(offscreen.width.toFloat(), offscreen.height.toFloat())
+    if (sceneRect != null) {
+        VulkanCommands.vkCmdSetViewportRect(commandBuffer, sceneRect.x, sceneRect.y, sceneRect.width, sceneRect.height, 0f, 1f)
+        VulkanCommands.vkCmdSetScissorRect(commandBuffer, sceneRect.x.toInt(), sceneRect.y.toInt(), ceil(sceneRect.width).toInt(), ceil(sceneRect.height).toInt())
+    } else {
+        VulkanCommands.vkCmdSetViewportRect(commandBuffer, 0f, 0f, offscreen.width.toFloat(), offscreen.height.toFloat(), 0f, 1f)
+        VulkanCommands.vkCmdSetScissorRect(commandBuffer, 0, 0, offscreen.width, offscreen.height)
+    }
+    // The depth cascade pass uses set 1 for its pass-scoped matrix. Rebind the
+    // scene-owned shadow map before any lit pipeline is selected; offscreen
+    // recording has no Renderer.recordCommandBuffer helper to do this for it.
+    bindDepthSets(commandBuffer)
+    recordSharedPassFeatures(RenderPassSlot.Scene, context)
+    Vulkan.vkCmdEndRenderPass(commandBuffer)
+}
+
+private fun Renderer.prepareDepthDraws(
+    input: GpuPassInput,
+    frameIndex: Int,
+    reuseMainDepth: Boolean = canReuseMainDepthForSceneDepth(input, frameIndex),
+): List<PreparedDraw> {
     val shadowActive = input.environment.shadowsEnabled && input.prePasses.isNotEmpty()
-    val sceneDepthActive = sceneDepthTarget != null && needsSceneDepth(input.environment)
+    val sceneDepthActive = sceneDepthTarget != null && needsSceneDepth(input.environment) && !reuseMainDepth
     if (!shadowActive && !sceneDepthActive) return emptyList()
     // Transparent draws write no depth in the main pass and must never populate SceneDepth or shadows.
     return input.resolvedOpaqueDraws

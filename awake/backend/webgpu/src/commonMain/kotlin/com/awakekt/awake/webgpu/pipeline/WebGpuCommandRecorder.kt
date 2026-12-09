@@ -158,6 +158,9 @@ class WebGpuPipelineHandle(
         } else {
             0
         }
+
+    /** Whether this pipeline writes to the depth attachment; used to gate read-only main-depth reuse. */
+    internal var depthWriteEnabled: Boolean = false
 }
 
 /**

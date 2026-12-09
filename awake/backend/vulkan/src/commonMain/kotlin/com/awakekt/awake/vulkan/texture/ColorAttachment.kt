@@ -35,6 +35,7 @@ internal class ColorAttachment(
     usage: Int = VkImageUsageFlagBits2.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT or
         VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
     aspectMask: Int = VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.value,
+    transient: Boolean = true,
 ) {
     private var image = 0L
     private var memory = 0L
@@ -51,7 +52,11 @@ internal class ColorAttachment(
 
     init {
         try {
-            val effectiveUsage = usage or VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT
+            val effectiveUsage = if (transient) {
+                usage or VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT
+            } else {
+                usage and VkImageUsageFlagBits2.VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT.inv()
+            }
             image = VulkanImages.vkCreateImage(
                 graphicsDevice.device,
                 VkImageCreateInfo(
@@ -63,7 +68,11 @@ internal class ColorAttachment(
                 ),
             )
             val requirements = VulkanImages.vkGetImageMemoryRequirements(graphicsDevice.device, image)
-            val lazyType = findLazyAttachmentMemoryTypeOrNegative(graphicsDevice.physicalDevice, requirements.memoryTypeBits)
+            val lazyType = if (transient) {
+                findLazyAttachmentMemoryTypeOrNegative(graphicsDevice.physicalDevice, requirements.memoryTypeBits)
+            } else {
+                -1
+            }
             memory = if (lazyType >= 0) {
                 try {
                     VulkanBuffers.vkAllocateMemory(graphicsDevice.device, VkMemoryAllocateInfo(requirements.size, lazyType)).also {

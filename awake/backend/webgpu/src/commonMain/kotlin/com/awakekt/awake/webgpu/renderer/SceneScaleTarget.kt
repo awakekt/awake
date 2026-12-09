@@ -23,6 +23,7 @@ import com.awakekt.awake.webgpu.texture.OffscreenRenderTarget
 internal class SceneScaleTarget(
     private val graphicsDevice: GraphicsDevice,
     private val sampleCount: () -> Int,
+    private val onTargetDestroyed: ((OffscreenRenderTarget) -> Unit)? = null,
 ) {
     private var target: OffscreenRenderTarget? = null
     private var chain: ImagePassChain = ImagePassChain.Empty
@@ -43,7 +44,15 @@ internal class SceneScaleTarget(
         return if (width == outputWidth && height == outputHeight) {
             null
         } else {
-            OffscreenRenderTarget(graphicsDevice, width, height, sampleCount = sampleCount()).also { target = it }
+            lateinit var created: OffscreenRenderTarget
+            created = OffscreenRenderTarget(
+                graphicsDevice,
+                width,
+                height,
+                onDestroy = { onTargetDestroyed?.invoke(created) },
+                sampleCount = sampleCount(),
+            )
+            created.also { target = it }
         }
     }
 
