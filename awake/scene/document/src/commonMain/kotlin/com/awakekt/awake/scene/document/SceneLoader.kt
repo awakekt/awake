@@ -9,6 +9,8 @@ import com.awakekt.awake.core.host.readResourceBytes
 import com.awakekt.awake.core.io.AssetPath
 import com.awakekt.awake.core.io.AssetSource
 import com.awakekt.awake.core.io.ContentTooNew
+import com.awakekt.awake.core.io.extractJsonFloatArrays
+import com.awakekt.awake.core.io.withExtractedJsonFloatArrays
 import kotlinx.serialization.json.Json
 
 /**
@@ -46,9 +48,21 @@ object SceneLoader {
     /** Deserializes [text] JSON string into a [SceneDocument]. */
     fun decode(text: String, json: Json = DefaultSceneJson): SceneDocument {
         val normalized = normalizeLegacyDiscriminators(text)
-        return json.decodeFromString<SceneDocument>(normalized).also { document ->
-            if (document.version > SCENE_SCHEMA_VERSION) throw SceneSchemaVersionException(document.version)
+        val extracted = extractJsonFloatArrays(
+            json = normalized,
+            requiredProperty = "component",
+            requiredValue = "terrain",
+            targetField = "samples",
+        )
+        val document = if (extracted != null) {
+            withExtractedJsonFloatArrays(extracted.arrays) {
+                json.decodeFromString<SceneDocument>(extracted.rewrittenJson)
+            }
+        } else {
+            json.decodeFromString<SceneDocument>(normalized)
         }
+        if (document.version > SCENE_SCHEMA_VERSION) throw SceneSchemaVersionException(document.version)
+        return document
     }
 
     /** Deserializes UTF-8 JSON [bytes] without performing any filesystem I/O. */

@@ -37,7 +37,7 @@ class MainActivity : Activity() {
         val fallback = bundledProjectAssets()
         val source = AssetSource { path ->
             runCatching {
-                assets.open("project/${path.value}").use { it.readBytes() }
+                assets.readAssetBytesExact("project/${path.value}")
             }.recoverCatching {
                 fallback.read(path).getOrThrow()
             }
@@ -70,3 +70,47 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
+
+private fun android.content.res.AssetManager.readAssetBytesExact(assetPath: String): ByteArray {
+    val fdLength = runCatching {
+        openFd(assetPath).use { fd ->
+            val len = fd.length
+            if (len in 0L..Int.MAX_VALUE.toLong()) len.toInt() else -1
+        }
+    }.getOrDefault(-1)
+    return open(assetPath).use { stream ->
+        val expected = if (fdLength >= 0) fdLength else stream.available()
+        if (expected <= 0) stream.readBytes() else readStreamExactWithHint(stream, expected)
+    }
+}
+
+private fun readStreamExactWithHint(stream: java.io.InputStream, expected: Int): ByteArray {
+    val buffer = ByteArray(expected)
+    var offset = 0
+    var eofEarly = false
+    while (offset < expected && !eofEarly) {
+        val read = stream.read(buffer, offset, expected - offset)
+        if (read == -1) eofEarly = true else offset += read
+    }
+    return if (eofEarly) {
+        buffer.copyOf(offset)
+    } else {
+        val extra = stream.read()
+        if (extra == -1) buffer else readAssetRemainder(stream, buffer, offset, extra)
+    }
+}
+
+private fun readAssetRemainder(
+    stream: java.io.InputStream,
+    prefix: ByteArray,
+    prefixLength: Int,
+    extraByte: Int,
+): ByteArray {
+    val out = java.io.ByteArrayOutputStream(prefixLength + ASSET_REMAINDER_SLACK_BYTES)
+    out.write(prefix, 0, prefixLength)
+    out.write(extraByte and 0xFF)
+    stream.copyTo(out)
+    return out.toByteArray()
+}
+
+private const val ASSET_REMAINDER_SLACK_BYTES = 256

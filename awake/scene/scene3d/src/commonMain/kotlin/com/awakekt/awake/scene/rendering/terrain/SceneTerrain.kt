@@ -154,7 +154,8 @@ object TerrainBinding : SceneComponentBinding<TerrainComponent, SceneTerrain> {
             entity,
             TerrainComponent(
                 heightmap = Heightmap(
-                    samples = terrainFloats(component.samples),
+                    samples = (component.samples as? TerrainSampleList)?.rawFloatsForReadOnlyCopy()
+                        ?: component.samples.toFloatArray(),
                     width = component.width,
                     depth = component.depth,
                     scale = Vec3f(component.scaleX, component.scaleY, component.scaleZ),

@@ -6,7 +6,6 @@
 package com.awakekt.awake.asset.gltf
 
 import com.awakekt.awake.core.geometry.NormalizedInt
-import com.awakekt.awake.core.io.BinaryReader
 
 private const val COMPONENT_TYPE_BYTE = 5120
 private const val COMPONENT_TYPE_UNSIGNED_BYTE = 5121
@@ -20,6 +19,7 @@ private const val MIN_BYTE_STRIDE = 4
 private const val MAX_BYTE_STRIDE = 252
 
 private const val JOINTS_PER_VERTEX = 4
+private const val FLOAT_BYTES = 4
 
 private val TYPE_COMPONENTS = mapOf("SCALAR" to 1, "VEC2" to 2, "VEC3" to 3, "VEC4" to 4, "MAT4" to 16)
 
@@ -63,27 +63,36 @@ internal class GltfAccessorReader(
     fun floats(index: Int, components: Int, referrer: String): FloatArray {
         val accessor = accessorAt(index, referrer)
         val location = "accessors[$index]"
-        when (accessor.componentType) {
+        val componentType = accessor.componentType
+        when (componentType) {
             COMPONENT_TYPE_FLOAT -> Unit
             COMPONENT_TYPE_BYTE, COMPONENT_TYPE_UNSIGNED_BYTE, COMPONENT_TYPE_SHORT, COMPONENT_TYPE_UNSIGNED_SHORT ->
                 if (!accessor.normalized) {
                     malformed(
                         "$location.normalized",
-                        "is false for integer componentType ${accessor.componentType}; only normalized integer " +
+                        "is false for integer componentType $componentType; only normalized integer " +
                             "attributes are read as floats",
                     )
                 }
 
             else -> malformed(
                 "$location.componentType",
-                "is ${accessor.componentType}; a float attribute must be FLOAT or a normalized BYTE, " +
+                "is $componentType; a float attribute must be FLOAT or a normalized BYTE, " +
                     "UNSIGNED_BYTE, SHORT or UNSIGNED_SHORT",
             )
         }
         val layout = layout(index, accessor, components)
         val result = FloatArray(context.arrayLength(location, layout.count, components))
-        layout.forEachComponent { destination, bytes, offset ->
-            result[destination] = decodeFloat(accessor.componentType, bytes, offset)
+        val dense = layout.dense
+        if (componentType == COMPONENT_TYPE_FLOAT && dense != null && dense.stride == components * FLOAT_BYTES) {
+            decodeTightlyPackedFloats(dense.bytes, dense.base, result)
+            layout.forEachSparseComponent { destination, bytes, offset ->
+                result[destination] = readFloatLe(bytes, offset)
+            }
+        } else {
+            layout.forEachComponent { destination, bytes, offset ->
+                result[destination] = decodeFloat(componentType, bytes, offset)
+            }
         }
         return result
     }
@@ -93,10 +102,11 @@ internal class GltfAccessorReader(
         val accessor = accessorAt(index, referrer)
         val location = "accessors[$index]"
         requireUnsigned(accessor, location, "an index accessor", allowInt = true)
+        val componentType = accessor.componentType
         val layout = layout(index, accessor, components = 1)
         val result = IntArray(context.arrayLength(location, layout.count, 1))
         layout.forEachComponent { destination, bytes, offset ->
-            val vertex = decodeUnsigned(accessor.componentType, bytes, offset)
+            val vertex = decodeUnsigned(componentType, bytes, offset)
             if (vertex >= vertexCount) {
                 malformed(location, "element $destination is vertex $vertex, but the primitive has $vertexCount vertices")
             }
@@ -113,10 +123,11 @@ internal class GltfAccessorReader(
         val accessor = accessorAt(index, referrer)
         val location = "accessors[$index]"
         requireUnsigned(accessor, location, "a JOINTS_0 accessor", allowInt = false)
+        val componentType = accessor.componentType
         val layout = layout(index, accessor, JOINTS_PER_VERTEX)
         val result = IntArray(context.arrayLength(location, layout.count, JOINTS_PER_VERTEX))
         layout.forEachComponent { destination, bytes, offset ->
-            result[destination] = decodeUnsigned(accessor.componentType, bytes, offset).toInt()
+            result[destination] = decodeUnsigned(componentType, bytes, offset).toInt()
         }
         return result
     }
@@ -242,6 +253,10 @@ private inline fun AccessorLayout.forEachComponent(read: (destination: Int, byte
             }
         }
     }
+    forEachSparseComponent(read)
+}
+
+private inline fun AccessorLayout.forEachSparseComponent(read: (destination: Int, bytes: ByteArray, offset: Int) -> Unit) {
     sparse?.let { substitutions ->
         val elementSize = components * componentSize
         substitutions.elements.forEachIndexed { entry, element ->
@@ -250,6 +265,14 @@ private inline fun AccessorLayout.forEachComponent(read: (destination: Int, byte
                 read(element * components + component, substitutions.bytes, valueBase + component * componentSize)
             }
         }
+    }
+}
+
+private fun decodeTightlyPackedFloats(bytes: ByteArray, base: Int, destination: FloatArray) {
+    var offset = base
+    for (i in destination.indices) {
+        destination[i] = readFloatLe(bytes, offset)
+        offset += FLOAT_BYTES
     }
 }
 
@@ -270,21 +293,29 @@ private fun componentSize(componentType: Int): Int = when (componentType) {
     else -> malformed("componentType", "$componentType is not a glTF component type")
 }
 
+private fun readShortLe(bytes: ByteArray, offset: Int): Int =
+    (bytes[offset].toInt() and 0xFF) or (bytes[offset + 1].toInt() shl 8)
+
+private fun readIntLe(bytes: ByteArray, offset: Int): Int =
+    (bytes[offset].toInt() and 0xFF) or
+        ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+        ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+        ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+
+private fun readFloatLe(bytes: ByteArray, offset: Int): Float = Float.fromBits(readIntLe(bytes, offset))
+
 /** A float or normalized-integer component; the caller has checked [componentType] is one of them. */
-private fun decodeFloat(componentType: Int, bytes: ByteArray, offset: Int): Float {
-    val reader = BinaryReader(bytes)
-    return when (componentType) {
-        COMPONENT_TYPE_FLOAT -> reader.readFloatLeAt(offset)
-        COMPONENT_TYPE_BYTE -> NormalizedInt.signedByte(bytes[offset].toInt())
-        COMPONENT_TYPE_UNSIGNED_BYTE -> NormalizedInt.unsignedByte(bytes[offset].toInt() and 0xFF)
-        COMPONENT_TYPE_SHORT -> NormalizedInt.signedShort(reader.readShortLeAt(offset))
-        else -> NormalizedInt.unsignedShort(reader.readUnsignedShortLeAt(offset))
-    }
+private fun decodeFloat(componentType: Int, bytes: ByteArray, offset: Int): Float = when (componentType) {
+    COMPONENT_TYPE_FLOAT -> readFloatLe(bytes, offset)
+    COMPONENT_TYPE_BYTE -> NormalizedInt.signedByte(bytes[offset].toInt())
+    COMPONENT_TYPE_UNSIGNED_BYTE -> NormalizedInt.unsignedByte(bytes[offset].toInt() and 0xFF)
+    COMPONENT_TYPE_SHORT -> NormalizedInt.signedShort(readShortLe(bytes, offset))
+    else -> NormalizedInt.unsignedShort(readShortLe(bytes, offset) and 0xFFFF)
 }
 
 /** An unsigned byte, short or int component; the caller has checked [componentType] is one of them. */
 private fun decodeUnsigned(componentType: Int, bytes: ByteArray, offset: Int): Long = when (componentType) {
     COMPONENT_TYPE_UNSIGNED_BYTE -> (bytes[offset].toInt() and 0xFF).toLong()
-    COMPONENT_TYPE_UNSIGNED_SHORT -> BinaryReader(bytes).readUnsignedShortLeAt(offset).toLong()
-    else -> BinaryReader(bytes).readUnsignedIntLeAt(offset)
+    COMPONENT_TYPE_UNSIGNED_SHORT -> (readShortLe(bytes, offset) and 0xFFFF).toLong()
+    else -> readIntLe(bytes, offset).toLong() and 0xFFFF_FFFFL
 }

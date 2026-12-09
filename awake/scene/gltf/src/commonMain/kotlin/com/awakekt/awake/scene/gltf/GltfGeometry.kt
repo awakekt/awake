@@ -11,8 +11,6 @@ import com.awakekt.awake.asset.gltf.LoadedScene
 import com.awakekt.awake.core.geometry.MeshGeometry
 import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.math.Mat4
-import com.awakekt.awake.core.math.Vec4
-import com.awakekt.awake.core.math.transformPosition
 
 internal fun LoadedScene.toStaticGeometry(textured: Boolean = false): MeshGeometry =
     meshes.flatMap { it.primitives }.toStaticGeometry(textured)
@@ -51,59 +49,105 @@ internal fun GltfMesh.toLoadedPrimitive(transform: Mat4): LoadedPrimitive = Load
 /** Converts parsed scene primitives into the vertex format the `lit-shadow` pipeline draws. */
 internal fun List<LoadedPrimitive>.toStaticGeometry(textured: Boolean = false): MeshGeometry {
     require(isNotEmpty()) { "glTF scene contains no mesh primitives." }
-    val vertices = mutableListOf<Float>()
-    val indices = mutableListOf<Int>()
-    for (primitive in this) {
-        val stride = 8
-        val count = primitive.vertices.size / stride
-        val positions = primitive.worldPositions(stride)
-        val authored = primitive.normals?.takeIf { it.size == count * 3 }
-        val normals = authored?.let { primitive.worldNormals(it) } ?: faceNormalSums(positions, primitive.indices)
-        val vertexOffset = vertices.size / if (textured) 11 else 9
-        for (index in 0 until count) {
-            val source = index * stride
-            val normal = index * 3
-            val length = kotlin.math.sqrt(
-                normals[normal] * normals[normal] +
-                    normals[normal + 1] * normals[normal + 1] +
-                    normals[normal + 2] * normals[normal + 2],
-            ).takeIf { it > 0f } ?: 1f
-            vertices += positions[normal]
-            vertices += positions[normal + 1]
-            vertices += positions[normal + 2]
-            vertices += normals[normal] / length
-            vertices += normals[normal + 1] / length
-            vertices += normals[normal + 2] / length
-            vertices += primitive.vertices[source + 3] * primitive.baseColorFactor.getOrElse(0) { 1f }
-            vertices += primitive.vertices[source + 4] * primitive.baseColorFactor.getOrElse(1) { 1f }
-            vertices += primitive.vertices[source + 5] * primitive.baseColorFactor.getOrElse(2) { 1f }
-            if (textured) {
-                vertices += primitive.vertices[source + 6]
-                vertices += primitive.vertices[source + 7]
-            }
+    val outStride = if (textured) TEXTURED_VERTEX_STRIDE else UNTEXTURED_VERTEX_STRIDE
+    var totalVertices = 0
+    var totalIndices = 0
+    for (i in indices) {
+        val primitive = this[i]
+        totalVertices += primitive.vertices.size / SOURCE_VERTEX_STRIDE
+        totalIndices += primitive.indices.size
+    }
+    val vertices = FloatArray(totalVertices * outStride)
+    val outIndices = IntArray(totalIndices)
+    var vertexCursor = 0
+    var floatCursor = 0
+    var indexCursor = 0
+    for (p in indices) {
+        val primitive = this[p]
+        val count = primitive.vertices.size / SOURCE_VERTEX_STRIDE
+        floatCursor = primitive.writeStaticVertices(vertices, floatCursor, count, textured)
+        val primIndices = primitive.indices
+        for (i in primIndices.indices) {
+            outIndices[indexCursor++] = primIndices[i] + vertexCursor
         }
-        indices += primitive.indices.map { it + vertexOffset }
+        vertexCursor += count
     }
     return MeshGeometry(
-        vertices = vertices.toFloatArray(),
-        indices = indices.toIntArray(),
+        vertices = vertices,
+        indices = outIndices,
         format = if (textured) VertexFormat.PositionNormalColorUv else VertexFormat.PositionNormalColor,
     )
 }
 
+private fun LoadedPrimitive.writeStaticVertices(
+    destination: FloatArray,
+    startFloatCursor: Int,
+    count: Int,
+    textured: Boolean,
+): Int {
+    val src = vertices
+    val positions = worldPositions(SOURCE_VERTEX_STRIDE)
+    val authored = normals?.takeIf { it.size == count * 3 }
+    val resolvedNormals = authored?.let { worldNormals(it) } ?: faceNormalSums(positions, indices)
+    val rFactor = baseColorFactor.getOrElse(0) { 1f }
+    val gFactor = baseColorFactor.getOrElse(1) { 1f }
+    val bFactor = baseColorFactor.getOrElse(2) { 1f }
+    var floatCursor = startFloatCursor
+    for (index in 0 until count) {
+        val source = index * SOURCE_VERTEX_STRIDE
+        val normal = index * 3
+        val nx = resolvedNormals[normal]
+        val ny = resolvedNormals[normal + 1]
+        val nz = resolvedNormals[normal + 2]
+        val invLength = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).let { if (it > 0f) 1f / it else 1f }
+        destination[floatCursor++] = positions[normal]
+        destination[floatCursor++] = positions[normal + 1]
+        destination[floatCursor++] = positions[normal + 2]
+        destination[floatCursor++] = nx * invLength
+        destination[floatCursor++] = ny * invLength
+        destination[floatCursor++] = nz * invLength
+        destination[floatCursor++] = src[source + 3] * rFactor
+        destination[floatCursor++] = src[source + 4] * gFactor
+        destination[floatCursor++] = src[source + 5] * bFactor
+        if (textured) {
+            destination[floatCursor++] = src[source + 6]
+            destination[floatCursor++] = src[source + 7]
+        }
+    }
+    return floatCursor
+}
+
+private const val SOURCE_VERTEX_STRIDE = 8
+private const val UNTEXTURED_VERTEX_STRIDE = 9
+private const val TEXTURED_VERTEX_STRIDE = 11
+
 /** Vertex positions moved by the primitive's node transform, packed xyz. */
 private fun LoadedPrimitive.worldPositions(stride: Int): FloatArray {
-    val count = vertices.size / stride
+    val src = vertices
+    val count = src.size / stride
     val positions = FloatArray(count * 3)
+    val m = localTransform.data
+    val m00 = m[0]
+    val m10 = m[1]
+    val m20 = m[2]
+    val m01 = m[4]
+    val m11 = m[5]
+    val m21 = m[6]
+    val m02 = m[8]
+    val m12 = m[9]
+    val m22 = m[10]
+    val m03 = m[12]
+    val m13 = m[13]
+    val m23 = m[14]
     for (index in 0 until count) {
         val source = index * stride
-        val transformed = localTransform.transformPosition(
-            Vec4(vertices[source], vertices[source + 1], vertices[source + 2], 1f),
-        )
+        val x = src[source]
+        val y = src[source + 1]
+        val z = src[source + 2]
         val target = index * 3
-        positions[target] = transformed.x
-        positions[target + 1] = transformed.y
-        positions[target + 2] = transformed.z
+        positions[target] = m00 * x + m01 * y + m02 * z + m03
+        positions[target + 1] = m10 * x + m11 * y + m12 * z + m13
+        positions[target + 2] = m20 * x + m21 * y + m22 * z + m23
     }
     return positions
 }
@@ -178,11 +222,15 @@ private fun faceNormalSums(positions: FloatArray, indices: IntArray): FloatArray
         val nx = aby * acz - abz * acy
         val ny = abz * acx - abx * acz
         val nz = abx * acy - aby * acx
-        for (vertex in intArrayOf(a, b, c)) {
-            normals[vertex] += nx
-            normals[vertex + 1] += ny
-            normals[vertex + 2] += nz
-        }
+        normals[a] += nx
+        normals[a + 1] += ny
+        normals[a + 2] += nz
+        normals[b] += nx
+        normals[b + 1] += ny
+        normals[b + 2] += nz
+        normals[c] += nx
+        normals[c + 1] += ny
+        normals[c + 2] += nz
     }
     return normals
 }
