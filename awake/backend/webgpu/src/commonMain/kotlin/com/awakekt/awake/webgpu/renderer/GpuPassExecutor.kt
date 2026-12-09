@@ -54,7 +54,12 @@ internal class RendererGpuPassExecutor(
             val scaled = sceneScale.resolve(outputWidth, outputHeight, renderScale)
             val sceneInput = if (scaled == null) input else sceneScale.sceneInput(input, scaled, outputWidth, outputHeight)
             val sceneSampleCount = scaled?.sampleCount ?: swapchainManager.sampleCount
-            val reuseMainDepth = canReuseMainDepthForSceneDepth(sceneInput, sceneSampleCount)
+            val reuseMainDepth = canReuseMainDepthForSceneDepth(
+                sceneInput,
+                sceneSampleCount,
+                scaled?.width ?: outputWidth,
+                scaled?.height ?: outputHeight,
+            )
             val sorted = input.drawsForRecording()
             val encoder = createRenderEncoder()
             stages.next(RenderDrawStage.Prepare, RenderDrawStage.Upload)
@@ -135,7 +140,12 @@ internal class RendererGpuPassExecutor(
         val offscreen = target as OffscreenRenderTarget
         renderer.ensureShadowLayers(input)
         renderer.ensureMaskTarget(target.width, target.height, input, offscreen.sampleCount)
-        val reuseMainDepth = renderer.canReuseMainDepthForSceneDepth(input, offscreen.sampleCount)
+        val reuseMainDepth = renderer.canReuseMainDepthForSceneDepth(
+            input,
+            offscreen.sampleCount,
+            offscreen.width,
+            offscreen.height,
+        )
         renderer.graphicsDevice.frameUniforms.stage(renderer.uniformUploads, input)
         renderer.flushUniformUploads()
         renderer.imagePassExecutor.beginPass()

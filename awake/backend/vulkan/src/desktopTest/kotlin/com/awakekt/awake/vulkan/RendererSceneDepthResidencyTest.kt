@@ -69,15 +69,14 @@ class RendererSceneDepthResidencyTest {
             val sceneDepthPass = fixture.sceneDepthPass
             val maskPass = fixture.maskPass
             val idleInput = passInput(maskLayers = emptyList())
-            val fallbackViewportInput = idleInput.copy(
+            val fullViewportInput = idleInput.copy(
                 viewport = RenderViewport(0f, 0f, TARGET_SIZE.toFloat(), TARGET_SIZE.toFloat()),
             )
+            val fallbackViewportInput = idleInput.copy(
+                viewport = RenderViewport(4f, 4f, (TARGET_SIZE - 8).toFloat(), (TARGET_SIZE - 8).toFloat()),
+            )
 
-            assertFalse(sceneDepthPass.depthTarget.resident)
-            assertFalse(maskPass.depthTarget.resident)
-            assertEquals(ShadowDepthFormat.Depth16Unorm, sceneDepthPass.depthTarget.format)
-            assertEquals(ShadowDepthFormat.Depth16Unorm, maskPass.depthTarget.format)
-            assertEquals(MASK_TARGET_LAYER_COUNT, maskPass.depthTarget.layers)
+            assertDormantInitialState(sceneDepthPass, maskPass)
 
             renderer.draw(idleInput)
             val scenePassesAfterInit = sceneDepthPass.passesRecorded
@@ -93,14 +92,16 @@ class RendererSceneDepthResidencyTest {
             needsDepth = true
             renderer.draw(idleInput)
             assertEquals(1L, renderer.mainDepthReuses, "post-opaque SceneDepth consumer must reuse main depth")
+            renderer.draw(fullViewportInput)
+            assertEquals(2L, renderer.mainDepthReuses, "explicit full-target RenderViewport must also reuse main depth")
             assertFalse(sceneDepthPass.depthTarget.resident, "main-depth reuse must keep standalone sceneDepthTarget dormant")
             assertEquals(scenePassesAfterInit, sceneDepthPass.passesRecorded, "main-depth reuse must record 0 depth pre-passes")
             assertFalse(maskPass.depthTarget.resident, "maskTarget must remain dormant while unmasked")
 
-            // Explicit viewport falls back to the standalone scene-depth pre-pass and grows sceneDepthTarget.
+            // Sub-rect viewport falls back to the standalone scene-depth pre-pass and grows sceneDepthTarget.
             val beforeFallbackDepth = sceneDepthPass.passesRecorded
             renderer.draw(fallbackViewportInput)
-            assertEquals(1L, renderer.mainDepthReuses, "viewport fallback must not reuse main depth")
+            assertEquals(2L, renderer.mainDepthReuses, "sub-rect viewport fallback must not reuse main depth")
             assertTrue(sceneDepthPass.depthTarget.resident)
             assertEquals(TARGET_SIZE, sceneDepthPass.depthTarget.width)
             assertEquals(TARGET_SIZE, sceneDepthPass.depthTarget.height)
@@ -109,21 +110,34 @@ class RendererSceneDepthResidencyTest {
             assertTrue(renderer.sceneDepthTargetBytes >= TARGET_SIZE.toLong() * TARGET_SIZE.toLong() * 2L)
 
             needsDepth = false
-            val beforeDisable = sceneDepthPass.passesRecorded
-            renderer.draw(idleInput)
-            assertEquals(1L, sceneDepthPass.passesRecorded - beforeDisable, "dirty layer cleared once on disable")
-            val afterClear = sceneDepthPass.passesRecorded
-            val window = ShadowArrayResidency.DEFAULT_RELEASE_AFTER_FRAMES
-            repeat(window - 1) { renderer.draw(idleInput) }
-            assertEquals(afterClear, sceneDepthPass.passesRecorded, "subsequent idle frames record 0 depth passes")
-            repeat(window + 1) { renderer.draw(idleInput) }
-            assertFalse(sceneDepthPass.depthTarget.resident, "sceneDepthTarget must release back to 1x1 after residency window")
-            assertEquals(1, sceneDepthPass.depthTarget.width)
-
+            assertSceneDepthReleasesAfterIdle(fixture, idleInput)
             assertMaskLifecycleAndTrim(fixture, passInput(maskLayers = listOf(0)))
         } finally {
             fixture.close()
         }
+    }
+
+    private fun assertDormantInitialState(sceneDepthPass: DepthPrePassFeature, maskPass: DepthPrePassFeature) {
+        assertFalse(sceneDepthPass.depthTarget.resident)
+        assertFalse(maskPass.depthTarget.resident)
+        assertEquals(ShadowDepthFormat.Depth16Unorm, sceneDepthPass.depthTarget.format)
+        assertEquals(ShadowDepthFormat.Depth16Unorm, maskPass.depthTarget.format)
+        assertEquals(MASK_TARGET_LAYER_COUNT, maskPass.depthTarget.layers)
+    }
+
+    private fun assertSceneDepthReleasesAfterIdle(fixture: ResidencyFixture, idleInput: GpuPassInput) {
+        val renderer = fixture.renderer
+        val sceneDepthPass = fixture.sceneDepthPass
+        val beforeDisable = sceneDepthPass.passesRecorded
+        renderer.draw(idleInput)
+        assertEquals(1L, sceneDepthPass.passesRecorded - beforeDisable, "dirty layer cleared once on disable")
+        val afterClear = sceneDepthPass.passesRecorded
+        val window = ShadowArrayResidency.DEFAULT_RELEASE_AFTER_FRAMES
+        repeat(window - 1) { renderer.draw(idleInput) }
+        assertEquals(afterClear, sceneDepthPass.passesRecorded, "subsequent idle frames record 0 depth passes")
+        repeat(window + 1) { renderer.draw(idleInput) }
+        assertFalse(sceneDepthPass.depthTarget.resident, "sceneDepthTarget must release back to 1x1 after residency window")
+        assertEquals(1, sceneDepthPass.depthTarget.width)
     }
 
     private fun assertMaskLifecycleAndTrim(fixture: ResidencyFixture, maskedInput: GpuPassInput) {

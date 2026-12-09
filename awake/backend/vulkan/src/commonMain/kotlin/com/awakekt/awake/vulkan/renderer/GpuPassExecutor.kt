@@ -75,7 +75,8 @@ private fun Renderer.recordToTexture(target: RenderTarget, input: GpuPassInput):
     check(input.resolvedPath) { "Vulkan requires a resolved GpuPassInput." }
     val sorted = input.drawsForRecording()
     val offscreenSlot = commandBuffers.size
-    val reuseMainDepth = offscreen.sampleableDepth && canReuseMainDepthForSceneDepth(input, offscreenSlot)
+    val reuseMainDepth = offscreen.sampleableDepth &&
+        canReuseMainDepthForSceneDepth(input, offscreenSlot, offscreen.width, offscreen.height)
     val depthDraws = prepareDepthDraws(input, offscreenSlot, reuseMainDepth)
     return { commandBuffer ->
         prepareResources(offscreenSlot, commandBuffer)

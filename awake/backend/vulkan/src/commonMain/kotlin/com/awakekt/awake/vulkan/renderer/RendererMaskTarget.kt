@@ -71,7 +71,7 @@ internal fun Renderer.ensureMaskTarget(width: Int, height: Int, input: GpuPassIn
     if (scenePass == null && mask == null) return
     val scenePlan = scenePass?.let { pass ->
         val standaloneNeeded = needsSceneDepth(input.environment) &&
-            !canReuseMainDepthForSceneDepth(input, commandBuffers.size)
+            !canReuseMainDepthForSceneDepth(input, commandBuffers.size, width, height)
         val needed = if (standaloneNeeded) 1 else 0
         val resident = if (pass.depthTarget.resident) 1 else 0
         val hold = sceneDepthResidency.layersFor(needed, resident)
@@ -149,11 +149,13 @@ private fun Renderer.applyScreenDepthPlans(scenePlan: Long, maskPlan: Long) {
 internal fun Renderer.canReuseMainDepthForSceneDepth(
     input: GpuPassInput,
     frameIndex: Int,
+    targetWidth: Int = outputWidth,
+    targetHeight: Int = outputHeight,
 ): Boolean {
     var reusable = sceneDepthTarget != null &&
         renderPipeline.multisample.count == 1 &&
         !anyScenePipelineSamplesSceneDepth &&
-        input.viewport == null &&
+        isFullTargetViewport(input.viewport, targetWidth, targetHeight) &&
         lineMesh.vertexCount(frameIndex) == 0 &&
         canSplitSceneForMainDepthReuse(renderFeatures, input.environment)
     val transparentDraws = input.resolvedTransparentDraws
@@ -166,6 +168,17 @@ internal fun Renderer.canReuseMainDepthForSceneDepth(
     }
     return reusable
 }
+
+private fun isFullTargetViewport(
+    viewport: com.awakekt.awake.render.renderer.RenderViewport?,
+    targetWidth: Int,
+    targetHeight: Int,
+): Boolean = viewport == null || (
+    viewport.x == 0f &&
+        viewport.y == 0f &&
+        viewport.width == targetWidth.toFloat() &&
+        viewport.height == targetHeight.toFloat()
+    )
 
 internal fun Renderer.needsSceneDepth(environment: GpuEnvironmentState?): Boolean {
     var needed = anyScenePipelineSamplesSceneDepth

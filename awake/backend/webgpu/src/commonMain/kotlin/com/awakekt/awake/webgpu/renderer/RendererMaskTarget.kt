@@ -70,7 +70,7 @@ internal fun Renderer.ensureMaskTarget(
 ) {
     sceneDepthPass?.let { pass ->
         val standaloneNeeded = needsSceneDepth(input.environment) &&
-            !canReuseMainDepthForSceneDepth(input, sampleCount)
+            !canReuseMainDepthForSceneDepth(input, sampleCount, width, height)
         val needed = if (standaloneNeeded) 1 else 0
         val hold = sceneDepthResidency.layersFor(needed, if (pass.depthTarget.resident) 1 else 0)
         val extent = if (hold > 0) {
@@ -147,11 +147,20 @@ internal fun Renderer.recordMaskPass(encoder: GPUCommandEncoder, input: GpuPassI
 internal fun Renderer.canReuseMainDepthForSceneDepth(
     input: GpuPassInput,
     sampleCount: Int = renderPipeline.multisample.count,
+    targetWidth: Int = outputWidth,
+    targetHeight: Int = outputHeight,
 ): Boolean {
+    val viewport = input.viewport
+    val fullViewport = viewport == null || (
+        viewport.x == 0f &&
+            viewport.y == 0f &&
+            viewport.width == targetWidth.toFloat() &&
+            viewport.height == targetHeight.toFloat()
+        )
     var reusable = sceneDepthPass != null &&
         sampleCount == 1 &&
         !anyScenePipelineSamplesSceneDepth &&
-        input.viewport == null &&
+        fullViewport &&
         canSplitSceneForMainDepthReuse(renderFeatures, input.environment)
     val transparentDraws = input.resolvedTransparentDraws
     var i = 0
