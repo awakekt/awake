@@ -244,6 +244,7 @@ internal fun Renderer.recreateSwapChain() {
  * the renderer.
  */
 internal fun Renderer.releaseSwapchainResources() {
+    flushPendingOffscreenUiPassesSynchronously()
     // Nothing may still be reading/writing swapchain-derived resources (framebuffers,
     // depth image, image views) while they're torn down.
     VulkanBuffers.vkDeviceWaitIdle(device)

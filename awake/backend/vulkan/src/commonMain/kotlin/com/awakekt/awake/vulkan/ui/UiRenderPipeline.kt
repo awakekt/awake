@@ -180,7 +180,35 @@ class UiRenderPipeline(
     private val textureDescriptorPools = mutableListOf<Long>()
     private var remainingInTexturePool = 0
     private val compositeModeScratch = IntArray(1)
-    private var lastCompositeModeOrdinal = -1
+    private val compositeModeBuffers = arrayOfNulls<UniformAllocation>(UiTargetCompositeMode.entries.size)
+
+    private class UniformAllocation(
+        val buffer: Long,
+        val memory: Long,
+        val mappedPtr: Long,
+    )
+
+    private class SizedFixedSlot(
+        val descriptorPool: Long,
+        val descriptorSet: Long,
+        val uniform: UniformAllocation,
+    )
+
+    private class SizedFontKey(
+        val font: UiFont,
+        val width: Int,
+        val height: Int,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is SizedFontKey && font === other.font && width == other.width && height == other.height
+
+        override fun hashCode(): Int {
+            var result = font.hashCode()
+            result = 31 * result + width
+            result = 31 * result + height
+            return result
+        }
+    }
 
     private class TextureDescriptorSlot(
         val descriptorSet: Long,
@@ -190,6 +218,8 @@ class UiRenderPipeline(
         var boundVersion: Long = 0L
         var boundDstImageView: Long = 0L
         var boundDstSampler: Long = 0L
+        var boundScreenSizeKey: Long = 0L
+        var boundModeOrdinal: Int = -1
         var uniformBound: Boolean = false
     }
 
@@ -212,6 +242,9 @@ class UiRenderPipeline(
      * [destroy]. A font no longer drawn keeps its slot; there is no eviction yet.
      */
     private val fontSlots = HashMap<UiFont, FontSlot>()
+    private val sizedFixedSlots = HashMap<Long, SizedFixedSlot>()
+    private val sizedFontSlots = HashMap<SizedFontKey, FontSlot>()
+    private val sizedUniformBuffers = HashMap<Long, UniformAllocation>()
 
     /** How many fonts this pipeline holds a descriptor set for. */
     internal val fontSlotCount: Int get() = fontSlots.size
@@ -415,7 +448,78 @@ class UiRenderPipeline(
         VulkanDescriptors.vkCmdBindDescriptorSet(commandBuffer, pipelineLayout, 0, slot.descriptorSet)
     }
 
-    private fun createFontSlot(atlas: Texture, fontInfo: Vec4): FontSlot {
+    /**
+     * Binds an immutable descriptor set + UBO for `(font, width, height)` so multiple inline
+     * offscreen glyph passes at different sizes never overwrite each other's screen-size UBO.
+     */
+    internal fun bindFontAtlasForSurfaceSize(
+        commandBuffer: Long,
+        font: UiFont,
+        atlas: Texture,
+        width: Int,
+        height: Int,
+    ) {
+        check(kind.isGlyph) { "bindFontAtlasForSurfaceSize requires a glyph UiRenderPipeline." }
+        val key = SizedFontKey(font, width, height)
+        val slot = sizedFontSlots.getOrPut(key) {
+            createFontSlot(atlas, uiFontInfo(font.samplingInfo), width.toFloat(), height.toFloat())
+        }
+        VulkanDescriptors.vkCmdBindDescriptorSet(commandBuffer, pipelineLayout, 0, slot.descriptorSet)
+    }
+
+    /**
+     * Binds this non-textured pipeline with an immutable UBO sized to `(width, height)` so
+     * multiple inline offscreen quad passes at different sizes share one command buffer safely.
+     */
+    internal fun bindForSurfaceSize(commandBuffer: Long, width: Int, height: Int) {
+        val key = packSurfaceSizeKey(width, height)
+        val slot = sizedFixedSlots.getOrPut(key) { createSizedFixedSlot(width.toFloat(), height.toFloat()) }
+        bind(commandBuffer, slot.descriptorSet)
+    }
+
+    private fun createSizedFixedSlot(width: Float, height: Float): SizedFixedSlot {
+        val pool = VulkanDescriptors.vkCreateDescriptorPool(
+            device,
+            VkDescriptorPoolCreateInfo(
+                maxSets = 1,
+                pPoolSizes = arrayOf(
+                    VkDescriptorPoolSize(type = VkDescriptorType.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, descriptorCount = 1),
+                ),
+            ),
+        )
+        val set = VulkanDescriptors.vkAllocateDescriptorSet(device, pool, descriptorSetLayout)
+        val (buffer, memory, mappedPtr) = createUniformBuffer()
+        writeUniformBinding(set, buffer)
+        writeUniforms(mappedPtr, NO_FONT_INFO, width, height)
+        return SizedFixedSlot(pool, set, UniformAllocation(buffer, memory, mappedPtr))
+    }
+
+    private fun sizedUniformBuffer(width: Int, height: Int): Long {
+        val key = packSurfaceSizeKey(width, height)
+        val allocation = sizedUniformBuffers.getOrPut(key) {
+            val (buffer, memory, mappedPtr) = createUniformBuffer()
+            writeUniforms(mappedPtr, NO_FONT_INFO, width.toFloat(), height.toFloat())
+            UniformAllocation(buffer, memory, mappedPtr)
+        }
+        return allocation.buffer
+    }
+
+    private fun compositeModeBuffer(mode: UiTargetCompositeMode): Long {
+        val existing = compositeModeBuffers[mode.ordinal]
+        if (existing != null) return existing.buffer
+        val (buffer, memory, mappedPtr) = createUniformBuffer()
+        compositeModeScratch[0] = mode.ordinal
+        VulkanBuffers.writeMappedMemoryInts(mappedPtr, 0L, compositeModeScratch, 0, 1)
+        compositeModeBuffers[mode.ordinal] = UniformAllocation(buffer, memory, mappedPtr)
+        return buffer
+    }
+
+    private fun createFontSlot(
+        atlas: Texture,
+        fontInfo: Vec4,
+        width: Float = screenWidth,
+        height: Float = screenHeight,
+    ): FontSlot {
         val pool = VulkanDescriptors.vkCreateDescriptorPool(
             device,
             VkDescriptorPoolCreateInfo(
@@ -431,7 +535,7 @@ class UiRenderPipeline(
         val (buffer, memory, mappedPtr) = createUniformBuffer()
         writeUniformBinding(set, buffer)
         writeImageBindings(set, atlas.sampler.handle, atlas.imageView.handle)
-        writeUniforms(mappedPtr, fontInfo)
+        writeUniforms(mappedPtr, fontInfo, width, height)
         return FontSlot(pool, set, buffer, memory, mappedPtr, fontInfo)
     }
 
@@ -526,8 +630,17 @@ class UiRenderPipeline(
         sampler: Long,
         imageView: Long,
         version: Long = 0L,
+        surfaceWidth: Int = 0,
+        surfaceHeight: Int = 0,
     ) {
         val slot = descriptorSlot(frameIndex, drawSlotIndex)
+        if (surfaceWidth > 0 && surfaceHeight > 0) {
+            val sizeKey = packSurfaceSizeKey(surfaceWidth, surfaceHeight)
+            if (slot.boundScreenSizeKey != sizeKey) {
+                writeUniformBinding(slot.descriptorSet, sizedUniformBuffer(surfaceWidth, surfaceHeight))
+                slot.boundScreenSizeKey = sizeKey
+            }
+        }
         val cached = version > 0L &&
             slot.boundVersion == version &&
             slot.boundImageView == imageView &&
@@ -612,14 +725,43 @@ class UiRenderPipeline(
         destinationSampler: Long,
         destinationImageView: Long,
         mode: UiTargetCompositeMode,
+    ) = bindTargetComposite(
+        commandBuffer = commandBuffer,
+        frameIndex = frameIndex,
+        drawSlotIndex = 0,
+        sourceSampler = sourceSampler,
+        sourceImageView = sourceImageView,
+        destinationSampler = destinationSampler,
+        destinationImageView = destinationImageView,
+        mode = mode,
+    )
+
+    internal fun bindTargetComposite(
+        commandBuffer: Long,
+        frameIndex: Int,
+        drawSlotIndex: Int,
+        sourceSampler: Long,
+        sourceImageView: Long,
+        destinationSampler: Long,
+        destinationImageView: Long,
+        mode: UiTargetCompositeMode,
     ) {
         check(targetComposite) { "bindTargetComposite requires a target-composite UiRenderPipeline." }
-        val slot = descriptorSlot(frameIndex, 0)
+        val slot = descriptorSlot(frameIndex, drawSlotIndex)
         updateTargetCompositeDescriptors(slot, sourceSampler, sourceImageView, destinationSampler, destinationImageView)
-        if (lastCompositeModeOrdinal != mode.ordinal) {
-            compositeModeScratch[0] = mode.ordinal
-            VulkanBuffers.writeMappedMemoryInts(screenSizeMappedPtr, 0L, compositeModeScratch, 0, 1)
-            lastCompositeModeOrdinal = mode.ordinal
+        if (slot.boundModeOrdinal != mode.ordinal) {
+            VulkanDescriptors.vkUpdateDescriptorSetBuffer(
+                device,
+                slot.descriptorSet,
+                4,
+                VkDescriptorType.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                VkDescriptorBufferInfo(
+                    buffer = compositeModeBuffer(mode),
+                    range = (UiUniformLayouts.Buffer.total * Float.SIZE_BYTES).toLong(),
+                ),
+            )
+            slot.boundModeOrdinal = mode.ordinal
+            slot.uniformBound = true
         }
         bind(commandBuffer, slot.descriptorSet)
     }
@@ -646,19 +788,6 @@ class UiRenderPipeline(
         if (slot.boundDstSampler != destinationSampler) {
             writeSampler(slot.descriptorSet, 3, destinationSampler)
             slot.boundDstSampler = destinationSampler
-        }
-        if (!slot.uniformBound) {
-            VulkanDescriptors.vkUpdateDescriptorSetBuffer(
-                device,
-                slot.descriptorSet,
-                4,
-                VkDescriptorType.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                VkDescriptorBufferInfo(
-                    buffer = screenSizeBuffer,
-                    range = (UiUniformLayouts.Buffer.total * Float.SIZE_BYTES).toLong(),
-                ),
-            )
-            slot.uniformBound = true
         }
     }
 
@@ -737,8 +866,13 @@ class UiRenderPipeline(
     }
 
     /** Writes a whole UI block from offset zero into persistently mapped memory. */
-    private fun writeUniforms(mappedPtr: Long, fontInfo: Vec4) {
-        val floats = uiUniformFloats(screenToNdc = Vec4(2f / screenWidth, 2f / screenHeight, -1f, -1f), fontInfo = fontInfo)
+    private fun writeUniforms(
+        mappedPtr: Long,
+        fontInfo: Vec4,
+        width: Float = screenWidth,
+        height: Float = screenHeight,
+    ) {
+        val floats = uiUniformFloats(screenToNdc = Vec4(2f / width, 2f / height, -1f, -1f), fontInfo = fontInfo)
         VulkanBuffers.writeMappedMemoryFloats(mappedPtr, 0L, floats)
     }
 
@@ -1160,13 +1294,8 @@ class UiRenderPipeline(
      * pipeline.
      */
     fun destroy() {
-        fontSlots.values.forEach { slot ->
-            VulkanDescriptors.vkDestroyDescriptorPool(device, slot.descriptorPool)
-            VulkanBuffers.vkDestroyBuffer(device, slot.uniformBuffer)
-            VulkanBuffers.vkUnmapMemory(device, slot.uniformMemory)
-            VulkanBuffers.vkFreeMemory(device, slot.uniformMemory)
-        }
-        fontSlots.clear()
+        destroyFontSlotMap(fontSlots)
+        destroySizedUniformCaches()
         descriptorSlotsByFrame.forEach { it.clear() }
         textureDescriptorPools.forEach { pool ->
             VulkanDescriptors.vkDestroyDescriptorPool(device, pool)
@@ -1212,9 +1341,43 @@ class UiRenderPipeline(
         }
     }
 
+    private fun destroyFontSlotMap(slots: MutableMap<*, FontSlot>) {
+        slots.values.forEach { slot ->
+            VulkanDescriptors.vkDestroyDescriptorPool(device, slot.descriptorPool)
+            VulkanBuffers.vkDestroyBuffer(device, slot.uniformBuffer)
+            VulkanBuffers.vkUnmapMemory(device, slot.uniformMemory)
+            VulkanBuffers.vkFreeMemory(device, slot.uniformMemory)
+        }
+        slots.clear()
+    }
+
+    private fun destroySizedUniformCaches() {
+        destroyFontSlotMap(sizedFontSlots)
+        sizedFixedSlots.values.forEach { slot ->
+            VulkanDescriptors.vkDestroyDescriptorPool(device, slot.descriptorPool)
+            destroyUniformAllocation(slot.uniform)
+        }
+        sizedFixedSlots.clear()
+        sizedUniformBuffers.values.forEach(::destroyUniformAllocation)
+        sizedUniformBuffers.clear()
+        for (i in compositeModeBuffers.indices) {
+            compositeModeBuffers[i]?.let(::destroyUniformAllocation)
+            compositeModeBuffers[i] = null
+        }
+    }
+
+    private fun destroyUniformAllocation(allocation: UniformAllocation) {
+        VulkanBuffers.vkDestroyBuffer(device, allocation.buffer)
+        if (allocation.mappedPtr != 0L) VulkanBuffers.vkUnmapMemory(device, allocation.memory)
+        VulkanBuffers.vkFreeMemory(device, allocation.memory)
+    }
+
     /** Declares nothing; kept only so the class has a companion. */
     companion object
 }
+
+private fun packSurfaceSizeKey(width: Int, height: Int): Long =
+    (width.toLong() shl 32) or (height.toLong() and 0xFFFF_FFFFL)
 
 /** The `fontInfo` lanes of a uniform block no glyph reads. */
 private val NO_FONT_INFO = Vec4(0f, 0f, 0f, 0f)

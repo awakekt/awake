@@ -27,7 +27,11 @@ internal class RendererGpuPassExecutor(
 ) : GpuPassExecutor {
     override fun draw(input: GpuPassInput) {
         val currentFrame = renderer.swapchainManager.currentFrame
-        val imageIndex = renderer.acquireSwapchainImage(currentFrame) ?: return
+        val imageIndex = renderer.acquireSwapchainImage(currentFrame)
+        if (imageIndex == null) {
+            renderer.clearPendingOffscreenUiPasses()
+            return
+        }
         check(input.resolvedPath) { "Vulkan requires a resolved GpuPassInput." }
         // An offscreen View submitted earlier in this frame was prepared against this slot and may
         // still read its camera, light and shadow blocks on the GPU. Preparing a draw waits for it
@@ -54,6 +58,7 @@ internal class RendererGpuPassExecutor(
     }
 
     override fun renderToTexture(target: RenderTarget, input: GpuPassInput) {
+        renderer.flushPendingOffscreenUiPassesSynchronously()
         renderer.runOffscreenCommands(block = renderer.recordToTexture(target, input))
     }
 

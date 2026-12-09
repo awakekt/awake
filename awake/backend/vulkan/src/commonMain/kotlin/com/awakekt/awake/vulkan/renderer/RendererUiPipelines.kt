@@ -223,6 +223,7 @@ internal fun Renderer.ensureTargetCompositePipeline() {
         vertShaderCode = shaders.vertex,
         fragShaderCode = shaders.fragment,
         externalRenderPass = imagePassExecutor.ensureOffscreenClearRenderPass(swapchainManager.imageFormat),
+        framesInFlight = maxFramesInFlight,
         descriptor = UiPipelineDescriptor(
             variant = UiPipelineVariant.TargetComposite,
             vertexFormat = VertexFormats2D.Quad,

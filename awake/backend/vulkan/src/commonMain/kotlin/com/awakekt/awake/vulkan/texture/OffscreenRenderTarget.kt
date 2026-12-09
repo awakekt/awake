@@ -193,6 +193,7 @@ class OffscreenRenderTarget(
     override fun destroy() {
         if (destroyed) return
         destroyed = true
+        onDestroy?.invoke()
         val vkDevice = device
         val framebuffersToDestroy = colorFramebuffers.values.toList()
         colorFramebuffers.clear()
@@ -202,7 +203,6 @@ class OffscreenRenderTarget(
         val imageViewToDestroy = colorImageView
         val imageToDestroy = colorImage
         val memoryToFree = colorImageMemory
-        onDestroy?.invoke()
         graphicsDevice.destroyOrRetire {
             framebuffersToDestroy.forEach { Vulkan.vkDestroyFramebuffer(vkDevice, it) }
             sceneToDestroy?.destroy()

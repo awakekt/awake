@@ -10,7 +10,6 @@ import com.awakekt.awake.core.graphics2d.UiDrawPrimitive
 import com.awakekt.awake.core.text.font.UiFont
 import com.awakekt.awake.render.imagepass.ImagePassPlacement
 import com.awakekt.awake.render.passes2d.DrawRun
-import com.awakekt.awake.render.passes2d.SharedUiRenderFeature
 import com.awakekt.awake.render.passes2d.UiMeshUploader
 import com.awakekt.awake.render.passes2d.UiRunCoalescer
 import com.awakekt.awake.render.passes2d.uploadUiRuns
@@ -19,9 +18,6 @@ import com.awakekt.awake.render.texture.RenderTarget
 import com.awakekt.awake.vulkan.Vulkan
 import com.awakekt.awake.vulkan.gen.VulkanCommands
 import com.awakekt.awake.vulkan.material.Material
-import com.awakekt.awake.vulkan.pipeline.UiPipelineSet
-import com.awakekt.awake.vulkan.pipeline.VulkanImagePassParentTarget
-import com.awakekt.awake.vulkan.pipeline.VulkanUiRunRecorder
 import com.awakekt.awake.vulkan.texture.OffscreenRenderTarget
 import com.awakekt.awake.vulkan.ui.DynamicMesh
 
@@ -115,6 +111,7 @@ internal fun Renderer.dropStagedUiSampling(material: Material) {
 }
 
 private fun Renderer.dropStagedUiSampling(imageViewHandle: Long, material: Material?) {
+    flushPendingOffscreenUiPassesIfReferencing(imageViewHandle, material)
     if (imageViewHandle != 0L) {
         uiTextureRenderPipelines.values.forEach { it.invalidateImageView(imageViewHandle) }
         offscreenTextureRenderPipelines.values.forEach { it.invalidateImageView(imageViewHandle) }
@@ -132,114 +129,17 @@ private fun Renderer.dropStagedUiSampling(imageViewHandle: Long, material: Mater
 }
 
 /**
- * Headless/offscreen test hook: renders a full frame's worth of [UiDrawPrimitive]s into [target],
- * through the same shared, paint-order-preserving UI pass the swapchain uses.
+ * Headless/offscreen test hook: renders a full frame's worth of [UiDrawPrimitive]s into [target]
+ * synchronously, through the same shared, paint-order-preserving UI pass the swapchain uses.
  */
-@Suppress("LongMethod")
 fun Renderer.renderUiToTexture(
     target: RenderTarget,
     primitives: List<UiDrawPrimitive>,
     font: UiFont?,
     imagePasses: List<ImagePassPlacement> = emptyList(),
 ) {
-    val offscreen = target as OffscreenRenderTarget
-    performDrawUi(primitives, font, imagePasses, snapshotSupportedOverride = true, target = offscreen)
-    val frameIndex = swapchainManager.currentFrame
-
-    ensureOffscreenQuadPipeline()
-    if (ensureGlyphRunAtlases()) {
-        ensureOffscreenGlyphPipeline()
-        if (uiRuns.any { it is DrawRun.GlyphRun && it.decorated }) ensureOffscreenDecoratedGlyphPipeline()
-    }
-    val effectivePrimitives = if (imagePasses.isEmpty()) {
-        primitives
-    } else {
-        primitives + imagePasses.flatMap { it.fallbackPrimitives }
-    }
-    effectivePrimitives.filterIsInstance<UiDrawPrimitive.Texture>()
-        .map { TextureCompositeMode(it.blendMode, it.premultiplied) }
-        .distinct()
-        .forEach(::ensureOffscreenTexturePipeline)
-    if (effectivePrimitives.any { it is UiDrawPrimitive.RoundedQuad || it is UiDrawPrimitive.ShadowQuad } ||
-        uiRuns.any { it is DrawRun.RoundedQuadRun }
-    ) {
-        ensureOffscreenRoundedQuadPipeline()
-    }
-
-    val pipelines = UiPipelineSet(
-        quad = requireNotNull(offscreenQuadRenderPipeline),
-        glyph = offscreenGlyphRenderPipeline,
-        textures = offscreenTextureRenderPipelines,
-        roundedQuad = offscreenRoundedQuadRenderPipeline,
-        fontAtlases = fontAtlases,
-        decoratedGlyph = offscreenDecoratedGlyphRenderPipeline,
-    )
-    pipelines.quad.writeScreenSize(offscreen.width.toFloat(), offscreen.height.toFloat())
-    pipelines.roundedQuad?.writeScreenSize(offscreen.width.toFloat(), offscreen.height.toFloat())
-    pipelines.glyph?.writeScreenSize(offscreen.width.toFloat(), offscreen.height.toFloat())
-    pipelines.decoratedGlyph?.writeScreenSize(offscreen.width.toFloat(), offscreen.height.toFloat())
-    pipelines.textures.values.forEach {
-        it.writeScreenSize(offscreen.width.toFloat(), offscreen.height.toFloat())
-    }
-
-    val parentTarget = VulkanImagePassParentTarget(
-        framebuffer = offscreen.colorFramebuffer(imagePassExecutor.ensureOffscreenClearRenderPass(swapchainManager.imageFormat)),
-        colorImage = offscreen.colorImage,
-        colorImageView = offscreen.colorImageView,
-        colorFormat = swapchainManager.imageFormat,
-        width = offscreen.width,
-        height = offscreen.height,
-        isOffscreen = true,
-        finalRenderPass = imagePassExecutor.ensureOffscreenClearRenderPass(swapchainManager.imageFormat),
-        sampleable = true,
-    )
-
-    runOffscreenCommands { commandBuffer ->
-        imagePassExecutor.beginFrame(frameIndex)
-        offscreen.prepareForColorAttachment(commandBuffer)
-        val clearPass = imagePassExecutor.ensureOffscreenClearRenderPass(swapchainManager.imageFormat)
-        // A graphics layer is sampled over the parent UI, so its untouched pixels must stay
-        // transparent rather than inherit the application's scene clear colour.
-        VulkanCommands.vkCmdBeginRenderPassColor(
-            commandBuffer,
-            clearPass,
-            offscreen.colorFramebuffer(clearPass),
-            offscreen.width,
-            offscreen.height,
-            0f,
-            0f,
-            0f,
-            0f,
-        )
-        VulkanCommands.vkCmdSetViewportRect(commandBuffer, 0f, 0f, offscreen.width.toFloat(), offscreen.height.toFloat(), 0f, 1f)
-        VulkanCommands.vkCmdSetScissorRect(commandBuffer, 0, 0, offscreen.width, offscreen.height)
-
-        SharedUiRenderFeature().recordCommands(
-            runs = uiRuns,
-            surfaceWidth = offscreen.width,
-            surfaceHeight = offscreen.height,
-            recorder = VulkanUiRunRecorder(
-                commandBuffer = commandBuffer,
-                frameIndex = frameIndex,
-                stats = statsCounter,
-                pipelines = pipelines,
-                textureMeshForPrimitive = ::textureMeshForPrimitive,
-                onExecuteImagePass = { chain, hasMoreImagePasses ->
-                    imagePassExecutor.executeImagePass(
-                        commandBuffer = commandBuffer,
-                        frameIndex = frameIndex,
-                        parentTarget = parentTarget,
-                        chain = chain,
-                        hasMoreImagePasses = hasMoreImagePasses,
-                        stats = statsCounter,
-                    )
-                },
-            ),
-        )
-
-        Vulkan.vkCmdEndRenderPass(commandBuffer)
-        offscreen.transitionToShaderReadOnly(commandBuffer)
-    }
+    enqueueDrawUiToTexture(target, primitives, font, imagePasses)
+    flushPendingOffscreenUiPassesSynchronously()
 }
 
 /** Samples [source] and [destination] into [output] without ever attaching a sampled target. */
@@ -249,53 +149,8 @@ internal fun Renderer.performCompositeUiTargets(
     output: RenderTarget,
     mode: UiTargetCompositeMode,
 ) {
-    val destinationTarget = destination as OffscreenRenderTarget
-    val sourceTarget = source as OffscreenRenderTarget
-    val outputTarget = output as OffscreenRenderTarget
-    require(
-        destinationTarget.width == sourceTarget.width &&
-            sourceTarget.width == outputTarget.width &&
-            destinationTarget.height == sourceTarget.height &&
-            sourceTarget.height == outputTarget.height,
-    ) {
-        "UI target composites require equal source, destination, and output dimensions."
-    }
-    require(outputTarget !== destinationTarget && outputTarget !== sourceTarget) {
-        "UI target composite output must not alias a sampled input target."
-    }
-    ensureTargetCompositePipeline()
-    val pipeline = requireNotNull(uiTargetCompositePipeline)
-    val frameIndex = swapchainManager.currentFrame
-    runOffscreenCommands { commandBuffer ->
-        outputTarget.prepareForColorAttachment(commandBuffer)
-        val clearPass = imagePassExecutor.ensureOffscreenClearRenderPass(swapchainManager.imageFormat)
-        VulkanCommands.vkCmdBeginRenderPassColor(
-            commandBuffer,
-            clearPass,
-            outputTarget.colorFramebuffer(clearPass),
-            outputTarget.width,
-            outputTarget.height,
-            0f,
-            0f,
-            0f,
-            0f,
-        )
-        VulkanCommands.vkCmdSetViewportRect(commandBuffer, 0f, 0f, outputTarget.width.toFloat(), outputTarget.height.toFloat(), 0f, 1f)
-        VulkanCommands.vkCmdSetScissorRect(commandBuffer, 0, 0, outputTarget.width, outputTarget.height)
-        pipeline.bindTargetComposite(
-            commandBuffer = commandBuffer,
-            frameIndex = frameIndex,
-            sourceSampler = sourceTarget.sampler,
-            sourceImageView = sourceTarget.colorImageView,
-            destinationSampler = destinationTarget.sampler,
-            destinationImageView = destinationTarget.colorImageView,
-            mode = mode,
-        )
-        Vulkan.vkCmdDraw(commandBuffer, 3, 1, 0, 0)
-        statsCounter.recordDraw(3)
-        Vulkan.vkCmdEndRenderPass(commandBuffer)
-        outputTarget.transitionToShaderReadOnly(commandBuffer)
-    }
+    enqueueCompositeUiTargets(destination, source, output, mode)
+    flushPendingOffscreenUiPassesSynchronously()
 }
 
 /**
@@ -354,7 +209,7 @@ fun Renderer.renderUiGlyphsToTexture(target: RenderTarget, glyphs: List<UiDrawPr
 /** Vulkan's mesh allocation for [uploadUiRuns]. Meshes are per-frame-in-flight, so the frame slot
  * is captured once per staging pass rather than read per run. Each write a mesh actually makes is
  * counted into the frame's [UiUploadStats]. */
-private class VulkanUiMeshUploader(
+internal class VulkanUiMeshUploader(
     private val renderer: Renderer,
     private val slots: UiMeshSlots,
     private val frameIndex: Int,

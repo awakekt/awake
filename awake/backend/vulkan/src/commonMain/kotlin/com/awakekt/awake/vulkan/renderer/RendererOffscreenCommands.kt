@@ -16,6 +16,7 @@ import com.awakekt.awake.vulkan.models.info.VkFenceCreateInfo
 internal fun Renderer.runOffscreenCommands(measureGpuTime: Boolean = true, block: (Long) -> Unit) {
     // The submitted work shares the offscreen frame's slots with this.
     awaitSubmittedOffscreenCommands()
+    synchronousOffscreenCommandSubmits += 1L
     if (offscreenCommandBuffer == 0L) {
         offscreenCommandBuffer = allocateOffscreenCommandBuffer()
         offscreenFence = Vulkan.vkCreateFence(device, VkFenceCreateInfo())

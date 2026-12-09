@@ -91,9 +91,16 @@ internal class VulkanUiRunRecorder(
     private val pipelines: UiPipelineSet,
     private val textureMeshForPrimitive: (Int) -> DynamicMesh,
     private val onExecuteImagePass: ((ImagePassChain, Boolean) -> Unit)? = null,
+    private val surfaceWidth: Int = 0,
+    private val surfaceHeight: Int = 0,
+    private val textureSlotOffset: Int = 0,
 ) : UiRunRecorder<DynamicMesh> {
 
     private var boundPipeline: UiRenderPipeline? = null
+
+    /** Highest texture draw slot used by this recorder, so subsequent passes in the same frame advance past it. */
+    internal var textureSlotsConsumed: Int = 0
+        private set
 
     override fun bindPipeline(kind: UiPipelineKind): Boolean {
         val pipeline = when (kind) {
@@ -109,7 +116,11 @@ internal class VulkanUiRunRecorder(
         // Texture binds its blend-mode pipeline lazily in drawTexturePrimitive.
         // Glyph binds only the pipeline here: its group 0 is the font's, bound in bindGlyphFont.
         if (pipeline != null && kind != UiPipelineKind.Texture && boundPipeline !== pipeline) {
-            pipeline.bindForRenderPass(commandBuffer, pipelines.targetRenderPass)
+            if (surfaceWidth > 0 && surfaceHeight > 0 && !pipeline.hasTexture) {
+                pipeline.bindForSurfaceSize(commandBuffer, surfaceWidth, surfaceHeight)
+            } else {
+                pipeline.bindForRenderPass(commandBuffer, pipelines.targetRenderPass)
+            }
             boundPipeline = pipeline
         }
         if (kind.isGlyph) glyphPipeline = pipeline
@@ -123,7 +134,11 @@ internal class VulkanUiRunRecorder(
         val pipeline = glyphPipeline
         val atlas = pipelines.fontAtlases[font]
         if (pipeline == null || atlas == null) return false
-        pipeline.bindFontAtlas(commandBuffer, font, atlas)
+        if (surfaceWidth > 0 && surfaceHeight > 0) {
+            pipeline.bindFontAtlasForSurfaceSize(commandBuffer, font, atlas, surfaceWidth, surfaceHeight)
+        } else {
+            pipeline.bindFontAtlas(commandBuffer, font, atlas)
+        }
         return true
     }
 
@@ -139,18 +154,22 @@ internal class VulkanUiRunRecorder(
         val pipeline = pipelines.textures[primitive.compositeMode] ?: return
         val material = primitive.texture as Material
         if (material.isDestroyed || !material.hasTexture) return
-        val mesh = textureMeshForPrimitive(slotIndex)
+        val effectiveSlot = textureSlotOffset + slotIndex
+        if (slotIndex + 1 > textureSlotsConsumed) textureSlotsConsumed = slotIndex + 1
+        val mesh = textureMeshForPrimitive(effectiveSlot)
         if (boundPipeline !== pipeline) {
             pipeline.bindPipelineOnly(commandBuffer, pipelines.targetRenderPass)
             boundPipeline = pipeline
         }
         pipeline.bindMaterialDescriptorOnly(
-            commandBuffer,
-            frameIndex,
-            slotIndex,
-            material.samplerHandle,
-            material.imageViewHandle,
-            material.textureDescriptorVersion,
+            commandBuffer = commandBuffer,
+            frameIndex = frameIndex,
+            drawSlotIndex = effectiveSlot,
+            sampler = material.samplerHandle,
+            imageView = material.imageViewHandle,
+            version = material.textureDescriptorVersion,
+            surfaceWidth = surfaceWidth,
+            surfaceHeight = surfaceHeight,
         )
         mesh.update(frameIndex, primitive.vertices, primitive.indices, primitive.requiresUpload)
         mesh.bind(frameIndex, commandBuffer)
