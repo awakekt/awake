@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-09
+
+### Added
+
+- Added `NavFootprint.Mesh` static triangle-mesh footprints, buffer-backed zero-allocation inline `PathRequest` / `PathRequestSystem` routing into `NavPath`, `navSurfaceDebugLines` / `NavSurfaceDebugWriter` visualisers, and multi-layer heightfield surfaces (`NavWalkableSurface`, `NavLayeredSurfaceTile`, `bakeLayeredNavSurface`) supporting bridges and stacked floors in `:awake:navigation` (#1810).
+
+### Changed
+
+- Cut Android and JVM scene load-time allocations across binary/glTF readers, resource byte loading, and terrain JSON decoding: direct little-endian reads in `BinaryReader.read*LeAt` and `GltfAccessorReader`, pre-sized geometry assembly in `GltfGeometry`, exact-length reads in `readResourceBytes` and `player-android`, and zero-string-allocation terrain height scanning via `JsonFloatArrayScanner` (`SceneLoader` + `TerrainSamplesSerializer`) (#2011).
+- Unified Vulkan and WebGPU `ResolvedDrawCache` into `:awake:engine:render:passes`, eliminated per-draw allocations on the whole-block uniform packing path (`DrawBlockWriters`, `DrawUniformPlan`, `PbrUniforms`, `GpuShadowUniforms`), removed unused legacy Vulkan `prepareGpuDraws` / `recordCommandBuffer` paths, and hardened `TickCodecAllocationProbe` under `-XX:-DoEscapeAnalysis` (#1742).
+
+### Fixed
+
+- **Held jump input no longer pogo-hops or freezes airborne locomotion clips.** `CharacterControllerSystem` now requires `MovementControl.jump` to be released before launching another jump (and tracks held jump across `CharacterMotionMode.Free`), so holding Jump through touchdown restores `GroundContact.grounded` and resumes ground locomotion cleanly instead of re-launching on the landing tick with a frozen mid-air pose.
+- Enabled `-XX:-DoEscapeAnalysis` centrally for every KMP library's `desktopTest` suite and enforced it inside `readAllocation`, fixed `SkinPartResolveAllocationTest` and companion `compose:foundation` / `project:runtime` / `net:server-ktor` allocation tests under escape-analysis-off execution, and removed `Entity` boxing on spent one-shot particle emitters in `ParticleSystem` (#1560).
+- Fixed same-frame UI wheel ownership so `GameplayInput` and `CameraSystem` see this frame's UI pointer and scroll claims (including scrollers at their end and interactive non-scrolling panels via `InputOwnership.isPointerOverUi`) before simulation advances (#1851), and fixed Android frame-thread rebinding and exception-safe teardown in `SceneSession.ready()` and `AndroidSurfaceRenderLoop` (#1853).
+
 ## [0.93.0] - 2026-12-09
 
 ### Added
