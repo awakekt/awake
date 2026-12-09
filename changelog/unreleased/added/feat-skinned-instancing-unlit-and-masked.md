@@ -1,1 +1,0 @@
-- Batch `unlit = true` and `AlphaMode.Masked` cutout skinned draws on `VertexFormat.PositionNormalColorUvSkin` into skinned-instanced color and masked shadow depth passes, separating lit/unlit, opaque/masked, and distinct `alphaCutoff` batches while preserving discard-free `solidOpaque` Early-Z routing for opaque draws.
