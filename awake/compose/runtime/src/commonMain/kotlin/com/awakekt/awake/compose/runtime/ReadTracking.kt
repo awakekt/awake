@@ -60,6 +60,8 @@ internal class ReadObserver {
     private var polledOwner = arrayOfNulls<Any?>(INITIAL_READS)
     private var polledCount = 0
 
+    private val polledInts = PolledIntReads()
+
     /**
      * Whether compositions that run inside this pass are held, so the pass is out of date whenever
      * one of theirs is: set for a [PhaseReads], whose measure pass runs subcompositions again. A
@@ -127,6 +129,10 @@ internal class ReadObserver {
         polledCount++
     }
 
+    fun recordPolledInt(source: PolledIntState, seen: Int) {
+        polledInts.record(this, source, seen)
+    }
+
     /**
      * Whether a write or [Composition.invalidate] invalidated the pass, a polled read changed, or a
      * composition that ran inside the pass is invalid.
@@ -138,6 +144,15 @@ internal class ReadObserver {
             changed = polled[i]?.poll() != polledSeen[i]
             if (changed && explains) explain(PhaseReadCause.PolledChanged, polled[i], polledOwner[i])
             i++
+        }
+        if (!changed) {
+            val changedIndex = polledInts.firstChangedIndex()
+            if (changedIndex >= 0) {
+                changed = true
+                if (explains) {
+                    explain(PhaseReadCause.PolledChanged, polledInts.sourceAt(changedIndex), polledInts.ownerAt(changedIndex))
+                }
+            }
         }
         i = 0
         while (!changed && i < nestedCount) {
@@ -155,6 +170,7 @@ internal class ReadObserver {
             polledOwner[i] = null
         }
         polledCount = 0
+        polledInts.clear()
         for (i in 0 until nestedCount) {
             nested[i] = null
             nestedOwner[i] = null
@@ -164,6 +180,61 @@ internal class ReadObserver {
 
     private companion object {
         const val INITIAL_READS = 8
+    }
+}
+
+private class PolledIntReads {
+    private var sources = arrayOfNulls<PolledIntState>(0)
+    private var seen = IntArray(0)
+    private var owners = arrayOfNulls<Any?>(0)
+    private var count = 0
+
+    fun record(observer: ReadObserver, source: PolledIntState, value: Int) {
+        if (source.recordedBy === observer && source.recordedPass == observer.pass) {
+            seen[source.recordedAt] = value
+            return
+        }
+        for (i in 0 until count) {
+            if (sources[i] === source) {
+                seen[i] = value
+                source.markRecorded(observer, i)
+                return
+            }
+        }
+        if (count == sources.size) {
+            val nextSize = maxOf(INITIAL_CAPACITY, count * 2)
+            sources = sources.copyOf(nextSize)
+            seen = seen.copyOf(nextSize)
+            owners = owners.copyOf(nextSize)
+        }
+        sources[count] = source
+        seen[count] = value
+        owners[count] = if (observer.explains) ReadOwner.current else null
+        source.markRecorded(observer, count)
+        count++
+    }
+
+    fun firstChangedIndex(): Int {
+        for (i in 0 until count) {
+            if (sources[i]?.pollInt() != seen[i]) return i
+        }
+        return -1
+    }
+
+    fun sourceAt(index: Int): PolledIntState? = sources[index]
+
+    fun ownerAt(index: Int): Any? = owners[index]
+
+    fun clear() {
+        for (i in 0 until count) {
+            sources[i] = null
+            owners[i] = null
+        }
+        count = 0
+    }
+
+    private companion object {
+        const val INITIAL_CAPACITY = 8
     }
 }
 
@@ -263,6 +334,45 @@ abstract class PolledState<out T> : State<T> {
     internal fun poll(): T = read()
 
     // Where the observer that read this last keeps it; see ReadObserver.recordPolled.
+    internal var recordedBy: ReadObserver? = null
+        private set
+    internal var recordedPass = 0
+        private set
+    internal var recordedAt = 0
+        private set
+
+    internal fun markRecorded(observer: ReadObserver, index: Int) {
+        recordedBy = observer
+        recordedPass = observer.pass
+        recordedAt = index
+    }
+}
+
+/**
+ * A primitive-`Int` specialization of [PolledState] whose tracked reads and invalidation polls
+ * never box an `Integer`, even once values exceed JVM's `-128..127` cache.
+ *
+ * Read [intValue] (or delegate with `val x by state`) on hot paths so the runtime stores and
+ * compares the raw `Int` directly. [value] delegates to [intValue] to satisfy [State]`<Int>`.
+ */
+abstract class PolledIntState : State<Int> {
+    /** The source's current `Int` value, read without being tracked. */
+    protected abstract fun readInt(): Int
+
+    /** Current value, tracked without boxing into an `Integer`. */
+    val intValue: Int
+        get() {
+            val current = readInt()
+            ReadTracking.current?.recordPolledInt(this, current)
+            return current
+        }
+
+    final override val value: Int
+        get() = intValue
+
+    internal fun pollInt(): Int = readInt()
+
+    // Where the observer that read this last keeps it; see ReadObserver.recordPolledInt.
     internal var recordedBy: ReadObserver? = null
         private set
     internal var recordedPass = 0

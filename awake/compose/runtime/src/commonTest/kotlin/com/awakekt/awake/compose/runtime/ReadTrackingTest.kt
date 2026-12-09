@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private class Polled(var source: Int) : PolledState<Int>() {
@@ -191,4 +192,74 @@ class ReadTrackingTest {
 
         assertFalse(composition.isInvalid)
     }
+
+    @Test
+    fun aPolledIntStateInvalidatesOnChangeAndClearsWhenReverted() {
+        val polled = PolledInt(1_000)
+        val delegated by polled
+        composition.reconcile {
+            assertEquals(1_000, polled.intValue)
+            assertEquals(1_000, delegated)
+        }
+        assertFalse(composition.isInvalid)
+
+        polled.source = 1_001
+        assertTrue(composition.isInvalid)
+
+        polled.source = 1_000
+        assertFalse(composition.isInvalid)
+    }
+
+    @Test
+    fun aPolledIntStateThePassDidNotReadDoesNotInvalidate() {
+        val polled = PolledInt(500)
+        composition.reconcile { }
+
+        polled.source = 501
+
+        assertFalse(composition.isInvalid)
+    }
+
+    @Test
+    fun aPolledIntStateGrowsBeyondInitialCapacityAndExplainsCause() {
+        val sources = List(12) { PolledInt(1_000 + it) }
+        composition.explains = true
+        composition.reconcile {
+            ReadOwner.current = "hud-counter"
+            for (i in sources.indices) {
+                sources[i].intValue
+            }
+            ReadOwner.current = null
+        }
+        assertFalse(composition.isInvalid)
+
+        sources[10].source = 9_999
+
+        assertTrue(composition.isInvalid)
+        assertEquals(PhaseReadCause.PolledChanged, composition.cause)
+        assertSame(sources[10], composition.causeSource)
+        assertEquals("hud-counter", composition.causeOwner)
+    }
+
+    @Test
+    fun aPolledIntStateWorksAcrossTwoObserversAndDerivedState() {
+        val polled = PolledInt(2_000)
+        val derived = derivedStateOf { polled.intValue > 2_000 }
+        val otherRoot = FakeNode()
+        val other = Composition(FakeApplier(otherRoot), otherRoot)
+
+        composition.reconcile { assertEquals(false, derived.value) }
+        other.reconcile { assertEquals(2_000, polled.intValue) }
+        assertFalse(composition.isInvalid)
+        assertFalse(other.isInvalid)
+
+        polled.source = 2_001
+        assertTrue(composition.isInvalid)
+        assertTrue(other.isInvalid)
+        assertEquals(true, derived.value)
+    }
+}
+
+private class PolledInt(var source: Int) : PolledIntState() {
+    override fun readInt(): Int = source
 }
