@@ -58,6 +58,7 @@ internal fun Renderer.enqueueDrawUiToTexture(
         uploader = VulkanUiMeshUploader(this, slots, frameIndex),
         defaultFont = font,
     )
+    if (swapchainManager.imageViews.isNotEmpty()) ensureUiQuadPipeline()
     ensureOffscreenQuadPipeline()
     ensureOffscreenUiResourcesForRuns(runs)
     pendingOffscreenUiPasses.add(PendingOffscreenUiPass.DrawUi(offscreen, runs, frameIndex))
