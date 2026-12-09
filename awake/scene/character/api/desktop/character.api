@@ -9,6 +9,7 @@ public final class com/awakekt/awake/scene/character/CharacterController {
 	public final fun getFreeMinY ()F
 	public final fun getGravity ()F
 	public final fun getJumpSpeed ()F
+	public final fun getJumpWasHeld ()Z
 	public final fun getLastContact ()Lcom/awakekt/awake/physics/character/CharacterContact;
 	public final fun getMotionMode ()Lcom/awakekt/awake/scene/character/CharacterMotionMode;
 	public final fun getStaticLayer-YxGriTw ()Lcom/awakekt/awake/physics/CollisionLayer;
@@ -24,6 +25,7 @@ public final class com/awakekt/awake/scene/character/CharacterController {
 	public final fun setFreeMinY (F)V
 	public final fun setGravity (F)V
 	public final fun setJumpSpeed (F)V
+	public final fun setJumpWasHeld (Z)V
 	public final fun setMotionMode (Lcom/awakekt/awake/scene/character/CharacterMotionMode;)V
 	public final fun setStaticLayer-TDYnX-U (Lcom/awakekt/awake/physics/CollisionLayer;)V
 	public final fun setSteppedPitch (F)V
