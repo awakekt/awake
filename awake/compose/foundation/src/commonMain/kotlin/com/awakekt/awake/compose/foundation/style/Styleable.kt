@@ -12,12 +12,15 @@ import com.awakekt.awake.compose.foundation.layout.height
 import com.awakekt.awake.compose.foundation.layout.padding
 import com.awakekt.awake.compose.foundation.layout.width
 import com.awakekt.awake.compose.ui.Modifier
+import com.awakekt.awake.compose.ui.ModifierNodeElement
 import com.awakekt.awake.compose.ui.draw.alpha
 import com.awakekt.awake.compose.ui.draw.dropShadow
 import com.awakekt.awake.compose.ui.graphics.RoundedCornerShape
 import com.awakekt.awake.compose.ui.graphics.Shape
+import com.awakekt.awake.compose.ui.node.SemanticsModifierNode
+import com.awakekt.awake.compose.ui.semantics.SemanticsConfiguration
 import com.awakekt.awake.compose.ui.semantics.SemanticsProperties
-import com.awakekt.awake.compose.ui.semantics.semantics
+import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.color.Color
 
 /**
@@ -44,8 +47,8 @@ fun Modifier.styleable(state: StyleState, borderSides: BorderSides, vararg style
 private fun resolve(state: StyleState, styles: Array<out Style>): ResolvedStyle {
     val resolved = ResolvedStyle()
     val scope = ResolvingStyleScope(state, resolved)
-    for (style in styles) {
-        with(style) { scope.applyStyle() }
+    for (i in styles.indices) {
+        with(styles[i]) { scope.applyStyle() }
     }
     return resolved
 }
@@ -61,16 +64,7 @@ private fun Modifier.applyResolved(resolved: ResolvedStyle, borderSides: BorderS
     resolved.width?.let { modifier = modifier.width(it) }
     resolved.height?.let { modifier = modifier.height(it) }
     if (resolved.alpha < 1f) modifier = modifier.alpha(resolved.alpha)
-    val shape = resolved.shape
-    modifier = modifier.paint(resolved, shape ?: RoundedCornerShape(resolved.cornerRadius))
-    val borderColor = resolved.borderColor
-    if (borderColor != null && resolved.borderWidth.value > 0f) {
-        modifier = if (shape == null) {
-            modifier.border(resolved.borderWidth, borderColor, resolved.cornerRadius, borderSides)
-        } else {
-            modifier.border(resolved.borderWidth, borderColor, shape, borderSides)
-        }
-    }
+    modifier = modifier.applyPaintedSurface(resolved, borderSides)
     if (resolved.contentPaddingHorizontal.value > 0f || resolved.contentPaddingVertical.value > 0f) {
         modifier = modifier.padding(
             horizontal = resolved.contentPaddingHorizontal,
@@ -79,6 +73,24 @@ private fun Modifier.applyResolved(resolved: ResolvedStyle, borderSides: BorderS
     }
     return modifier.styleSemantics(resolved)
 }
+
+private fun Modifier.applyPaintedSurface(resolved: ResolvedStyle, borderSides: BorderSides): Modifier {
+    var modifier = this
+    val hasShapeFill = resolved.shadow != null || resolved.background != null || resolved.backgroundBrush != null
+    val borderColor = resolved.borderColor
+    val hasBorder = borderColor != null && resolved.borderWidth.value > 0f
+    val resolvedShape = if (hasShapeFill || hasBorder) resolved.resolvedShape() else ZeroCornerShape
+    if (hasShapeFill || resolved.backgroundImage != null) {
+        modifier = modifier.paint(resolved, resolvedShape)
+    }
+    if (hasBorder && borderColor != null) {
+        modifier = modifier.border(resolved.borderWidth, borderColor, resolvedShape, borderSides)
+    }
+    return modifier
+}
+
+private fun ResolvedStyle.resolvedShape(): Shape =
+    shape ?: if (cornerRadius.value == 0f) ZeroCornerShape else RoundedCornerShape(cornerRadius)
 
 /** The shadow under the background, the background colour or gradient, and the image over it. */
 private fun Modifier.paint(resolved: ResolvedStyle, shape: Shape): Modifier {
@@ -95,15 +107,92 @@ private fun Modifier.paint(resolved: ResolvedStyle, shape: Shape): Modifier {
  *
  * Dp, not pixels: a semantics configuration is built before measurement, so there is no density here
  * to convert with. The reader scales it.
+ *
+ * Uses a retained [SemanticsModifierNode] (and a shared singleton when every metric is zero) so
+ * recomposing with unchanged style metrics allocates neither a [SemanticsConfiguration] nor boxed
+ * floats or pairs (#1512).
  */
-private fun Modifier.styleSemantics(resolved: ResolvedStyle): Modifier = semantics {
-    // Published, not inferable. A placed child's bounds say where the content landed, not where
-    // the box allows it to go, so nothing downstream can reconstruct the content box from the
-    // tree. The removed `ui-core` retained the same value on its node for the same reason.
-    this[SemanticsProperties.ContentPadding] =
-        resolved.contentPaddingHorizontal.value to resolved.contentPaddingVertical.value
-    this[SemanticsProperties.BorderWidth] = resolved.borderWidth.value
-    this[SemanticsProperties.CornerRadius] = resolved.cornerRadius.value
+private fun Modifier.styleSemantics(resolved: ResolvedStyle): Modifier {
+    val paddingH = resolved.contentPaddingHorizontal.value
+    val paddingV = resolved.contentPaddingVertical.value
+    val borderWidth = resolved.borderWidth.value
+    val cornerRadius = resolved.cornerRadius.value
+    return if (isZeroStyleMetrics(paddingH, paddingV, borderWidth, cornerRadius)) {
+        this then ZeroStyleSemanticsElement
+    } else {
+        this then StyleSemanticsElement(paddingH, paddingV, borderWidth, cornerRadius)
+    }
+}
+
+private fun isZeroStyleMetrics(paddingH: Float, paddingV: Float, borderWidth: Float, cornerRadius: Float): Boolean {
+    val zeroPadding = paddingH == 0f && paddingV == 0f
+    val zeroOutline = borderWidth == 0f && cornerRadius == 0f
+    return zeroPadding && zeroOutline
+}
+
+internal val ZeroCornerShape: Shape = RoundedCornerShape(0.dp)
+
+private val ZeroStyleSemanticsConfig: SemanticsConfiguration = SemanticsConfiguration().apply {
+    this[SemanticsProperties.ContentPadding] = 0f to 0f
+    this[SemanticsProperties.BorderWidth] = 0f
+    this[SemanticsProperties.CornerRadius] = 0f
+}
+
+private object ZeroStyleSemanticsElement : ModifierNodeElement<ZeroStyleSemanticsNode>() {
+    override fun create(): ZeroStyleSemanticsNode = ZeroStyleSemanticsNode()
+    override fun update(node: ZeroStyleSemanticsNode) = Unit
+    override fun toString(): String = "styleSemantics(0, 0, 0, 0)"
+}
+
+private class ZeroStyleSemanticsNode :
+    Modifier.Node(),
+    SemanticsModifierNode {
+    override val semanticsConfiguration: SemanticsConfiguration get() = ZeroStyleSemanticsConfig
+}
+
+private class StyleSemanticsElement(
+    private val paddingH: Float,
+    private val paddingV: Float,
+    private val borderWidth: Float,
+    private val cornerRadius: Float,
+) : ModifierNodeElement<StyleSemanticsNode>() {
+    override fun create(): StyleSemanticsNode = StyleSemanticsNode()
+
+    override fun update(node: StyleSemanticsNode) {
+        node.update(paddingH, paddingV, borderWidth, cornerRadius)
+    }
+
+    override fun toString(): String = "styleSemantics($paddingH, $paddingV, $borderWidth, $cornerRadius)"
+}
+
+private class StyleSemanticsNode :
+    Modifier.Node(),
+    SemanticsModifierNode {
+    private var lastPaddingH = Float.NaN
+    private var lastPaddingV = Float.NaN
+    private var lastBorderWidth = Float.NaN
+    private var lastCornerRadius = Float.NaN
+    override var semanticsConfiguration: SemanticsConfiguration = ZeroStyleSemanticsConfig
+        private set
+
+    fun update(paddingH: Float, paddingV: Float, borderWidth: Float, cornerRadius: Float) {
+        val samePadding = paddingH == lastPaddingH && paddingV == lastPaddingV
+        val sameOutline = borderWidth == lastBorderWidth && cornerRadius == lastCornerRadius
+        if (samePadding && sameOutline) return
+        lastPaddingH = paddingH
+        lastPaddingV = paddingV
+        lastBorderWidth = borderWidth
+        lastCornerRadius = cornerRadius
+        semanticsConfiguration = if (isZeroStyleMetrics(paddingH, paddingV, borderWidth, cornerRadius)) {
+            ZeroStyleSemanticsConfig
+        } else {
+            SemanticsConfiguration().apply {
+                this[SemanticsProperties.ContentPadding] = paddingH to paddingV
+                this[SemanticsProperties.BorderWidth] = borderWidth
+                this[SemanticsProperties.CornerRadius] = cornerRadius
+            }
+        }
+    }
 }
 
 /** The colour a styled component's text should take, or null when the style says nothing. */

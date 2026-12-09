@@ -473,10 +473,56 @@ private fun paint(
 }
 
 // A colour typed wrong in the editor falls back instead of taking the whole frame down.
-internal fun colorOf(hex: String?, fallback: Color): Color =
-    if (hex != null && isCanvasColor(hex)) Color.fromHex(hex) else fallback
+internal fun colorOf(hex: String?, fallback: Color): Color = when {
+    hex == null -> fallback
+    hex === CanvasAppearance.DEFAULT_COLOR -> Color.White
+    hex === CanvasAppearance.DEFAULT_BACKGROUND -> Color.Transparent
+    else -> parseCanvasColorOrNull(hex) ?: fallback
+}
 
 /** Whether [value] is a `#RRGGBB` or `#RRGGBBAA` colour. */
-fun isCanvasColor(value: String): Boolean = HEX_COLOR.matches(value)
+fun isCanvasColor(value: String): Boolean {
+    val len = value.length
+    var valid = (len == HEX_RGB_LENGTH || len == HEX_RGBA_LENGTH) && value[0] == '#'
+    var i = 1
+    while (valid && i < len) {
+        valid = hexNibble(value[i]) >= 0
+        i++
+    }
+    return valid
+}
 
-private val HEX_COLOR = Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+private fun parseCanvasColorOrNull(value: String): Color? {
+    val len = value.length
+    val hasHeader = (len == HEX_RGB_LENGTH || len == HEX_RGBA_LENGTH) && value[0] == '#'
+    if (!hasHeader) return null
+    val r = hexByte(value, 1)
+    val g = hexByte(value, 3)
+    val b = hexByte(value, 5)
+    val a = if (len == HEX_RGBA_LENGTH) hexByte(value, 7) else MAX_BYTE
+    return when {
+        (r or g or b or a) < 0 -> null
+        (r or g or b or a) == 0 -> Color.Transparent
+        (r and g and b and a) == MAX_BYTE -> Color.White
+        else -> Color(r / MAX_BYTE_F, g / MAX_BYTE_F, b / MAX_BYTE_F, a / MAX_BYTE_F)
+    }
+}
+
+private fun hexByte(value: String, start: Int): Int {
+    val hi = hexNibble(value[start])
+    val lo = hexNibble(value[start + 1])
+    return if (hi < 0 || lo < 0) -1 else (hi shl 4) or lo
+}
+
+private fun hexNibble(ch: Char): Int = when (ch) {
+    in '0'..'9' -> ch - '0'
+    in 'a'..'f' -> ch - 'a' + HEX_ALPHA_OFFSET
+    in 'A'..'F' -> ch - 'A' + HEX_ALPHA_OFFSET
+    else -> -1
+}
+
+private const val HEX_RGB_LENGTH = 7
+private const val HEX_RGBA_LENGTH = 9
+private const val HEX_ALPHA_OFFSET = 10
+private const val MAX_BYTE = 255
+private const val MAX_BYTE_F = 255f

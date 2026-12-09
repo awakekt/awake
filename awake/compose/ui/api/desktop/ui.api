@@ -771,6 +771,7 @@ public final class com/awakekt/awake/compose/ui/graphics/drawscope/DrawScope$Def
 
 public final class com/awakekt/awake/compose/ui/graphics/drawscope/DrawScopeKt {
 	public static final fun drawRetainedMesh (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/core/graphics2d/ColoredTriangleMesh;Ljava/lang/Object;)V
+	public static final fun withTranslationAndAlpha (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;FFFLkotlin/jvm/functions/Function0;)V
 }
 
 public final class com/awakekt/awake/compose/ui/graphics/drawscope/GraphicsLayerFrame {

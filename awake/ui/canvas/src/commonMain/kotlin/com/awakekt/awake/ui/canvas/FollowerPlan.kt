@@ -5,7 +5,12 @@
  */
 package com.awakekt.awake.ui.canvas
 
+import com.awakekt.awake.compose.foundation.layout.size
+import com.awakekt.awake.compose.runtime.ProvidedLocals
 import com.awakekt.awake.compose.runtime.mutableStateOf
+import com.awakekt.awake.compose.ui.Modifier
+import com.awakekt.awake.compose.ui.platform.LocalDensity
+import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.math2d.Rectangle
 import kotlin.math.PI
 import kotlin.math.abs
@@ -48,6 +53,62 @@ internal class FollowerPlan(val element: CanvasElement) {
     internal val composed = FollowerComposed()
     internal val look = FollowerLook()
 
+    /** Reused placement/fade modifier for this follower's wrapper `Box`, hitting `LayoutNode`'s `===` fast path. */
+    internal val placedModifier: Modifier = Modifier.followerPlaced(this)
+
+    private var cachedSizedWidth = Float.NaN
+    private var cachedSizedHeight = Float.NaN
+    private var cachedSizedTag: Modifier? = null
+    private var cachedSizedModifier: Modifier = Modifier
+
+    private var cachedBaseDensity = Float.NaN
+    private var baseDensityLocals: ProvidedLocals? = null
+    private var cachedScaledDensity = Float.NaN
+    private var scaledDensityLocals: ProvidedLocals? = null
+
+    /** Returns `Modifier.size(width.dp, height.dp).then(tag)`, rebuilt only when dimensions or tag change. */
+    fun sizedTagModifier(boxWidth: Float, boxHeight: Float, tag: Modifier): Modifier {
+        if (boxWidth != cachedSizedWidth || boxHeight != cachedSizedHeight || tag !== cachedSizedTag) {
+            cachedSizedWidth = boxWidth
+            cachedSizedHeight = boxHeight
+            cachedSizedTag = tag
+            cachedSizedModifier = Modifier.size(boxWidth.dp, boxHeight.dp).then(tag)
+        }
+        return cachedSizedModifier
+    }
+
+    /** Returns a reused [ProvidedLocals] providing `LocalDensity = baseDensity` without boxing per frame. */
+    fun baseDensityLocalsFor(baseDensity: Float): ProvidedLocals {
+        val locals = baseDensityLocals ?: ProvidedLocals().also { baseDensityLocals = it }
+        if (baseDensity != cachedBaseDensity) {
+            cachedBaseDensity = baseDensity
+            locals.set(LocalDensity, baseDensity)
+        }
+        return locals
+    }
+
+    /** Returns a reused [ProvidedLocals] providing `LocalDensity = scaledDensity` without boxing per frame. */
+    fun scaledDensityLocalsFor(scaledDensity: Float): ProvidedLocals {
+        val locals = scaledDensityLocals ?: ProvidedLocals().also { scaledDensityLocals = it }
+        if (scaledDensity != cachedScaledDensity) {
+            cachedScaledDensity = scaledDensity
+            locals.set(LocalDensity, scaledDensity)
+        }
+        return locals
+    }
+
+    /** Releases cached modifier and local references when this follower leaves the canvas. */
+    fun clearCaches() {
+        cachedSizedTag = null
+        cachedSizedModifier = Modifier
+        cachedSizedWidth = Float.NaN
+        cachedSizedHeight = Float.NaN
+        baseDensityLocals = null
+        scaledDensityLocals = null
+        cachedBaseDensity = Float.NaN
+        cachedScaledDensity = Float.NaN
+    }
+
     fun place(left: Float, top: Float, boxWidth: Float, boxHeight: Float) {
         x = left
         y = top
@@ -77,6 +138,9 @@ internal class FollowerPlan(val element: CanvasElement) {
  */
 internal class FollowerPlans {
     val plans = HashMap<CanvasElement, FollowerPlan>()
+
+    /** Dense mirror of [plans.values] for zero-iterator per-frame scans. */
+    val planList = ArrayList<FollowerPlan>()
     val candidates = ArrayList<FollowerPlan>()
     val rankScratch = ArrayList<FollowerPlan>()
     val canvas = FollowerCanvas()
@@ -88,6 +152,41 @@ internal class FollowerPlans {
 
     /** The frame and canvas the plans were last made for. */
     val plannedFor = FollowerPlanKey()
+
+    fun getOrCreate(element: CanvasElement): FollowerPlan {
+        val existing = plans[element]
+        if (existing != null) return existing
+        val created = FollowerPlan(element)
+        plans[element] = created
+        planList.add(created)
+        return created
+    }
+
+    /** Evicts every plan whose [FollowerPlan.plannedFrame] is not [activeFrame] without allocating iterators. */
+    fun pruneStale(activeFrame: Long) {
+        var write = 0
+        for (read in 0 until planList.size) {
+            val plan = planList[read]
+            if (plan.plannedFrame == activeFrame) {
+                if (write != read) planList[write] = plan
+                write++
+            } else {
+                plans.remove(plan.element)
+                plan.clearCaches()
+            }
+        }
+        while (planList.size > write) planList.removeAt(planList.lastIndex)
+    }
+
+    /** Drops all retained follower plans and scratch lists when the owning canvas leaves composition. */
+    fun clear() {
+        for (i in 0 until planList.size) planList[i].clearCaches()
+        planList.clear()
+        plans.clear()
+        candidates.clear()
+        rankScratch.clear()
+        plannedFor.reset()
+    }
 }
 
 /** The canvas a frame's followers are placed on: [width] by [height] dp, 0 when unknown, at [density] pixels a dp. */
@@ -135,7 +234,7 @@ internal fun CanvasTree.planFollowers(width: Float, height: Float, density: Floa
         val element = roots[i].element
         element.pinned = false
         if (element.follow.isEmpty() || !shows(element)) continue
-        val plan = followerPlans.getOrPut(element) { FollowerPlan(element) }
+        val plan = store.getOrCreate(element)
         plan.plannedFrame = frame
         planned++
         // Not takeIf: a nullable Float is boxed, once per follower per frame.
@@ -153,7 +252,7 @@ internal fun CanvasTree.planFollowers(width: Float, height: Float, density: Floa
     // still said "drawn" while no composition drew it, so it differed from the composed record on every
     // placement and bumped composeRevision: a canvas that never skipped a frame (#1512). Only a frame
     // where one went stale walks the plans.
-    if (followerPlans.size != planned) followerPlans.values.removeAll { it.plannedFrame != frame }
+    if (followerPlans.size != planned) store.pruneStale(frame)
     for (i in limits.indices) if (limits[i].max > 0) applyLimit(limits[i], candidates, store.rankScratch)
     for (i in candidates.indices) {
         val plan = candidates[i]

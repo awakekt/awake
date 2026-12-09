@@ -107,4 +107,16 @@ internal class PictureMask {
         }
         scope.clippedPath(checkNotNull(path), safeInterior, block)
     }
+
+    /** Drops cached mask geometry when the owning draw node detaches. */
+    fun clear() {
+        mask = null
+        radius = Float.NaN
+        shape = DrawShape.Rectangle
+        width = -1
+        height = -1
+        density = Float.NaN
+        path = null
+        safeInterior = null
+    }
 }

@@ -167,8 +167,9 @@ class ComposeFrameProbe {
         // singletons, so caching scratch on one would corrupt a Row nested inside a Row.
         //
         // Readings are stable to a byte once warm. Still take three before calling anything a
-        // regression, and keep the ratchet above the measured band.
-        const val CEILING_BYTES_PER_FRAME = 39_000L
+        // regression, and keep the ratchet above the measured band (~8.2 KB/frame after Wave 1/2
+        // Compose placement & layout pooling fixes).
+        const val CEILING_BYTES_PER_FRAME = 12_000L
 
         val even = Color(0.2f, 0.2f, 0.25f, 1f)
         val odd = Color(0.3f, 0.3f, 0.35f, 1f)

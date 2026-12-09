@@ -81,6 +81,21 @@ internal class CanvasTooltips {
     fun waits(hovered: CanvasElement?): Boolean =
         hovered !== target || (target != null && lastNow - since < CanvasElement.TOOLTIP_DELAY_SECONDS)
 
+    /** The element currently tracked for a tooltip, or null when cleared or unhovered. */
+    val currentTarget: CanvasElement? get() = target
+
+    /** Drops any hovered element reference and resets tooltip timing state. */
+    fun clear() {
+        target = null
+        since = 0f
+        hidden = false
+        pressed = false
+        known = false
+        pointerX = 0f
+        pointerY = 0f
+        lastNow = 0f
+    }
+
     fun update(hovered: CanvasElement?, now: Float): CanvasElement? {
         lastNow = now
         if (hovered !== target) {
@@ -156,10 +171,18 @@ private const val MOUSE_POINTER = 0L
 context(_: Composer)
 internal fun Tooltip(tree: CanvasTree) {
     val tooltips = tree.tooltips
-    val hovered = tree.items.lastOrNull { item -> tree.shows(item.element) && item.element.tooltip.isNotEmpty() && item.element.isHovered }
+    val items = tree.items
+    var hoveredElement: CanvasElement? = null
+    for (i in items.lastIndex downTo 0) {
+        val candidate = items[i].element
+        if (tree.shows(candidate) && candidate.tooltip.isNotEmpty() && candidate.isHovered) {
+            hoveredElement = candidate
+            break
+        }
+    }
     // The clock only while a hover is new or waiting out its delay: no hover reads none (#1512).
-    val now = if (tooltips.waits(hovered?.element)) LocalFrameClock.current.totalSeconds else tooltips.lastNow
-    val shown = tooltips.update(hovered?.element, now) ?: return
+    val now = if (tooltips.waits(hoveredElement)) LocalFrameClock.current.totalSeconds else tooltips.lastNow
+    val shown = tooltips.update(hoveredElement, now) ?: return
     val words = tree.tooltipOf(shown)
     if (words.isEmpty()) return
     val bubble = TextStyle(color = TOOLTIP_TEXT, size = TOOLTIP_FONT_SIZE.sp, font = tree.fontOf(shown))

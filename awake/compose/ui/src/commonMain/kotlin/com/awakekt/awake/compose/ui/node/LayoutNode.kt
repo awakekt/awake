@@ -631,6 +631,7 @@ class LayoutNode(
         for (link in links) link.clearPlacements()
         for (entry in retainedModifierNodes) entry?.node?.detach()
         retainedModifierNodes.clear()
+        retainedDraw = null
         appliedModifier = Modifier
     }
 
