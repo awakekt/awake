@@ -39,6 +39,12 @@ internal class WebGpuUiRunRecorder(
     private val stats: RenderStatsCounter,
 ) : UiRunRecorder<DynamicMesh> {
 
+    private var boundPipeline: UiRenderPipeline? = null
+
+    /** Count of `encoder.setPipeline` calls issued by this recorder, for unit tests. */
+    internal var pipelineBinds: Int = 0
+        private set
+
     override fun bindPipeline(kind: UiPipelineKind): Boolean {
         val pipeline = when (kind) {
             UiPipelineKind.Quad -> quad
@@ -51,10 +57,12 @@ internal class WebGpuUiRunRecorder(
             UiPipelineKind.Texture -> if (textures.isEmpty()) null else quad
         }
         // Texture binds nothing up front: each primitive binds its own material bind group.
-        if (pipeline != null && kind != UiPipelineKind.Texture) {
+        if (pipeline != null && kind != UiPipelineKind.Texture && boundPipeline !== pipeline) {
             encoder.setPipeline(pipeline.pipeline)
+            pipelineBinds += 1
             // Glyph's group 0 is its font's -- atlas and uniforms -- bound in bindGlyphFont.
             if (!kind.isGlyph) encoder.bindGroup(0u, pipeline.screenSizeBindGroup)
+            boundPipeline = pipeline
         }
         if (kind.isGlyph) boundGlyph = pipeline
         return pipeline != null
@@ -86,13 +94,18 @@ internal class WebGpuUiRunRecorder(
         // Its owner destroyed it after this UI was staged, so it is no longer on screen to draw.
         if (!material.isSampleable) return
         val mesh = textureMeshForPrimitive(slotIndex)
-        encoder.setPipeline(pipeline.pipeline)
+        if (boundPipeline !== pipeline) {
+            encoder.setPipeline(pipeline.pipeline)
+            pipelineBinds += 1
+            boundPipeline = pipeline
+        }
         encoder.bindGroup(0u, pipeline.bindGroupFor(material))
         mesh.update(primitive.vertices, primitive.indices, primitive.requiresUpload)
         drawMesh(mesh)
     }
 
     override fun executeImagePass(chain: ImagePassChain, hasMoreImagePasses: Boolean) {
+        boundPipeline = null
         encoder = executeImagePass.invoke(chain)
     }
 }

@@ -159,22 +159,23 @@ internal class RendererGpuPassExecutor(
     ) {
         val target = attachment.resolved
         val sceneRect = input.viewport?.clampedTo(target.width.toFloat(), target.height.toFloat())
+        val resolveTarget = target.colorView.takeIf { attachment.multisampleColor != null }
         val scenePass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(
                     RenderPassColorAttachment(
                         view = attachment.multisampleColor ?: target.colorView,
-                        resolveTarget = target.colorView.takeIf { attachment.multisampleColor != null },
+                        resolveTarget = resolveTarget,
                         loadOp = GPULoadOp.Clear,
                         clearValue = renderer.clearColorValue(input.environment),
-                        storeOp = GPUStoreOp.Store,
+                        storeOp = sceneColorStoreOp(hasResolveTarget = resolveTarget != null),
                     ),
                 ),
                 depthStencilAttachment = RenderPassDepthStencilAttachment(
                     view = attachment.depth,
                     depthClearValue = 1.0f,
                     depthLoadOp = GPULoadOp.Clear,
-                    depthStoreOp = GPUStoreOp.Store,
+                    depthStoreOp = SCENE_DEPTH_STORE_OP,
                 ),
             ),
         )
@@ -313,6 +314,16 @@ private fun recordPostPasses(
 ) {
     if (postPasses.isEmpty()) return
 }
+
+/**
+ * Store op for the scene colour attachment: discard the transient multisample texture once it
+ * resolves into `resolveTarget`, matching Vulkan's `DONT_CARE`.
+ */
+internal fun sceneColorStoreOp(hasResolveTarget: Boolean): GPUStoreOp =
+    if (hasResolveTarget) GPUStoreOp.Discard else GPUStoreOp.Store
+
+/** The scene pass's depth attachment is `RenderAttachment`-only and never read post-pass. */
+internal val SCENE_DEPTH_STORE_OP: GPUStoreOp = GPUStoreOp.Discard
 
 /** Ends [done] and begins [following], when a profile is listening. */
 private fun RenderDrawStages?.next(done: RenderDrawStage, following: RenderDrawStage) {

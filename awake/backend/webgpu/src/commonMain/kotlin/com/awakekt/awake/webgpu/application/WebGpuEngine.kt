@@ -176,34 +176,15 @@ open class WebGpuEngine(
         // scene from the light's point of view into a DepthTarget, which primaryDraw then
         // samples through lit_shadow.wgsl's own bindings.
         val depthPrePass = plan.depthPrePassShaderSet?.let { shadowShaders ->
-            casterDepthPass(
-                graphicsDevice = graphicsDevice,
-                plan = plan,
-                // Layered and arrayed: one cascade per layer, sampled as an array by lit_shadow. A
-                // one-texel placeholder until a light casts, then the layers a frame draws at the
-                // budget's map size (#1688, #1698); the pipelines keep a slot for every layer it can reach.
-                target = com.awakekt.awake.webgpu.texture.DepthTarget(
-                    graphicsDevice,
-                    size = com.awakekt.awake.webgpu.texture.DepthTarget.DORMANT_SIZE,
-                    layers = 1,
-                    arrayed = true,
-                    comparison = true,
-                    format = shadowFormat,
-                ),
-                primary = com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline(
+            buildLayeredDepthPrePass(
+                WebGpuLayeredDepthPassConfig(
                     graphicsDevice = graphicsDevice,
-                    shaderCode = shadowShaders.wgsl(),
-                    vertexFormat = vertexFormat,
-                    vertexEntryPoint = shadowShaders.webGpu.entryPoint(ShaderProgramStage.VERTEX),
-                    fragmentEntryPoint = shadowShaders.webGpu.entryPoint(ShaderProgramStage.FRAGMENT),
+                    plan = plan,
+                    primaryShaders = shadowShaders,
+                    primaryFormat = vertexFormat,
                     cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                    bindingsByGroup = shadowShaders.webGpu.bindingsByGroup,
-                    bindingsMetadataAvailable = shadowShaders.webGpu.bindingsMetadataAvailable,
-                    depthFormat = com.awakekt.awake.webgpu.texture.webGpuDepthFormat(shadowFormat),
+                    depthFormat = shadowFormat,
                 ),
-                primaryFormat = vertexFormat,
-                cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-                shadowBias = true,
             )
         }
         // The same pass through the camera matrix, for whatever samples the depth already in
@@ -211,27 +192,29 @@ open class WebGpuEngine(
         // the shadow pass draws, or an instanced or skinned mesh is missing from it.
         val sceneDepthPass = plan.sceneDepthShaderSet?.let { sceneDepthShaders ->
             casterDepthPass(
-                graphicsDevice = graphicsDevice,
-                plan = plan,
-                target = com.awakekt.awake.webgpu.texture.DepthTarget(
-                    graphicsDevice,
-                    // Dormant 1x1 stand-in until a frame's active feature or shader needs scene depth.
-                    size = com.awakekt.awake.webgpu.texture.DepthTarget.DORMANT_SIZE,
-                    format = shadowFormat,
-                ),
-                primary = com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline(
+                WebGpuCasterDepthPassConfig(
                     graphicsDevice = graphicsDevice,
-                    shaderCode = sceneDepthShaders.wgsl(),
-                    vertexFormat = vertexFormat,
-                    vertexEntryPoint = sceneDepthShaders.webGpu.entryPoint(ShaderProgramStage.VERTEX),
-                    fragmentEntryPoint = sceneDepthShaders.webGpu.entryPoint(ShaderProgramStage.FRAGMENT),
-                    bindingsByGroup = sceneDepthShaders.webGpu.bindingsByGroup,
-                    bindingsMetadataAvailable = sceneDepthShaders.webGpu.bindingsMetadataAvailable,
-                    depthFormat = com.awakekt.awake.webgpu.texture.webGpuDepthFormat(shadowFormat),
+                    plan = plan,
+                    target = com.awakekt.awake.webgpu.texture.DepthTarget(
+                        graphicsDevice,
+                        // Dormant 1x1 stand-in until a frame's active feature or shader needs scene depth.
+                        size = com.awakekt.awake.webgpu.texture.DepthTarget.DORMANT_SIZE,
+                        format = shadowFormat,
+                    ),
+                    primary = com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline(
+                        graphicsDevice = graphicsDevice,
+                        shaderCode = sceneDepthShaders.wgsl(),
+                        vertexFormat = vertexFormat,
+                        vertexEntryPoint = sceneDepthShaders.webGpu.entryPoint(ShaderProgramStage.VERTEX),
+                        fragmentEntryPoint = sceneDepthShaders.webGpu.entryPoint(ShaderProgramStage.FRAGMENT),
+                        bindingsByGroup = sceneDepthShaders.webGpu.bindingsByGroup,
+                        bindingsMetadataAvailable = sceneDepthShaders.webGpu.bindingsMetadataAvailable,
+                        depthFormat = com.awakekt.awake.webgpu.texture.webGpuDepthFormat(shadowFormat),
+                    ),
+                    primaryFormat = vertexFormat,
+                    cascadeCount = 1,
+                    shadowBias = false,
                 ),
-                primaryFormat = vertexFormat,
-                cascadeCount = 1,
-                shadowBias = false,
             )
         }
 
@@ -239,29 +222,31 @@ open class WebGpuEngine(
         // mask layer names. Its own target, arrayed, which whatever samples the mask reads whole.
         val maskPass = plan.maskShadersFor(RenderBackend.WebGpu)?.let { maskShaders ->
             casterDepthPass(
-                graphicsDevice = graphicsDevice,
-                plan = plan,
-                target = com.awakekt.awake.webgpu.texture.DepthTarget(
-                    graphicsDevice,
-                    // Dormant 1x1x3 stand-in until a frame draws an active mask layer.
-                    size = com.awakekt.awake.webgpu.texture.DepthTarget.DORMANT_SIZE,
-                    layers = MASK_TARGET_LAYER_COUNT,
-                    arrayed = true,
-                    format = shadowFormat,
-                ),
-                primary = com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline(
+                WebGpuCasterDepthPassConfig(
                     graphicsDevice = graphicsDevice,
-                    shaderCode = maskShaders.wgsl(),
-                    vertexFormat = vertexFormat,
-                    vertexEntryPoint = maskShaders.webGpu.entryPoint(ShaderProgramStage.VERTEX),
-                    fragmentEntryPoint = maskShaders.webGpu.entryPoint(ShaderProgramStage.FRAGMENT),
-                    bindingsByGroup = maskShaders.webGpu.bindingsByGroup,
-                    bindingsMetadataAvailable = maskShaders.webGpu.bindingsMetadataAvailable,
-                    depthFormat = com.awakekt.awake.webgpu.texture.webGpuDepthFormat(shadowFormat),
+                    plan = plan,
+                    target = com.awakekt.awake.webgpu.texture.DepthTarget(
+                        graphicsDevice,
+                        // Dormant 1x1x3 stand-in until a frame draws an active mask layer.
+                        size = com.awakekt.awake.webgpu.texture.DepthTarget.DORMANT_SIZE,
+                        layers = MASK_TARGET_LAYER_COUNT,
+                        arrayed = true,
+                        format = shadowFormat,
+                    ),
+                    primary = com.awakekt.awake.webgpu.pipeline.DepthOnlyPipeline(
+                        graphicsDevice = graphicsDevice,
+                        shaderCode = maskShaders.wgsl(),
+                        vertexFormat = vertexFormat,
+                        vertexEntryPoint = maskShaders.webGpu.entryPoint(ShaderProgramStage.VERTEX),
+                        fragmentEntryPoint = maskShaders.webGpu.entryPoint(ShaderProgramStage.FRAGMENT),
+                        bindingsByGroup = maskShaders.webGpu.bindingsByGroup,
+                        bindingsMetadataAvailable = maskShaders.webGpu.bindingsMetadataAvailable,
+                        depthFormat = com.awakekt.awake.webgpu.texture.webGpuDepthFormat(shadowFormat),
+                    ),
+                    primaryFormat = vertexFormat,
+                    cascadeCount = MASK_TARGET_LAYER_COUNT,
+                    shadowBias = false,
                 ),
-                primaryFormat = vertexFormat,
-                cascadeCount = MASK_TARGET_LAYER_COUNT,
-                shadowBias = false,
             )
         }
 
@@ -296,12 +281,15 @@ open class WebGpuEngine(
             instancedByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.let { put(vertexFormat, it.fill) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) put(key.vertexFormat, built.fill)
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) put(key.vertexFormat, built.fill)
                 }
             },
-            skinnedInstancedByFormat = builtPipelines[PipelineKey.SkinnedInstanced]
-                ?.let { mapOf(VertexFormat.PositionNormalColorSkin to it.fill) }
-                .orEmpty(),
+            skinnedInstancedByFormat = buildMap {
+                builtPipelines[PipelineKey.SkinnedInstanced]?.let { put(it.fill.vertexFormat, it.fill) }
+                builtPipelines.forEach { (key, built) ->
+                    if (key is PipelineKey.InstancedFormat && key.vertexFormat.isSkinned) put(key.vertexFormat, built.fill)
+                }
+            },
             particlePipelines = builtPipelines[PipelineKey.Particle]
                 ?.let { mapOf(VertexFormat.PositionUv to it.fill) }
                 .orEmpty(),
@@ -311,7 +299,9 @@ open class WebGpuEngine(
             instancedBackCulledByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.backCulled?.let { put(vertexFormat, it) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) built.backCulled?.let { put(key.vertexFormat, it) }
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) {
+                        built.backCulled?.let { put(key.vertexFormat, it) }
+                    }
                 }
             },
             solidByFormat = byFormat(includePrimary = true) { it.solidFill },
@@ -319,18 +309,27 @@ open class WebGpuEngine(
             solidInstancedByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.solidFill?.let { put(vertexFormat, it) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) built.solidFill?.let { put(key.vertexFormat, it) }
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) {
+                        built.solidFill?.let { put(key.vertexFormat, it) }
+                    }
                 }
             },
             solidInstancedBackCulledByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.solidBackCulled?.let { put(vertexFormat, it) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) built.solidBackCulled?.let { put(key.vertexFormat, it) }
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) {
+                        built.solidBackCulled?.let { put(key.vertexFormat, it) }
+                    }
                 }
             },
-            solidSkinnedInstancedByFormat = builtPipelines[PipelineKey.SkinnedInstanced]?.solidFill
-                ?.let { mapOf(VertexFormat.PositionNormalColorSkin to it) }
-                .orEmpty(),
+            solidSkinnedInstancedByFormat = buildMap {
+                builtPipelines[PipelineKey.SkinnedInstanced]?.solidFill?.let { put(it.vertexFormat, it) }
+                builtPipelines.forEach { (key, built) ->
+                    if (key is PipelineKey.InstancedFormat && key.vertexFormat.isSkinned) {
+                        built.solidFill?.let { put(key.vertexFormat, it) }
+                    }
+                }
+            },
         )
         // Which four is uiShaderSet's call, not this backend's -- all that differs here is that
         // WebGPU compiles one WGSL module per shader where Vulkan takes a SPIR-V pair.

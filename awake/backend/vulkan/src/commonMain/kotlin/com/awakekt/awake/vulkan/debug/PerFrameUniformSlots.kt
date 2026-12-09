@@ -238,7 +238,7 @@ internal class PerFrameUniformSlots(
         writeChanged(frameIndex, floats)
     }
 
-    private fun writeChanged(frameIndex: Int, floats: FloatArray): Boolean {
+    internal fun writeChanged(frameIndex: Int, floats: FloatArray): Boolean {
         val slot = this[frameIndex]
         if (slot.matchesLastWritten(floats)) return false
         slot.recordWritten(floats)

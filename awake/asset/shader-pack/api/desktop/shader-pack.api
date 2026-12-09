@@ -32,7 +32,9 @@ public final class com/awakekt/awake/asset/shaderpack/AslDepthVariantsKt {
 	public static final fun getInstancedShadowDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getInstancedTexturedShadowDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getParticleShadowDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun getSkinnedInstancedMaskedTexturedDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedInstancedShadowDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun getSkinnedInstancedTexturedShadowDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedMaskedTexturedDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedShadowDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedTexturedShadowDepthShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
@@ -55,10 +57,14 @@ public final class com/awakekt/awake/asset/shaderpack/AslLitShaderKt {
 public final class com/awakekt/awake/asset/shaderpack/AslMeshVariantShadersKt {
 	public static final fun getInstancedShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedInstancedShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun getSkinnedInstancedTexturedShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun getSkinnedInstancedTexturedSolidShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedSolidShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedTexturedShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun getSkinnedTexturedSolidShader ()Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun skinnedInstancedTexturedShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun skinnedInstancedTexturedSolidShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun skinnedShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun skinnedSolidShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun skinnedTexturedShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
@@ -115,6 +121,10 @@ public final class com/awakekt/awake/asset/shaderpack/AslSimpleLitShadersKt {
 	public static synthetic fun simpleLitTexturedShader$default (Lcom/awakekt/awake/core/math/ClipSpace;ZILjava/lang/Object;)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun simpleLitTexturedSolidShader (Lcom/awakekt/awake/core/math/ClipSpace;Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static synthetic fun simpleLitTexturedSolidShader$default (Lcom/awakekt/awake/core/math/ClipSpace;ZILjava/lang/Object;)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun skinnedInstancedSimpleLitTexturedShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static synthetic fun skinnedInstancedSimpleLitTexturedShader$default (ZILjava/lang/Object;)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static final fun skinnedInstancedSimpleLitTexturedSolidShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
+	public static synthetic fun skinnedInstancedSimpleLitTexturedSolidShader$default (ZILjava/lang/Object;)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun skinnedSimpleLitTexturedShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static synthetic fun skinnedSimpleLitTexturedShader$default (ZILjava/lang/Object;)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
 	public static final fun skinnedSimpleLitTexturedSolidShader (Z)Lcom/awakekt/awake/asset/shaderdsl/AslShaderDefinition;
@@ -453,8 +463,13 @@ public final class com/awakekt/awake/asset/shaderpack/PackShaderSets {
 	public final fun getShadowDepth ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
 	public final fun getSkinned ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
 	public final fun getSkinnedInstanced ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
+	public final fun getSkinnedInstancedMaskedTexturedShadowDepth ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
 	public final fun getSkinnedInstancedNoDeposit ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
 	public final fun getSkinnedInstancedShadowDepth ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
+	public final fun getSkinnedInstancedTextured ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
+	public final fun getSkinnedInstancedTexturedNoDeposit ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
+	public final fun getSkinnedInstancedTexturedShadowDepth ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
+	public final fun getSkinnedInstancedTexturedSimpleLit ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
 	public final fun getSkinnedMaskedTexturedShadowDepth ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
 	public final fun getSkinnedNoDeposit ()Lcom/awakekt/awake/asset/shaders/ShaderSet;
 	public final fun getSkinnedShadowDepth ()Lcom/awakekt/awake/asset/shaders/ShaderSet;

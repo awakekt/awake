@@ -24,7 +24,6 @@ import com.awakekt.awake.asset.shaderdsl.plus
 import com.awakekt.awake.asset.shaderdsl.sampler
 import com.awakekt.awake.asset.shaderdsl.shader
 import com.awakekt.awake.asset.shaderdsl.sin
-import com.awakekt.awake.asset.shaderdsl.storageArrayOfArrays
 import com.awakekt.awake.asset.shaderdsl.texture2d
 import com.awakekt.awake.asset.shaderdsl.textureSample
 import com.awakekt.awake.asset.shaderdsl.times
@@ -40,11 +39,11 @@ import com.awakekt.awake.core.geometry.GpuDataShape
 import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.geometry.VertexSemantic
 import com.awakekt.awake.render.passes.uniforms.CascadePassUniformLayout
+import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
 import com.awakekt.awake.render.passes.uniforms.ParticleDrawLayout
 import com.awakekt.awake.render.passes.uniforms.SHADOW_CASCADE_PASS_GROUP
 import com.awakekt.awake.render.pipeline.BindingLayout
 import com.awakekt.awake.render.pipeline.BindingSemantic
-import com.awakekt.awake.render.renderer.MAX_JOINTS
 import com.awakekt.awake.render.renderer.SkinnedDrawLayout
 
 /**
@@ -60,19 +59,7 @@ private fun instancedDepth(
     // These draws use the same LitShadow block as the visible pass. The compact instanced block
     // omitted vertexAnimation, which made depth casters disagree with animated visible meshes.
     val shadow = shadowUniforms(includeLitTail = false)
-    val palette = if (skinned) {
-        storageArrayOfArrays(
-            structName = "JointPalette",
-            varName = "palettes",
-            group = BindingLayout.Standard.slot(BindingSemantic.JointPalette),
-            binding = 0,
-            fieldName = "joints",
-            elementShape = GpuDataShape.Mat4,
-            elementCount = MAX_JOINTS,
-        )
-    } else {
-        null
-    }
+    val palette = if (skinned) skinnedJointPalettes() else null
     val cascade = uniformBlock(
         "Cascade",
         group = SHADOW_CASCADE_PASS_GROUP,
@@ -81,11 +68,11 @@ private fun instancedDepth(
     vertex {
         val ins = inputsFrom(format)
         val position = ins.input(VertexSemantic.Position)
-        val local = if (skinned) {
+        val local = if (palette != null) {
             val joints = ins.input(VertexSemantic.JointIndices)
             val weights = ins.input(VertexSemantic.JointWeights)
             val index = instanceIndex()
-            skinVertex(position, null, joints, weights) { slot -> palette!!.element(index, slot) }.position
+            skinVertex(position, null, joints, weights) { slot -> palette.element(index, slot) }.position
         } else {
             vec4(position, 1f.lit)
         }
@@ -115,6 +102,18 @@ internal fun AslVertexBuilder.instanceModelMatrixAfter(format: VertexFormat): As
 val SkinnedInstancedShadowDepthShader: AslShaderDefinition =
     instancedDepth("skinned_instanced_shadow_depth", VertexFormat.PositionNormalColorSkin, skinned = true)
 
+/** Skinned-instanced depth caster for textured meshes (`PositionNormalColorUvSkin`); UVs shift joint and instance locations. */
+val SkinnedInstancedTexturedShadowDepthShader: AslShaderDefinition =
+    instancedDepth("skinned_instanced_textured_shadow_depth", VertexFormat.PositionNormalColorUvSkin, skinned = true)
+
+/**
+ * [SkinnedInstancedTexturedShadowDepthShader] for a masked material: discards texels whose
+ * base-colour alpha falls below `pbrFactors.z`, reading per-instance transforms and joint palettes
+ * so cut-out animated geometry casts its cut-out shape when skinned-instanced.
+ */
+val SkinnedInstancedMaskedTexturedDepthShader: AslShaderDefinition =
+    skinnedMaskedTexturedDepth("skinned_instanced_textured_shadow_depth_masked", instanced = true)
+
 /** Non-instanced skinned depth caster; its palette is part of the material uniform block. */
 val SkinnedShadowDepthShader: AslShaderDefinition =
     skinnedDepth("skinned_shadow_depth", VertexFormat.PositionNormalColorSkin)
@@ -128,24 +127,41 @@ val SkinnedTexturedShadowDepthShader: AslShaderDefinition =
  * falls below the cutoff `pbrFactors.z`, so cut-out hair or cloth casts its cut-out shape, as
  * [MaskedTexturedDepthShader] does for a static mesh.
  */
-val SkinnedMaskedTexturedDepthShader: AslShaderDefinition = shader("skinned_textured_shadow_depth_masked") {
-    val handles = uniformBlock(
-        "Uniforms",
-        group = BindingLayout.Standard.slot(BindingSemantic.Material),
-        binding = 0,
-    ).fieldsFrom(SkinnedDrawLayout, throughField = "pbrFactors")
+val SkinnedMaskedTexturedDepthShader: AslShaderDefinition =
+    skinnedMaskedTexturedDepth("skinned_textured_shadow_depth_masked", instanced = false)
+
+private fun skinnedMaskedTexturedDepth(name: String, instanced: Boolean): AslShaderDefinition = shader(name) {
+    val matGroup = BindingLayout.Standard.slot(BindingSemantic.Material)
+    val u = uniformBlock("Uniforms", group = matGroup, binding = 0)
+    val handles = if (instanced) {
+        u.fieldsFrom(MaterialUniformLayouts.PbrTexturedDraw)
+    } else {
+        u.fieldsFrom(SkinnedDrawLayout, throughField = "pbrFactors")
+    }
+    val palette = if (instanced) skinnedJointPalettes() else null
     val cascade = uniformBlock(
         "Cascade",
         group = SHADOW_CASCADE_PASS_GROUP,
         binding = 0,
     ).fieldsFrom(CascadePassUniformLayout).value("cascadeViewProjection")
-    val baseColorTexture by texture2d(group = BindingLayout.Standard.slot(BindingSemantic.Material), binding = 1)
-    val baseColorSampler by sampler(group = BindingLayout.Standard.slot(BindingSemantic.Material), binding = 2)
+    val baseColorTexture by texture2d(group = matGroup, binding = 1)
+    val baseColorSampler by sampler(group = matGroup, binding = 2)
     val out = varyings("VertexOutput")
     val uv by out.varying(GpuDataShape.Vec2, location = 0)
     vertex {
         val ins = inputsFrom(VertexFormat.PositionNormalColorUvSkin)
-        out.position set (cascade * (handles.value("model") * skinnedPosition(ins, handles.array("jointPalette"))))
+        val local = if (palette != null) {
+            val joints = ins.input(VertexSemantic.JointIndices)
+            val weights = ins.input(VertexSemantic.JointWeights)
+            val index = instanceIndex()
+            skinVertex(ins.input(VertexSemantic.Position), null, joints, weights) { slot ->
+                palette.element(index, slot)
+            }.position
+        } else {
+            skinnedPosition(ins, handles.array("jointPalette"))
+        }
+        val model = if (instanced) instanceModelMatrixAfter(VertexFormat.PositionNormalColorUvSkin) else handles.value("model")
+        out.position set (cascade * (model * local))
         // The visible pass's flip of the decoder's bottom-up V, so both read the same texel.
         val inUv = ins.input(VertexSemantic.Uv)
         uv set vec2(inUv.x, 1f.lit - inUv.y)

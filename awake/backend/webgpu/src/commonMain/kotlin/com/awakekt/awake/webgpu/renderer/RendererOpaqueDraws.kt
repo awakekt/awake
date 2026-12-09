@@ -36,7 +36,6 @@ import com.awakekt.awake.webgpu.mesh.sceneElementCount
 import com.awakekt.awake.webgpu.mesh.sceneIndexBinding
 import com.awakekt.awake.webgpu.mesh.sceneVertexBinding
 import com.awakekt.awake.webgpu.pipeline.RenderPipeline
-import com.awakekt.awake.webgpu.pipeline.WebGpuBindGroupHandle
 import com.awakekt.awake.webgpu.pipeline.WebGpuPipelineHandle
 import com.awakekt.awake.webgpu.pipeline.hasBindingGroup
 import com.awakekt.awake.webgpu.pipeline.texturedMaterialBindings
@@ -121,8 +120,11 @@ internal fun Renderer.prepareGpuDraw(
         pipeline = pipeline,
         materialBinding = when {
             slot == null -> EmptyWebGpuMaterialBinding
-            material.hasTexture -> WebGpuBindGroupHandle(
-                material.bindGroupFor(pipeline.pipeline, slot.buffer, pipeline.texturedMaterialBindings, edges = edgePipeline != null),
+            material.hasTexture -> material.drawBindingFor(
+                pipeline.pipeline,
+                slot.buffer,
+                pipeline.texturedMaterialBindings,
+                edges = edgePipeline != null,
             )
             else -> slot.binding ?: untexturedMaterialError(mesh, material)
         },
@@ -303,8 +305,11 @@ private fun Renderer.prepareInstancedGpuDraw(
         InstancedDrawKind.Particle -> {
             val slot = drawSlot?.takeIf { material.hasTexture } ?: return null
             stageFor(slot)
-            materialBinding = WebGpuBindGroupHandle(
-                material.bindGroupFor(pipeline.pipeline, slot.buffer, pipeline.texturedMaterialBindings),
+            materialBinding = material.drawBindingFor(
+                pipeline.pipeline,
+                slot.buffer,
+                pipeline.texturedMaterialBindings,
+                edges = false,
             )
             jointPaletteBinding = null
             jointPaletteBuffer = null
@@ -315,8 +320,11 @@ private fun Renderer.prepareInstancedGpuDraw(
             stageFor(slot)
             val samplesTexture = pipeline.texturedMaterialBindings.entries.any { it.kind == ResourceKind.SampledTexture }
             materialBinding = if (material.hasTexture && samplesTexture) {
-                WebGpuBindGroupHandle(
-                    material.bindGroupFor(pipeline.pipeline, slot.buffer, pipeline.texturedMaterialBindings),
+                material.drawBindingFor(
+                    pipeline.pipeline,
+                    slot.buffer,
+                    pipeline.texturedMaterialBindings,
+                    edges = false,
                 )
             } else {
                 slot.binding ?: untexturedMaterialError(mesh, material)
@@ -334,12 +342,11 @@ private fun Renderer.prepareInstancedGpuDraw(
             val slot = drawSlot ?: return null
             stageFor(slot)
             materialBinding = if (material.hasTexture) {
-                WebGpuBindGroupHandle(
-                    material.bindGroupFor(
-                        pipeline.pipeline,
-                        slot.buffer,
-                        pipeline.texturedMaterialBindings,
-                    ),
+                material.drawBindingFor(
+                    pipeline.pipeline,
+                    slot.buffer,
+                    pipeline.texturedMaterialBindings,
+                    edges = false,
                 )
             } else {
                 slot.binding ?: untexturedMaterialError(mesh, material)

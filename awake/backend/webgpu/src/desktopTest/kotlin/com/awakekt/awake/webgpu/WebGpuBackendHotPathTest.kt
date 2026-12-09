@@ -1,0 +1,302 @@
+/*
+ * SPDX-FileCopyrightText: 2023-2026 Ron June Valdoz
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package com.awakekt.awake.webgpu
+
+import com.awakekt.awake.core.geometry.MeshGeometry
+import com.awakekt.awake.core.geometry.VertexFormat
+import com.awakekt.awake.core.geometry.generate.generate
+import com.awakekt.awake.core.graphics2d.BlendMode
+import com.awakekt.awake.core.graphics2d.TextureCompositeMode
+import com.awakekt.awake.core.math.Lens
+import com.awakekt.awake.core.math.Mat4
+import com.awakekt.awake.core.math.Vec3f
+import com.awakekt.awake.engine.platform.HeadlessSurface
+import com.awakekt.awake.render.command.GpuDrawPreparationSource
+import com.awakekt.awake.render.imagepass.ImagePassChain
+import com.awakekt.awake.render.passes.RenderDrawCommand
+import com.awakekt.awake.render.passes.ScenePassCompiler
+import com.awakekt.awake.render.passes.shadowCascadeUniforms
+import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
+import com.awakekt.awake.render.passes.uniforms.SceneLight
+import com.awakekt.awake.render.passes2d.TexturedPrimitiveRun
+import com.awakekt.awake.render.passes2d.UiPipelineKind
+import com.awakekt.awake.render.pipeline.MultisampleState
+import com.awakekt.awake.render.renderer.RenderStatsCounter
+import com.awakekt.awake.render.renderer.createMaterial
+import com.awakekt.awake.render.texture.TextureAsset
+import com.awakekt.awake.showcase.app.EngineShowcaseRenderPlan
+import com.awakekt.awake.webgpu.material.Material
+import com.awakekt.awake.webgpu.material.dropDrawGroups
+import com.awakekt.awake.webgpu.pipeline.WebGpuUiRunRecorder
+import com.awakekt.awake.webgpu.renderer.Renderer
+import com.awakekt.awake.webgpu.renderer.SCENE_DEPTH_STORE_OP
+import com.awakekt.awake.webgpu.renderer.createRenderEncoder
+import com.awakekt.awake.webgpu.renderer.ensureTextureQuadPipeline
+import com.awakekt.awake.webgpu.renderer.ensureUiQuadPipeline
+import com.awakekt.awake.webgpu.renderer.sceneColorStoreOp
+import com.awakekt.awake.webgpu.renderer.submitRenderCommands
+import com.awakekt.awake.webgpu.texture.OffscreenRenderTarget
+import io.ygdrasil.webgpu.GPULoadOp
+import io.ygdrasil.webgpu.GPUStoreOp
+import io.ygdrasil.webgpu.RenderPassColorAttachment
+import io.ygdrasil.webgpu.RenderPassDescriptor
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * Verifies WebGPU Wave 1 hot-path optimizations.
+ *
+ * Covers transient depth and MSAA color attachment discard (`GPUStoreOp.Discard`), cached
+ * `WebGpuBindGroupHandle` on `Material.drawBindGroups` with eviction on drop/anisotropy/destroy,
+ * `WebGpuUiRunRecorder` redundant `setPipeline` elision and reset across image passes, and shared
+ * lazy cascade uniform uploads with pre-resolved `depthPipeline` dispatch in `DepthPrePassFeature`.
+ */
+class WebGpuBackendHotPathTest {
+
+    @Test
+    fun sceneAttachmentStoreOpsDiscardTransientDepthAndResolvedMsaaColor() {
+        assertEquals(GPUStoreOp.Discard, SCENE_DEPTH_STORE_OP, "scene depth is transient and never read post-pass")
+        assertEquals(GPUStoreOp.Discard, sceneColorStoreOp(hasResolveTarget = true), "MSAA color is discarded after resolve")
+        assertEquals(GPUStoreOp.Store, sceneColorStoreOp(hasResolveTarget = false), "single-sample color must be stored")
+    }
+
+    @Test
+    fun msaa4xScenePassResolvesGeometryCleanlyWithDiscardStoreOps() = runBlocking {
+        val plan = EngineShowcaseRenderPlan.copy(multisample = MultisampleState(MSAA_SAMPLES))
+        webGpuHeadlessPlan(plan, surface = HeadlessSurface(SIZE, SIZE)).use { session ->
+            val renderer = session.renderer
+            val target = renderer.createRenderTarget(SIZE, SIZE)
+            val mesh = renderer.createMesh(generate { cube(size = 1.4f) })
+            val material = renderer.createMaterial(uniformFloatCount = MaterialUniformLayouts.LitShadow.total)
+            try {
+                val camera = Lens(eye = Vec3f(0f, 0f, 3.2f), center = Vec3f.ZERO, fovYRadians = 1f, near = 0.1f, far = 20f)
+                val light = SceneLight(direction = Vec3f(0.3f, 0.8f, 1f), color = Vec3f(1f, 0.2f, 0.2f))
+                renderer.renderSceneToTexture(target, camera, listOf(RenderDrawCommand(mesh, material, Mat4())), light)
+                val pixels = renderer.readPixels(target)
+                val centerIndex = ((SIZE / 2) * SIZE + (SIZE / 2)) * 4
+                val red = pixels.data[centerIndex].toInt() and 0xFF
+                val green = pixels.data[centerIndex + 1].toInt() and 0xFF
+                assertTrue(red > 100 && red > green, "resolved MSAA center pixel should show the lit red cube (r=$red, g=$green)")
+            } finally {
+                renderer.waitIdle()
+                mesh.destroy()
+                material.destroy()
+                target.destroy()
+            }
+        }
+    }
+
+    @Test
+    fun texturedDrawCachesBindGroupHandleAndEvictsOnDropAnisotropyAndDestroy() = webGpuHeadlessScene().use { session ->
+        val renderer = session.renderer as Renderer
+        val texture = TextureAsset(data = ByteArray(4 * 4 * 4) { -1 }, width = 4, height = 4)
+        val material = renderer.createMaterial(
+            texture = texture,
+            uniformFloatCount = MaterialUniformLayouts.PbrTextured.total,
+            pbrTextures = null,
+        ) as Material
+        val mesh = renderer.createMesh(texturedQuad())
+        val target = renderer.createRenderTarget(SIZE, SIZE)
+        try {
+            val camera = Lens(eye = Vec3f(0f, 2f, 4f), center = Vec3f.ZERO, fovYRadians = 1f, near = 0.1f, far = 20f)
+            val draw = listOf(RenderDrawCommand(mesh, material, Mat4()))
+            val preparer = (renderer as GpuDrawPreparationSource).gpuDrawPreparer
+
+            val first = ScenePassCompiler.compile(camera, draw, clipSpace = renderer.clipSpace, aspect = 1f, drawPreparer = preparer)
+            val second = ScenePassCompiler.compile(camera, draw, clipSpace = renderer.clipSpace, aspect = 1f, drawPreparer = preparer)
+            renderer.renderToTexture(target, second)
+
+            val firstBinding = first.resolvedOpaqueDraws.single().materialBinding
+            val secondBinding = second.resolvedOpaqueDraws.single().materialBinding
+            assertSame(firstBinding, secondBinding, "repeated textured draw must reuse cached WebGpuBindGroupHandle")
+            assertEquals(1L, material.drawGroupsCreated, "only one draw bind group should be created")
+            assertTrue(material.drawBindGroups.isNotEmpty(), "drawBindGroups should retain the active slot handle")
+
+            val pipeline = material.drawBindGroups.keys.single()
+            val buffer = material.drawBindGroups.getValue(pipeline).keys.single()
+            material.dropDrawGroups(buffer)
+            assertTrue(material.drawBindGroups.isEmpty(), "dropDrawGroups must evict the buffer and prune empty pipeline map")
+
+            // Re-populate, then verify anisotropy change invalidates cached bind groups and handles cleanly.
+            val third = ScenePassCompiler.compile(camera, draw, clipSpace = renderer.clipSpace, aspect = 1f, drawPreparer = preparer)
+            val handleBeforeAniso = third.resolvedOpaqueDraws.single().materialBinding
+            val nextAniso = if (renderer.maxAnisotropy == 1) 4 else 1
+            renderer.maxAnisotropy = nextAniso
+            val fourth = ScenePassCompiler.compile(camera, draw, clipSpace = renderer.clipSpace, aspect = 1f, drawPreparer = preparer)
+            renderer.renderToTexture(target, fourth)
+            assertNotSame(handleBeforeAniso, fourth.resolvedOpaqueDraws.single().materialBinding, "sampler rebuild must replace cached handle")
+            assertTrue(material.samplerRebuilds >= 1)
+        } finally {
+            renderer.waitIdle()
+            mesh.destroy()
+            material.destroy()
+            assertTrue(material.drawBindGroups.isEmpty(), "destroy must clear drawBindGroups")
+            assertTrue(material.bindGroupHandles.isEmpty(), "destroy must clear bindGroupHandles")
+            target.destroy()
+        }
+    }
+
+    @Test
+    fun uiRunRecorderElidesRedundantTexturePipelineBindsAndResetsOnImagePass() = webGpuHeadlessScene().use { session ->
+        val renderer = session.renderer as Renderer
+        val target = renderer.createRenderTarget(SIZE, SIZE) as OffscreenRenderTarget
+        val texture = TextureAsset(data = byteArrayOf(-1, -1, -1, -1), width = 1, height = 1)
+        val materialA = renderer.createMaterial(texture = texture) as Material
+        val materialB = renderer.createMaterial(texture = texture) as Material
+        try {
+            val quadPipeline = prepareUiTexturePipelines(renderer)
+            val runA = texturedUiRun(materialA, BlendMode.SourceOver)
+            val runB = texturedUiRun(materialB, BlendMode.SourceOver)
+            val runPlus = texturedUiRun(materialA, BlendMode.Plus)
+            val encoder = renderer.createRenderEncoder()
+            val activePass = encoder.beginRenderPass(clearColorPassDescriptor(target))
+            val recorder = WebGpuUiRunRecorder(
+                encoder = activePass,
+                quad = quadPipeline,
+                roundedQuad = null,
+                glyph = null,
+                textures = renderer.uiTextureRenderPipelines,
+                textureMeshForPrimitive = renderer::textureMeshForPrimitive,
+                executeImagePass = { activePass },
+                stats = RenderStatsCounter(),
+            )
+            recorder.bindPipeline(UiPipelineKind.Texture)
+            recorder.drawTexturePrimitive(runA, 0)
+            recorder.drawTexturePrimitive(runB, 1)
+            recorder.drawTexturePrimitive(runA, 2)
+            recorder.drawTexturePrimitive(runB, 3)
+            assertEquals(1, recorder.pipelineBinds, "4 consecutive textures with identical compositeMode bind the pipeline once")
+
+            recorder.drawTexturePrimitive(runPlus, 4)
+            assertEquals(2, recorder.pipelineBinds, "switching compositeMode binds the new texture pipeline")
+
+            recorder.executeImagePass(ImagePassChain.Empty, hasMoreImagePasses = false)
+            recorder.drawTexturePrimitive(runPlus, 5)
+            assertEquals(3, recorder.pipelineBinds, "executeImagePass resets boundPipeline so the resumed pass rebinds")
+
+            activePass.end()
+            renderer.submitRenderCommands(encoder)
+        } finally {
+            renderer.waitIdle()
+            materialA.destroy()
+            materialB.destroy()
+            target.destroy()
+        }
+    }
+
+    private fun prepareUiTexturePipelines(renderer: Renderer) = renderer.run {
+        ensureUiQuadPipeline()
+        ensureTextureQuadPipeline(TextureCompositeMode(BlendMode.SourceOver, premultiplied = false))
+        ensureTextureQuadPipeline(TextureCompositeMode(BlendMode.Plus, premultiplied = false))
+        val quadPipeline = requireNotNull(uiRenderPipeline)
+        quadPipeline.writeScreenSize(SIZE.toFloat(), SIZE.toFloat())
+        uiTextureRenderPipelines.values.forEach { it.writeScreenSize(SIZE.toFloat(), SIZE.toFloat()) }
+        quadPipeline
+    }
+
+    private fun texturedUiRun(material: Material, blendMode: BlendMode) = TexturedPrimitiveRun(
+        texture = material,
+        vertices = floatArrayOf(
+            0f, 0f, 1f, 1f, 1f, 1f, 0f, 0f,
+            8f, 0f, 1f, 1f, 1f, 1f, 1f, 0f,
+            8f, 8f, 1f, 1f, 1f, 1f, 1f, 1f,
+            0f, 8f, 1f, 1f, 1f, 1f, 0f, 1f,
+        ),
+        indices = intArrayOf(0, 1, 2, 2, 3, 0),
+        blendMode = blendMode,
+        premultiplied = false,
+    )
+
+    private fun clearColorPassDescriptor(target: OffscreenRenderTarget) = RenderPassDescriptor(
+        colorAttachments = listOf(
+            RenderPassColorAttachment(
+                view = target.colorView,
+                loadOp = GPULoadOp.Clear,
+                clearValue = io.ygdrasil.webgpu.Color(0.0, 0.0, 0.0, 0.0),
+                storeOp = GPUStoreOp.Store,
+            ),
+        ),
+    )
+
+    @Test
+    fun depthPrePassSharesCascadeWritesSkipsEmptyCascadesAndUsesPreResolvedPipelines() = webGpuHeadlessScene().use { session ->
+        val renderer = session.renderer as Renderer
+        val depthPrePass = assertNotNull(renderer.depthPrePass, "headless scene has a shadow depth pre-pass")
+        val target = renderer.createRenderTarget(SIZE, SIZE)
+        val white = TextureAsset(data = byteArrayOf(-1, -1, -1, -1), width = 1, height = 1)
+        val plainMat = renderer.createMaterial(uniformFloatCount = MaterialUniformLayouts.LitShadow.total)
+        val texMat = renderer.createMaterial(texture = white, uniformFloatCount = MaterialUniformLayouts.PbrTextured.total, pbrTextures = null)
+        val plainMesh = renderer.createMesh(generate { cube(size = 0.8f) })
+        val texMesh = renderer.createMesh(texturedQuad())
+        val instancedMesh = renderer.createMesh(texturedQuad())
+        try {
+            val camera = Lens(eye = Vec3f(0f, 6f, 8f), center = Vec3f.ZERO, fovYRadians = 1f, near = 0.1f, far = 40f)
+            val baseLight = SceneLight(direction = Vec3f(0.4f, 1f, 0.3f), color = Vec3f(1f, 1f, 1f))
+            val cascades = shadowCascadeUniforms(baseLight, camera, 1f, renderer.clipSpace)
+            val light = baseLight.copy(cascades = cascades)
+            val activeCascades = cascades.viewProjections.size.toLong()
+            val draws = listOf(
+                RenderDrawCommand(plainMesh, plainMat, Mat4()),
+                RenderDrawCommand(texMesh, texMat, Mat4().apply { data[12] = 1.5f }),
+                RenderDrawCommand(instancedMesh, texMat, Mat4().apply { data[12] = -1.5f }),
+                RenderDrawCommand(instancedMesh, texMat, Mat4().apply { data[12] = -2.5f }),
+            )
+            val writesBefore = depthPrePass.cascadeWrites
+            val hitsBefore = depthPrePass.preResolvedPipelineHits
+            renderer.renderSceneToTexture(target, camera, draws, light)
+            val writesAfterPopulated = depthPrePass.cascadeWrites
+            val hitsAfterPopulated = depthPrePass.preResolvedPipelineHits
+
+            assertTrue(
+                writesAfterPopulated - writesBefore <= activeCascades,
+                "shared cascade buffers must write at most once per active cascade ($activeCascades), wrote ${writesAfterPopulated - writesBefore}",
+            )
+            assertTrue(
+                hitsAfterPopulated > hitsBefore,
+                "shadow depth pass must take the pre-resolved depthPipeline fast path",
+            )
+
+            // Move the camera/light so cascade matrices differ, but submit 0 draws: 0 cascade uploads should occur.
+            val movedCamera = Lens(eye = Vec3f(4f, 7f, 9f), center = Vec3f(1f, 0f, 0f), fovYRadians = 1f, near = 0.1f, far = 40f)
+            val movedLight = baseLight.copy(cascades = shadowCascadeUniforms(baseLight, movedCamera, 1f, renderer.clipSpace))
+            renderer.renderSceneToTexture(target, movedCamera, emptyList(), movedLight)
+            assertEquals(
+                writesAfterPopulated,
+                depthPrePass.cascadeWrites,
+                "0-draw cascades must not upload cascade uniform matrices",
+            )
+        } finally {
+            renderer.waitIdle()
+            plainMesh.destroy()
+            texMesh.destroy()
+            instancedMesh.destroy()
+            plainMat.destroy()
+            texMat.destroy()
+            target.destroy()
+        }
+    }
+
+    private fun texturedQuad(): MeshGeometry = MeshGeometry(
+        vertices = floatArrayOf(
+            -0.5f, 0f, -0.5f, 0f, 1f, 0f, 1f, 1f, 1f, 0f, 0f,
+            0.5f, 0f, -0.5f, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 0f,
+            0.5f, 0f, 0.5f, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 1f,
+            -0.5f, 0f, 0.5f, 0f, 1f, 0f, 1f, 1f, 1f, 0f, 1f,
+        ),
+        indices = intArrayOf(0, 1, 2, 2, 3, 0),
+        format = VertexFormat.PositionNormalColorUv,
+    )
+
+    private companion object {
+        const val SIZE = 64
+        const val MSAA_SAMPLES = 4
+    }
+}

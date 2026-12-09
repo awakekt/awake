@@ -14,6 +14,7 @@ import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.render.pipeline.DepthCasterKind
 import com.awakekt.awake.render.pipeline.GroupBindings
 import com.awakekt.awake.render.pipeline.PipelineKey
+import com.awakekt.awake.webgpu.application.WebGpuCasterDepthPassConfig
 import com.awakekt.awake.webgpu.application.casterDepthPass
 import com.awakekt.awake.webgpu.application.wgsl
 import com.awakekt.awake.webgpu.device.GraphicsDevice
@@ -56,13 +57,15 @@ class WebGpuSceneDepthCastersTest {
                 bindingsMetadataAvailable = sceneDepth.webGpu.bindingsMetadataAvailable,
             )
             val pass = casterDepthPass(
-                graphicsDevice = graphicsDevice,
-                plan = PLAN,
-                target = DepthTarget(graphicsDevice),
-                primary = primary(),
-                primaryFormat = VertexFormat.PositionNormalColor,
-                cascadeCount = 1,
-                shadowBias = false,
+                WebGpuCasterDepthPassConfig(
+                    graphicsDevice = graphicsDevice,
+                    plan = PLAN,
+                    target = DepthTarget(graphicsDevice),
+                    primary = primary(),
+                    primaryFormat = VertexFormat.PositionNormalColor,
+                    cascadeCount = 1,
+                    shadowBias = false,
+                ),
             )
             CASTERS.forEach { (kind, format) ->
                 assertNotNull(pass.pipelineFor(kind, format), "the scene depth draws no $kind caster in $format")

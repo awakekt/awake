@@ -144,6 +144,8 @@ class WebGpuPipelineHandle(
      */
     val bindingsByGroup: Map<Int, GroupBindings> = emptyMap(),
     override val drawsTriangles: Boolean = true,
+    /** Owning [DepthOnlyPipeline] when this handle wraps a depth pipeline, for O(1) pass recording. */
+    internal val depthOwner: DepthOnlyPipeline? = null,
 ) : PipelineHandle {
     /**
      * Floats of the draw's own block when this pipeline's shader also reads the frame block, at

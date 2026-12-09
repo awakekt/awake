@@ -5,7 +5,6 @@
  */
 package com.awakekt.awake.vulkan.renderer
 
-import com.awakekt.awake.core.graphics2d.TextureCompositeMode
 import com.awakekt.awake.core.graphics2d.UiDrawPrimitive
 import com.awakekt.awake.core.text.font.UiFont
 import com.awakekt.awake.render.imagepass.ImagePassPlacement
@@ -56,39 +55,55 @@ internal fun Renderer.performDrawUi(
         uploader = VulkanUiMeshUploader(this, bufferPools.uiSlotsFor(target), swapchainManager.currentFrame),
         defaultFont = font,
     )
-    val hasGlyphs = ensureGlyphRunAtlases()
-    if (swapchainManager.imageViews.isNotEmpty()) {
-        ensureUiQuadPipeline()
-        if (hasGlyphs) ensureGlyphPipeline()
-        if (hasGlyphs && uiRuns.any { it is DrawRun.GlyphRun && it.decorated }) ensureDecoratedGlyphPipeline()
-        val effectivePrimitives = if (imagePasses.isEmpty()) {
-            primitives
-        } else {
-            primitives + imagePasses.flatMap { it.fallbackPrimitives }
-        }
-        effectivePrimitives.filterIsInstance<UiDrawPrimitive.Texture>()
-            .map { TextureCompositeMode(it.blendMode, it.premultiplied) }
-            .distinct()
-            .forEach(::ensureTextureQuadPipeline)
-        if (effectivePrimitives.any { it is UiDrawPrimitive.RoundedQuad || it is UiDrawPrimitive.ShadowQuad } ||
-            uiRuns.any { it is DrawRun.RoundedQuadRun }
-        ) {
-            ensureRoundedQuadPipeline()
-        }
-    }
+    val ensurePipelines = swapchainManager.imageViews.isNotEmpty()
+    if (ensurePipelines) ensureUiQuadPipeline()
+    ensureUiRunResources(ensurePipelines = ensurePipelines)
 }
 
-/** Uploads the atlas of every font this frame's glyph runs sample; true when there is one. */
-private fun Renderer.ensureGlyphRunAtlases(): Boolean {
-    var any = false
+/**
+ * Uploads font atlases for every glyph run and lazily builds only the UI pipelines actually
+ * referenced by this frame's already-coalesced [Renderer.uiRuns], allocating nothing.
+ */
+private fun Renderer.ensureUiRunResources(ensurePipelines: Boolean) {
+    if (!ensurePipelines) {
+        for (index in uiRuns.indices) {
+            val run = uiRuns[index]
+            if (run is DrawRun.GlyphRun) ensureFontAtlas(run.font)
+        }
+        return
+    }
+    var ensuredGlyph = false
+    var ensuredDecoratedGlyph = false
+    var ensuredRoundedQuad = false
     for (index in uiRuns.indices) {
-        val run = uiRuns[index]
-        if (run is DrawRun.GlyphRun) {
-            ensureFontAtlas(run.font)
-            any = true
+        when (val run = uiRuns[index]) {
+            is DrawRun.GlyphRun -> {
+                ensureFontAtlas(run.font)
+                if (!ensuredGlyph) {
+                    ensureGlyphPipeline()
+                    ensuredGlyph = true
+                }
+                if (run.decorated && !ensuredDecoratedGlyph) {
+                    ensureDecoratedGlyphPipeline()
+                    ensuredDecoratedGlyph = true
+                }
+            }
+            is DrawRun.TextureRun -> {
+                val runPrimitives = run.primitives
+                for (primitiveIndex in runPrimitives.indices) {
+                    ensureTextureQuadPipeline(runPrimitives[primitiveIndex].compositeMode)
+                }
+            }
+            is DrawRun.RoundedQuadRun -> if (!ensuredRoundedQuad) {
+                ensureRoundedQuadPipeline()
+                ensuredRoundedQuad = true
+            }
+            is DrawRun.QuadRun,
+            is DrawRun.ClipRun,
+            is DrawRun.ImagePassRun,
+            -> Unit
         }
     }
-    return any
 }
 
 /**

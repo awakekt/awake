@@ -120,7 +120,7 @@ data class MeshBounds(
 
     private fun refreshFromMatrix(worldMatrix: Mat4) {
         val previous = cachedMatrix
-        if (matrixCached && previous != null && previous.contentEquals(worldMatrix.data)) {
+        if (matrixCached && previous != null && sameFloatBits(previous, worldMatrix.data)) {
             heldStill = true
             return
         }
@@ -163,4 +163,19 @@ data class MeshBounds(
     private companion object {
         const val HALF = 0.5f
     }
+}
+
+/**
+ * Unboxed element-wise float comparison matching `FloatArray.contentEquals` semantics (`NaN == NaN`,
+ * `-0.0f != +0.0f`). Kotlin/Wasm's `FloatArray.contentEquals` boxes each `Float` through `Any.equals`,
+ * allocating 16 boxed floats (448 bytes) per matrix check whenever V8 has not scalar-replaced it.
+ */
+private fun sameFloatBits(a: FloatArray, b: FloatArray): Boolean {
+    var equal = a.size == b.size
+    var i = 0
+    while (equal && i < a.size) {
+        equal = a[i].toBits() == b[i].toBits()
+        i += 1
+    }
+    return equal
 }

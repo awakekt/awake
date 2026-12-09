@@ -51,7 +51,7 @@ import com.awakekt.awake.vulkan.models.info.pipeline.VkVertexInputBindingDescrip
  * no color attachment and no color-blend state, because that target's render pass has depth
  * only.
  *
- * Takes the caller's [descriptorSetLayout] rather than declaring one, so its pipeline layout is
+ * Takes the caller's `descriptorSetLayout` rather than declaring one, so its pipeline layout is
  * binding-compatible with whatever descriptor set the caller already writes -- a depth-only
  * vertex shader can then read a transform straight out of the main pass's own uniform buffer
  * instead of needing a second per-draw scheme. Takes the caller's [vertexFormat] for the same
@@ -64,28 +64,18 @@ import com.awakekt.awake.vulkan.models.info.pipeline.VkVertexInputBindingDescrip
  * see `SHADOW_DEPTH_BIAS_CONSTANT` for why the source pass, not the sampling shader, is where
  * slope belongs.
  */
-@Suppress("LongParameterList")
-class DepthOnlyPipeline private constructor(
-    graphicsDevice: GraphicsDevice,
-    renderPass: Long,
-    descriptorSetLayout: DescriptorSetLayoutHandle,
-    shaders: ShaderPair,
-    val vertexFormat: VertexFormat,
-    targetSize: Int,
-    vertexEntryPoint: String,
-    fragmentEntryPoint: String,
-    cascadeCount: Int,
-    framesInFlight: Int,
-    variant: PipelineVariant,
+class DepthOnlyPipeline internal constructor(
+    spec: VulkanDepthPipelineSpec,
+) : VulkanPipelineHandle {
+    /** Vertex layout this pipeline binds. */
+    val vertexFormat: VertexFormat = spec.vertexFormat
+
     /**
      * Which triangle winding this pipeline treats as front-facing; it must agree with the winding
      * of the geometry it renders.
      */
-    val frontFace: FrontFace,
-    extraDescriptorSetLayouts: List<DescriptorSetLayoutHandle>,
-    shadowBias: Boolean,
-    hasFragmentStage: Boolean,
-) : VulkanPipelineHandle {
+    val frontFace: FrontFace = spec.frontFace
+
     constructor(
         graphicsDevice: GraphicsDevice,
         renderPass: Long,
@@ -121,91 +111,55 @@ class DepthOnlyPipeline private constructor(
          */
         shadowBias: Boolean = true,
     ) : this(
-        graphicsDevice = graphicsDevice,
-        renderPass = renderPass,
-        descriptorSetLayout = descriptorSetLayout,
-        shaders = shaders,
-        vertexFormat = vertexFormat,
-        targetSize = targetSize,
-        vertexEntryPoint = vertexEntryPoint,
-        fragmentEntryPoint = fragmentEntryPoint,
-        cascadeCount = cascadeCount,
-        framesInFlight = framesInFlight,
-        variant = variant,
-        frontFace = frontFace,
-        extraDescriptorSetLayouts = extraDescriptorSetLayouts,
-        shadowBias = shadowBias,
-        hasFragmentStage = true,
+        VulkanDepthPipelineSpec(
+            graphicsDevice = graphicsDevice,
+            renderPass = renderPass,
+            descriptorSetLayout = descriptorSetLayout,
+            shaders = shaders,
+            vertexFormat = vertexFormat,
+            targetSize = targetSize,
+            vertexEntryPoint = vertexEntryPoint,
+            fragmentEntryPoint = fragmentEntryPoint,
+            cascadeCount = cascadeCount,
+            framesInFlight = framesInFlight,
+            variant = variant,
+            frontFace = frontFace,
+            extraDescriptorSetLayouts = extraDescriptorSetLayouts,
+            shadowBias = shadowBias,
+            hasFragmentStage = true,
+            sharedCascadeSlots = null,
+        ),
     )
 
-    internal constructor(
-        graphicsDevice: GraphicsDevice,
-        renderPass: Long,
-        descriptorSetLayout: DescriptorSetLayoutHandle,
-        shaders: ShaderPair,
-        vertexFormat: VertexFormat,
-        targetSize: Int,
-        vertexEntryPoint: String,
-        fragmentEntryPoint: String,
-        cascadeCount: Int,
-        framesInFlight: Int,
-        variant: PipelineVariant,
-        extraDescriptorSetLayouts: List<DescriptorSetLayoutHandle>,
-        shadowBias: Boolean,
-        hasFragmentStage: Boolean,
-    ) : this(
-        graphicsDevice = graphicsDevice,
-        renderPass = renderPass,
-        descriptorSetLayout = descriptorSetLayout,
-        shaders = shaders,
-        vertexFormat = vertexFormat,
-        targetSize = targetSize,
-        vertexEntryPoint = vertexEntryPoint,
-        fragmentEntryPoint = fragmentEntryPoint,
-        cascadeCount = cascadeCount,
-        framesInFlight = framesInFlight,
-        variant = variant,
-        frontFace = FrontFace.CounterClockwise,
-        extraDescriptorSetLayouts = extraDescriptorSetLayouts,
-        shadowBias = shadowBias,
-        hasFragmentStage = hasFragmentStage,
-    )
-    private val device = graphicsDevice.device
+    private val device = spec.graphicsDevice.device
 
-    private val cascadeCount = cascadeCount
+    /** The [DepthPrePassFeature] that owns this pipeline, for O(1) ownership checks on pre-resolved draws. */
+    internal var ownerFeature: DepthPrePassFeature? = null
+
+    private val ownsCascadeSlots: Boolean = spec.sharedCascadeSlots == null && spec.cascadeCount > 0
 
     /**
      * One slot per cascade per frame in flight, plus the offscreen frame: its matrix, and the
-     * descriptor set naming it. Laid out frame-major, `frameIndex * cascadeCount + cascade`.
+     * descriptor set naming it. Shared across every pipeline in a depth pass when provided, or
+     * owned privately by standalone callers.
      */
-    private val cascadeSlots: PerFrameUniformSlots? = if (cascadeCount > 0) {
-        PerFrameUniformSlots(
-            graphicsDevice,
-            CascadePassUniformLayout.total * Float.SIZE_BYTES,
-            VkShaderStageFlagBits.VERTEX.value,
-            cascadeCount * (framesInFlight + 1),
-        )
+    internal val cascadeUniforms: CascadeUniformSlots? = spec.sharedCascadeSlots ?: if (spec.cascadeCount > 0) {
+        CascadeUniformSlots(spec.graphicsDevice, spec.cascadeCount, spec.framesInFlight)
     } else {
         null
     }
 
     /** Whether this pipeline's shader declares the pass-scoped cascade block. `scene_depth`
      * renders once from the camera and declares none. */
-    val hasCascadeBlock: Boolean get() = cascadeSlots != null
+    val hasCascadeBlock: Boolean get() = cascadeUniforms != null
 
     /** [cascade]'s descriptor set for [frameIndex], to bind at set 1 before rendering it. */
     fun cascadeBinding(frameIndex: Int, cascade: Int): Long =
-        requireNotNull(cascadeSlots) { "This depth pipeline has no cascade block to bind." }[frameIndex * cascadeCount + cascade]
-            .descriptorSetHandle
+        requireNotNull(cascadeUniforms) { "This depth pipeline has no cascade block to bind." }.binding(frameIndex, cascade)
 
     /** Writes [viewProjection] as the matrix [cascade] renders with in [frameIndex]; a no-op without a block. */
     fun writeCascade(frameIndex: Int, cascade: Int, viewProjection: Mat4) {
-        cascadeSlots?.write(
-            frameIndex * cascadeCount + cascade,
-            UniformWriter(CascadePassUniformLayout)
-                .put(viewProjection.data, UniformFields.CascadeViewProjection)
-                .build(),
-        )
+        cascadeUniforms?.write(frameIndex, cascade, viewProjection)
     }
 
     /**
@@ -225,6 +179,18 @@ class DepthOnlyPipeline private constructor(
 
     // See RenderPipeline's own init doc comment -- same partial-creation-leak guard.
     init {
+        val graphicsDevice = spec.graphicsDevice
+        val renderPass = spec.renderPass
+        val descriptorSetLayout = spec.descriptorSetLayout
+        val shaders = spec.shaders
+        val targetSize = spec.targetSize
+        val vertexEntryPoint = spec.vertexEntryPoint
+        val fragmentEntryPoint = spec.fragmentEntryPoint
+        val cascadeCount = spec.cascadeCount
+        val variant = spec.variant
+        val extraDescriptorSetLayouts = spec.extraDescriptorSetLayouts
+        val shadowBias = spec.shadowBias
+        val hasFragmentStage = spec.hasFragmentStage
         try {
             // Opaque depth-only casters omit the fragment stage completely so hardware can run
             // double-rate Z-only rasterization without scheduling empty fragment warps. Masked
@@ -373,7 +339,7 @@ class DepthOnlyPipeline private constructor(
                 VkPipelineLayoutCreateInfo(
                     pSetLayouts = listOfNotNull(
                         descriptorSetLayout.handle,
-                        cascadeSlots?.descriptorSetLayout,
+                        cascadeUniforms?.descriptorSetLayout,
                     ).plus(extraDescriptorSetLayouts.map { it.handle }).toTypedArray(),
                 ),
             )
@@ -424,11 +390,11 @@ class DepthOnlyPipeline private constructor(
     }
 
     /**
-     * Destroys the cascade uniform slots, the pipeline, its layout and its cache. Also what the
-     * constructor calls to release a partly built pipeline before rethrowing.
+     * Destroys the owned cascade uniform slots, the pipeline, its layout and its cache. Also what
+     * the constructor calls to release a partly built pipeline before rethrowing.
      */
     fun destroy() {
-        cascadeSlots?.destroy()
+        if (ownsCascadeSlots) cascadeUniforms?.destroy()
         graphicsPipeline.forEach { Vulkan.vkDestroyPipeline(device, it) }
         Vulkan.vkDestroyPipelineLayout(device, pipelineLayout)
         if (ownsPipelineCache && pipelineCache != 0L) {
@@ -436,3 +402,59 @@ class DepthOnlyPipeline private constructor(
         }
     }
 }
+
+/**
+ * Pass-scoped cascade uniform slots shared across every [DepthOnlyPipeline] in a depth pass so one
+ * reusable [UniformWriter] and one GPU buffer write per active cascade serve all caster variants.
+ */
+internal class CascadeUniformSlots(
+    graphicsDevice: GraphicsDevice,
+    val cascadeCount: Int,
+    framesInFlight: Int,
+) {
+    private val slots = PerFrameUniformSlots(
+        graphicsDevice = graphicsDevice,
+        uniformBytes = CascadePassUniformLayout.total * Float.SIZE_BYTES,
+        stageFlags = VkShaderStageFlagBits.VERTEX.value,
+        framesInFlight = cascadeCount * (framesInFlight + 1),
+    )
+    private val writer = UniformWriter(CascadePassUniformLayout)
+
+    val descriptorSetLayout: Long get() = slots.descriptorSetLayout
+
+    /** Actual mapped-memory cascade writes issued over this slot table's lifetime, for tests. */
+    var writes: Long = 0L
+        private set
+
+    fun binding(frameIndex: Int, cascade: Int): Long =
+        slots[frameIndex * cascadeCount + cascade].descriptorSetHandle
+
+    fun write(frameIndex: Int, cascade: Int, viewProjection: Mat4) {
+        val data = writer.reset().put(UniformFields.CascadeViewProjection, viewProjection).build()
+        if (slots.writeChanged(frameIndex * cascadeCount + cascade, data)) writes += 1L
+    }
+
+    fun destroy() {
+        slots.destroy()
+    }
+}
+
+/** Configuration for constructing an internal Vulkan [DepthOnlyPipeline] with optional shared cascades. */
+internal class VulkanDepthPipelineSpec(
+    val graphicsDevice: GraphicsDevice,
+    val renderPass: Long,
+    val descriptorSetLayout: DescriptorSetLayoutHandle,
+    val shaders: ShaderPair,
+    val vertexFormat: VertexFormat,
+    val targetSize: Int,
+    val vertexEntryPoint: String = "vertexMain",
+    val fragmentEntryPoint: String = "fragmentMain",
+    val cascadeCount: Int = 0,
+    val framesInFlight: Int = 1,
+    val variant: PipelineVariant = PipelineVariant.Opaque,
+    val frontFace: FrontFace = FrontFace.CounterClockwise,
+    val extraDescriptorSetLayouts: List<DescriptorSetLayoutHandle> = emptyList(),
+    val shadowBias: Boolean = true,
+    val hasFragmentStage: Boolean = true,
+    val sharedCascadeSlots: CascadeUniformSlots? = null,
+)

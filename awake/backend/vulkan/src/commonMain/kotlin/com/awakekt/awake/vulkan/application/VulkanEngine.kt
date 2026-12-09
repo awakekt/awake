@@ -10,13 +10,11 @@ import com.awakekt.awake.asset.shaders.ContentUpload
 import com.awakekt.awake.asset.shaders.EngineShaderSets
 import com.awakekt.awake.asset.shaders.RenderBackend
 import com.awakekt.awake.asset.shaders.RenderPlan
+import com.awakekt.awake.asset.shaders.ScenePipeline
 import com.awakekt.awake.asset.shaders.ShaderSet
 import com.awakekt.awake.asset.shaders.ShaderStage
 import com.awakekt.awake.asset.shaders.buildContentFeature
-import com.awakekt.awake.asset.shaders.castsWithPrimaryDepthShader
 import com.awakekt.awake.asset.shaders.entryPoint
-import com.awakekt.awake.asset.shaders.keyedCasterLayout
-import com.awakekt.awake.asset.shaders.skinnedDepthShaders
 import com.awakekt.awake.asset.shaders.spec
 import com.awakekt.awake.asset.shaders.uiShaderSet
 import com.awakekt.awake.asset.shaders.withPipelineLoadContext
@@ -28,7 +26,6 @@ import com.awakekt.awake.render.command.MASK_TARGET_LAYER_COUNT
 import com.awakekt.awake.render.passes.ContentPaint
 import com.awakekt.awake.render.passes.OpaqueRenderFeature
 import com.awakekt.awake.render.passes.RenderFeature
-import com.awakekt.awake.render.passes.uniforms.MAX_SHADOW_TARGET_LAYERS
 import com.awakekt.awake.render.passes2d.UiRenderFeature
 import com.awakekt.awake.render.pipeline.BindingLayout
 import com.awakekt.awake.render.pipeline.BindingSemantic
@@ -37,7 +34,6 @@ import com.awakekt.awake.render.pipeline.PipelineKey
 import com.awakekt.awake.render.pipeline.PipelineRegistry
 import com.awakekt.awake.render.pipeline.PipelineSet
 import com.awakekt.awake.render.pipeline.PipelineSpec
-import com.awakekt.awake.render.pipeline.PipelineVariant
 import com.awakekt.awake.render.pipeline.ShaderSource
 import com.awakekt.awake.render.renderer.ShadowDepthFormat
 import com.awakekt.awake.vulkan.Vulkan
@@ -56,7 +52,6 @@ import com.awakekt.awake.vulkan.material.Material
 import com.awakekt.awake.vulkan.mesh.SkinnedInstanceBuffer
 import com.awakekt.awake.vulkan.models.VkExtent2D
 import com.awakekt.awake.vulkan.models.info.VkDescriptorSetLayoutCreateInfo
-import com.awakekt.awake.vulkan.pipeline.DepthOnlyPipeline
 import com.awakekt.awake.vulkan.pipeline.DepthPrePassFeature
 import com.awakekt.awake.vulkan.pipeline.PipelineTable
 import com.awakekt.awake.vulkan.pipeline.RenderPipeline
@@ -247,88 +242,22 @@ open class VulkanEngine(
      * @param shadowBias Whether the pipelines bias depth against shadow acne. The scene depth must
      *   not: biased, it sits behind the surface the scene pass drew.
      */
-    private suspend fun casterDepthPass(map: DepthTarget, primaryShaders: ShaderSet, shadowBias: Boolean): DepthPrePassFeature {
-        suspend fun pipeline(
-            shaders: ShaderSet,
-            format: VertexFormat,
-            variant: PipelineVariant = PipelineVariant.Opaque,
-            extraLayouts: List<DescriptorSetLayoutHandle> = emptyList(),
-            hasFragmentStage: Boolean = false,
-        ) = DepthOnlyPipeline(
-            graphicsDevice = graphicsDevice,
-            renderPass = map.renderPass,
-            descriptorSetLayout = pipelineDescriptorSetLayout,
-            shaders = loadShaderPair(shaders),
-            vertexFormat = format,
-            targetSize = map.size,
-            vertexEntryPoint = shaders.vulkan.entryPoint(ShaderStage.VERTEX),
-            fragmentEntryPoint = shaders.vulkan.entryPoint(ShaderStage.FRAGMENT),
-            // Every layer the array can grow to: it holds none until a light casts (#1688, #1698).
-            cascadeCount = MAX_SHADOW_TARGET_LAYERS,
-            framesInFlight = MAX_FRAMES_IN_FLIGHT,
-            variant = variant,
-            extraDescriptorSetLayouts = extraLayouts,
-            shadowBias = shadowBias,
-            hasFragmentStage = hasFragmentStage,
+    private suspend fun casterDepthPass(map: DepthTarget, primaryShaders: ShaderSet, shadowBias: Boolean): DepthPrePassFeature =
+        buildVulkanCasterDepthPass(
+            VulkanCasterDepthPass(
+                graphicsDevice = graphicsDevice,
+                plan = plan,
+                map = map,
+                primaryShaders = primaryShaders,
+                primaryFormat = vertexFormat,
+                pipelineDescriptorSetLayout = pipelineDescriptorSetLayout,
+                skinnedInstanceDescriptorSetLayout = skinnedInstanceDescriptorSetLayout,
+                framesInFlight = MAX_FRAMES_IN_FLIGHT,
+                shadowBias = shadowBias,
+                emptySetLayout = ::emptySetLayout,
+                loadShaderPair = ::loadShaderPair,
+            ),
         )
-
-        val variants = plan.depthPrePassVariants
-        val casterShaders = plan.depthPrePassShaderSet
-        val formatPipelines = buildMap {
-            // Every other opaque scene format casts through the same shader, when the plan has one.
-            if (casterShaders != null) {
-                plan.scenePipelines
-                    .filter { it.castsWithPrimaryDepthShader(vertexFormat) }
-                    .forEach { put(it.vertexFormat, pipeline(casterShaders, it.vertexFormat)) }
-            }
-            // A skinned pipeline casts through its own depth shader, which reads its joint palette.
-            plan.scenePipelines.forEach { scenePipeline ->
-                val shaders = scenePipeline.skinnedDepthShaders() ?: return@forEach
-                put(scenePipeline.vertexFormat, pipeline(shaders, scenePipeline.vertexFormat))
-            }
-        }
-        val keyedPipelines = buildMap {
-            plan.depthPrePassKeyedVariants.forEach { (key, variant) ->
-                val (format, pipelineVariant) = key.keyedCasterLayout() ?: return@forEach
-                val needsFragment = key.alphaMode == com.awakekt.awake.render.pipeline.AlphaMode.Masked
-                put(key, pipeline(variant, format, pipelineVariant, hasFragmentStage = needsFragment))
-            }
-        }
-        // Each instanced scene pipeline past the primary format casts through its own depth shader.
-        val instancedFormatPipelines = buildMap {
-            plan.scenePipelines.filter { it.key is PipelineKey.InstancedFormat }.forEach { scenePipeline ->
-                val shaders = scenePipeline.depthShaders ?: return@forEach
-                put(scenePipeline.vertexFormat, pipeline(shaders, scenePipeline.vertexFormat, PipelineVariant.Instanced))
-            }
-        }
-        val variantPipelines = buildMap {
-            variants[DepthCasterKind.Instanced]?.let {
-                put(DepthCasterKind.Instanced, pipeline(it, VertexFormat.PositionNormalColor, PipelineVariant.Instanced))
-            }
-            variants[DepthCasterKind.Skinned]?.let { put(DepthCasterKind.Skinned, pipeline(it, VertexFormat.PositionNormalColorSkin)) }
-            variants[DepthCasterKind.SkinnedInstanced]?.let {
-                val palette = requireNotNull(skinnedInstanceDescriptorSetLayout) {
-                    "Skinned-instanced depth requires the joint-palette descriptor layout."
-                }
-                put(
-                    DepthCasterKind.SkinnedInstanced,
-                    pipeline(it, VertexFormat.PositionNormalColorSkin, PipelineVariant.Instanced, listOf(emptySetLayout(), palette)),
-                )
-            }
-            variants[DepthCasterKind.Particle]?.let {
-                put(DepthCasterKind.Particle, pipeline(it, VertexFormat.PositionUv, PipelineVariant.AlphaBlendedParticle))
-            }
-        }
-        return DepthPrePassFeature(
-            map,
-            // Same vertex layout as the primary pipeline -- it draws the same meshes.
-            pipeline(primaryShaders, vertexFormat),
-            variantPipelines,
-            formatPipelines,
-            keyedPipelines,
-            instancedFormatPipelines,
-        )
-    }
 
     /**
      * The camera-space counterpart of [buildDepthPrePassFeature]: the same caster pipelines into its
@@ -429,7 +358,11 @@ open class VulkanEngine(
         fun declare(key: PipelineKey, semantic: BindingSemantic, layout: DescriptorSetLayoutHandle) {
             bySlot.getOrPut(key) { mutableMapOf() }[BindingLayout.Standard.slot(semantic)] = layout
         }
-        paletteLayout?.let { declare(PipelineKey.SkinnedInstanced, BindingSemantic.JointPalette, it) }
+        paletteLayout?.let { layout ->
+            plan.scenePipelines.forEach { pipeline ->
+                if (pipeline.isSkinnedInstancedPipeline()) declare(pipeline.key, BindingSemantic.JointPalette, layout)
+            }
+        }
         depthTarget?.let { map ->
             val layout = DescriptorSetLayoutHandle(map.descriptorSetLayout)
             depthTargetPipelineKeys().forEach { declare(it, BindingSemantic.ShadowDepth, layout) }
@@ -639,9 +572,11 @@ open class VulkanEngine(
             sceneRenderPass = createSceneRenderPass(graphicsDevice, swapchainManager, rasterState.count)
 
             // Built only when something declared a skinned-instanced pipeline -- it is that
-            // pipeline's @group(1) joint-palette layout and nothing else uses it.
-            val paletteLayout = plan.scenePipelines
-                .any { it.key == PipelineKey.SkinnedInstanced }
+            // pipeline's joint-palette layout and nothing else uses it.
+            val needsPaletteLayout = plan.scenePipelines.any { it.isSkinnedInstancedPipeline() } ||
+                DepthCasterKind.SkinnedInstanced in plan.depthPrePassVariants ||
+                plan.depthPrePassKeyedVariants.keys.any { it.kind == DepthCasterKind.SkinnedInstanced }
+            val paletteLayout = needsPaletteLayout
                 .takeIf { it }
                 ?.let { SkinnedInstanceBuffer.createDescriptorSetLayout(graphicsDevice) }
             skinnedInstanceDescriptorSetLayout = paletteLayout
@@ -923,13 +858,29 @@ private fun <P> Map<PipelineKey, PipelineSet<RenderPipeline>>.companionsByFormat
     }
 }
 
+private fun ScenePipeline.isSkinnedInstancedPipeline(): Boolean =
+    key == PipelineKey.SkinnedInstanced || (key is PipelineKey.InstancedFormat && vertexFormat.isSkinned)
+
 private fun Map<PipelineKey, PipelineSet<RenderPipeline>>.instancedMap(
     vertexFormat: VertexFormat,
     select: (PipelineSet<RenderPipeline>) -> RenderPipeline?,
 ): Map<VertexFormat, RenderPipeline> = buildMap {
     this@instancedMap[PipelineKey.Instanced]?.let(select)?.let { put(vertexFormat, it) }
     this@instancedMap.forEach { (key, requested) ->
-        if (key is PipelineKey.InstancedFormat) select(requested)?.let { put(key.vertexFormat, it) }
+        if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) {
+            select(requested)?.let { put(key.vertexFormat, it) }
+        }
+    }
+}
+
+private fun Map<PipelineKey, PipelineSet<RenderPipeline>>.skinnedInstancedMap(
+    select: (PipelineSet<RenderPipeline>) -> RenderPipeline?,
+): Map<VertexFormat, RenderPipeline> = buildMap {
+    this@skinnedInstancedMap[PipelineKey.SkinnedInstanced]?.let(select)?.let { put(it.vertexFormat, it) }
+    this@skinnedInstancedMap.forEach { (key, requested) ->
+        if (key is PipelineKey.InstancedFormat && key.vertexFormat.isSkinned) {
+            select(requested)?.let { put(key.vertexFormat, it) }
+        }
     }
 }
 
@@ -959,15 +910,11 @@ private fun buildVulkanPipelineTable(
     additiveParticlePipelines = requestedPipelines[PipelineKey.Particle]?.additive
         ?.let { mapOf(VertexFormat.PositionUv to it) }
         .orEmpty(),
-    skinnedInstancedByFormat = requestedPipelines[PipelineKey.SkinnedInstanced]?.fill
-        ?.let { mapOf(VertexFormat.PositionNormalColorSkin to it) }
-        .orEmpty(),
+    skinnedInstancedByFormat = requestedPipelines.skinnedInstancedMap { it.fill },
     instancedBackCulledByFormat = requestedPipelines.instancedMap(vertexFormat) { it.backCulled },
     solidByFormat = requestedPipelines.companionsByFormat(vertexFormat) { it.solidFill },
     solidBackCulledByFormat = requestedPipelines.companionsByFormat(vertexFormat) { it.solidBackCulled },
     solidInstancedByFormat = requestedPipelines.instancedMap(vertexFormat) { it.solidFill },
     solidInstancedBackCulledByFormat = requestedPipelines.instancedMap(vertexFormat) { it.solidBackCulled },
-    solidSkinnedInstancedByFormat = requestedPipelines[PipelineKey.SkinnedInstanced]?.solidFill
-        ?.let { mapOf(VertexFormat.PositionNormalColorSkin to it) }
-        .orEmpty(),
+    solidSkinnedInstancedByFormat = requestedPipelines.skinnedInstancedMap { it.solidFill },
 )

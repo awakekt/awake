@@ -322,13 +322,21 @@ private fun RenderDrawCommand.sharedLayoutDrawBlockFloats(
                 .put(transform.data, UniformFields.Model)
                 .put(UniformFields.VertexAnimation, 0f, 0f, 0f, 0f)
                 .putTexturedMaterialPayload(
-                    texturedMaterialPayload(
-                        extraUniformFloats,
-                        sceneCoverageCutoff(alphaToCoverageEnabled),
-                        blendsAdditively,
-                        timeSeconds,
-                        into = writers?.texturedPayload,
-                    ),
+                    if (instancedKind == InstancedDrawKind.Skinned && extraUniformFloats.size < FACTOR_FLOATS) {
+                        skinnedInstancedTexturedPayload(
+                            extraUniformFloats,
+                            sceneCoverageCutoff(alphaToCoverageEnabled),
+                            writers?.texturedPayload,
+                        )
+                    } else {
+                        texturedMaterialPayload(
+                            extraUniformFloats,
+                            sceneCoverageCutoff(alphaToCoverageEnabled),
+                            blendsAdditively,
+                            timeSeconds,
+                            writers?.texturedPayload,
+                        )
+                    },
                 )
                 .put(UniformFields.DrawFade, fade, depositMod, depositSeed, 0f)
                 .build()
@@ -432,6 +440,8 @@ fun RenderDrawCommand.planDrawBlockFloats(
     val plan = drawUniformPlan(mesh.format, materialUniformFloatCount, hasShadowCascades)
     return when {
         plan == DrawUniformPlan.TexturedPbr && instancedKind != InstancedDrawKind.Skinned -> MaterialUniformLayouts.PbrTexturedDraw.total
+        instancedKind == InstancedDrawKind.Skinned && mesh.format == VertexFormat.PositionNormalColorUvSkin ->
+            MaterialUniformLayouts.PbrTexturedDraw.total
         instancedKind != null ->
             if (hasShadowCascades || materialUniformFloatCount >= MaterialUniformLayouts.LitShadow.total) {
                 MaterialUniformLayouts.LitShadowDraw.total
