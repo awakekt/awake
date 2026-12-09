@@ -120,11 +120,17 @@ class CharacterControllerSystem(
         moveZ = intent?.worldZ(basis) ?: 0f
         val step = (intent?.currentSpeed(defaultSpeed) ?: defaultSpeed) * delta
 
+        val jumpWanted = intent?.jump == true
+        val jumpPressed = jumpWanted && !character.jumpWasHeld
+        character.jumpWasHeld = jumpWanted
+
         // Just after take-off the ground probe still reaches the floor, so a rising character
         // is airborne whatever the probe says; otherwise the next step would cancel the jump.
+        // Requiring a release between jumps prevents a held jump action from pogo-hopping on
+        // touchdown, which kept GroundContact.grounded false and froze airborne locomotion clips.
         val standing = body.isGrounded && character.verticalVelocity <= 0f
         character.verticalVelocity = when {
-            standing && intent?.jump == true && character.jumpSpeed > 0f -> character.jumpSpeed
+            standing && jumpPressed && character.jumpSpeed > 0f -> character.jumpSpeed
             standing -> 0f
             else -> character.verticalVelocity + character.gravity * delta
         }
@@ -146,6 +152,7 @@ class CharacterControllerSystem(
         intent: MovementControl?,
         delta: Float,
     ) {
+        character.jumpWasHeld = intent?.jump == true
         val y = body.position.y
         val wanted = y + (intent?.moveY ?: 0f) * delta
         val held = minOf(maxOf(wanted, character.freeMinY), character.freeMaxY)

@@ -82,6 +82,7 @@ class CharacterController(
             value?.staticLayer = staticLayer
         }
     internal var verticalVelocity: Float = 0f
+    internal var jumpWasHeld: Boolean = false
 
     /**
      * How it moves: [CharacterMotionMode.Grounded], walking, or [CharacterMotionMode.Free], moved
