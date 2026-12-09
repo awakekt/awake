@@ -129,6 +129,12 @@ class SimpleLitAndOptInDepositShaderTest {
             skinnedSimpleLitTexturedShader(),
             skinnedSimpleLitTexturedSolidShader(),
         )
+        assertLeanSimpleLit(
+            "skinnedInstancedSimpleLitTextured",
+            SkinnedInstancedTexturedShader,
+            skinnedInstancedSimpleLitTexturedShader(),
+            skinnedInstancedSimpleLitTexturedSolidShader(),
+        )
     }
 
     @Test
@@ -138,12 +144,14 @@ class SimpleLitAndOptInDepositShaderTest {
             instancedTexturedShader(ClipSpace.Vulkan),
             instancedTexturedTintedShader(ClipSpace.Vulkan),
             SkinnedTexturedShader,
+            SkinnedInstancedTexturedShader,
             SkinnedShader,
             litShadowShader(ClipSpace.Vulkan),
             instancedLitShadowShader(ClipSpace.Vulkan),
             skinnedInstancedLitShadowShader(ClipSpace.Vulkan),
             simpleLitTexturedShader(ClipSpace.Vulkan, includeSurfaceDeposit = true),
             skinnedSimpleLitTexturedShader(includeSurfaceDeposit = true),
+            skinnedInstancedSimpleLitTexturedShader(includeSurfaceDeposit = true),
         )
         for (def in depositShaders) {
             val wgsl = def.emitWgsl()
@@ -167,10 +175,12 @@ class SimpleLitAndOptInDepositShaderTest {
             "SkinnedNoDeposit" to PackShaderSets.SkinnedNoDeposit,
             "SkinnedTexturedNoDeposit" to PackShaderSets.SkinnedTexturedNoDeposit,
             "SkinnedInstancedNoDeposit" to PackShaderSets.SkinnedInstancedNoDeposit,
+            "SkinnedInstancedTexturedNoDeposit" to PackShaderSets.SkinnedInstancedTexturedNoDeposit,
             "TexturedSimpleLit" to PackShaderSets.TexturedSimpleLit,
             "InstancedTexturedSimpleLit" to PackShaderSets.InstancedTexturedSimpleLit,
             "InstancedTexturedTintedSimpleLit" to PackShaderSets.InstancedTexturedTintedSimpleLit,
             "SkinnedTexturedSimpleLit" to PackShaderSets.SkinnedTexturedSimpleLit,
+            "SkinnedInstancedTexturedSimpleLit" to PackShaderSets.SkinnedInstancedTexturedSimpleLit,
         )
         for ((name, set) in noDepositSets) {
             val solid = assertNotNull(set.solidOpaque, "$name must provide solidOpaque companion")
@@ -202,6 +212,12 @@ class SimpleLitAndOptInDepositShaderTest {
                     VertexFormat.PositionNormalColorUv,
                     variant = PipelineVariant.InstancedTinted,
                 ),
+                ScenePipeline(
+                    PipelineKey.InstancedFormat(VertexFormat.PositionNormalColorUvSkin),
+                    PackShaderSets.SkinnedInstancedTextured,
+                    VertexFormat.PositionNormalColorUvSkin,
+                    variant = PipelineVariant.Instanced,
+                ),
                 spriteScenePipeline(),
             ),
         )
@@ -213,8 +229,9 @@ class SimpleLitAndOptInDepositShaderTest {
         assertEquals(PackShaderSets.SkinnedTexturedSimpleLit, mobile.scenePipelines[2].shaders)
         assertEquals(PackShaderSets.InstancedNoDeposit, mobile.scenePipelines[3].shaders)
         assertEquals(PackShaderSets.InstancedTexturedTintedSimpleLit, mobile.scenePipelines[4].shaders)
+        assertEquals(PackShaderSets.SkinnedInstancedTexturedSimpleLit, mobile.scenePipelines[5].shaders)
         // Non-mesh pipelines pass through untouched.
-        assertEquals(base.scenePipelines[5], mobile.scenePipelines[5])
+        assertEquals(base.scenePipelines[6], mobile.scenePipelines[6])
 
         val mobileWithDeposit = base.forMobileSimpleLit(includeSurfaceDeposit = true)
         assertEquals(PackShaderSets.LitShadow, mobileWithDeposit.primary.shaders)
@@ -222,6 +239,10 @@ class SimpleLitAndOptInDepositShaderTest {
         val depositFrag = (mobileWithDeposit.scenePipelines[0].shaders.vulkan[ShaderStage.FRAGMENT] as ShaderSource.InlineText).sourceCode
         assertTrue("simplexNoise2dGrad" in depositFrag, "forMobileSimpleLit(includeSurfaceDeposit = true) should retain deposit noise")
         assertFalse("perturbNormal" in depositFrag, "forMobileSimpleLit(includeSurfaceDeposit = true) should remain SimpleLit")
+        val skinnedInstancedDepositFrag =
+            (mobileWithDeposit.scenePipelines[5].shaders.vulkan[ShaderStage.FRAGMENT] as ShaderSource.InlineText).sourceCode
+        assertTrue("simplexNoise2dGrad" in skinnedInstancedDepositFrag, "skinned-instanced mobile+deposit should retain deposit noise")
+        assertFalse("perturbNormal" in skinnedInstancedDepositFrag, "skinned-instanced mobile+deposit should remain SimpleLit")
 
         val noDeposit = base.withoutSurfaceDeposit()
         assertEquals(PackShaderSets.LitShadowNoDeposit, noDeposit.primary.shaders)
@@ -230,5 +251,6 @@ class SimpleLitAndOptInDepositShaderTest {
         assertEquals(PackShaderSets.SkinnedTexturedNoDeposit, noDeposit.scenePipelines[2].shaders)
         assertEquals(PackShaderSets.InstancedNoDeposit, noDeposit.scenePipelines[3].shaders)
         assertEquals(PackShaderSets.InstancedTexturedTintedNoDeposit, noDeposit.scenePipelines[4].shaders)
+        assertEquals(PackShaderSets.SkinnedInstancedTexturedNoDeposit, noDeposit.scenePipelines[5].shaders)
     }
 }

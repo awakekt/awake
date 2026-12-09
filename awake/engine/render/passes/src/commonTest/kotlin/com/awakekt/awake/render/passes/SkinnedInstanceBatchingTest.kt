@@ -13,9 +13,15 @@ import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.math.Vec4
 import com.awakekt.awake.render.material.Material
 import com.awakekt.awake.render.mesh.Mesh
+import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
+import com.awakekt.awake.render.passes.uniforms.drawBlockFloats
+import com.awakekt.awake.render.passes.uniforms.pbrMaterialFloats
+import com.awakekt.awake.render.passes.uniforms.planDrawBlockFloats
 import com.awakekt.awake.render.passes.uniforms.skinnedMaterialFloats
 import com.awakekt.awake.render.pipeline.AlphaMode
 import com.awakekt.awake.render.pipeline.CullMode
+import com.awakekt.awake.render.pipeline.InstancedDrawKind
+import com.awakekt.awake.render.renderer.UniformFields
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -24,11 +30,15 @@ import kotlin.test.assertTrue
 
 class SkinnedInstanceBatchingTest {
     private val skinnedMesh = fakeMesh(VertexFormat.PositionNormalColorSkin)
+    private val texturedSkinnedMesh = fakeMesh(VertexFormat.PositionNormalColorUvSkin)
     private val material = fakeMaterial()
 
     private val noPlain: (VertexFormat, CullMode) -> Boolean = { _, _ -> false }
     private val allowSkinned: (VertexFormat, CullMode) -> Boolean = { format, cullMode ->
         format == VertexFormat.PositionNormalColorSkin && cullMode == CullMode.None
+    }
+    private val allowTexturedSkinned: (VertexFormat, CullMode) -> Boolean = { format, cullMode ->
+        format == VertexFormat.PositionNormalColorUvSkin && cullMode == CullMode.None
     }
 
     @Test
@@ -104,6 +114,102 @@ class SkinnedInstanceBatchingTest {
         assertEquals(4, combined.extraUniformFloats.size)
         assertEquals(0.25f, combined.extraUniformFloats[0])
         assertEquals(0.75f, combined.extraUniformFloats[1])
+    }
+
+    @Test
+    fun foldsTexturedSkinnedDrawsAndPacksFoldedPbrTexturedDrawBlock() {
+        val red = Color(1f, 0.2f, 0.1f, 1f)
+        val blue = Color(0.1f, 0.3f, 1f, 1f)
+        val draws = listOf(
+            RenderDrawCommand(
+                mesh = texturedSkinnedMesh,
+                material = material,
+                model = Mat4().translate(-1f, 0f, 0f),
+                extraUniformFloats = skinnedMaterialFloats(
+                    palette = palette(-0.5f),
+                    baseColorFactor = red,
+                    emissiveFactor = Color(0f, 0f, 0f, 0f),
+                    metallic = 0.3f,
+                    roughness = 0.65f,
+                ),
+            ),
+            RenderDrawCommand(
+                mesh = texturedSkinnedMesh,
+                material = material,
+                model = Mat4().translate(1f, 0f, 0f),
+                extraUniformFloats = skinnedMaterialFloats(
+                    palette = palette(0.5f),
+                    baseColorFactor = blue,
+                    emissiveFactor = Color(0f, 0f, 0f, 0f),
+                    metallic = 0.3f,
+                    roughness = 0.65f,
+                ),
+            ),
+        )
+
+        val batched = batchInstances(draws, noPlain, allowTexturedSkinned)
+        assertEquals(1, batched.size)
+        val combined = batched[0]
+        assertEquals(MaterialUniformLayouts.PbrTexturedDraw.total, combined.planDrawBlockFloats(1096, InstancedDrawKind.Skinned))
+
+        val pbrAt = MaterialUniformLayouts.PbrTexturedDraw.offsetOf(UniformFields.PbrFactors)
+        val baseColorAt = MaterialUniformLayouts.PbrTexturedDraw.offsetOf(UniformFields.BaseColorFactor)
+        val packed = combined.drawBlockFloats(
+            MaterialUniformLayouts.PbrTexturedDraw.total,
+            alphaToCoverageEnabled = false,
+            instancedKind = InstancedDrawKind.Skinned,
+        )
+        assertEquals(0.3f, packed[pbrAt])
+        assertEquals(0.65f, packed[pbrAt + 1])
+        assertEquals(1f, packed[baseColorAt])
+        assertEquals(1f, packed[baseColorAt + 3])
+    }
+
+    @Test
+    fun packsBareAndExplicitPbrMaterialFloatsForTexturedSkinnedInstancing() {
+        val pbrAt = MaterialUniformLayouts.PbrTexturedDraw.offsetOf(UniformFields.PbrFactors)
+        val baseColorAt = MaterialUniformLayouts.PbrTexturedDraw.offsetOf(UniformFields.BaseColorFactor)
+
+        // Bare-palette textured skinned-instanced draws match single-draw skinnedDrawBlockFloats roughness (1.0f).
+        val bare = RenderDrawCommand(
+            mesh = texturedSkinnedMesh,
+            material = material,
+            instanceModels = listOf(Mat4()),
+            instanceJointPalettes = listOf(palette(0f)),
+        )
+        val barePacked = bare.drawBlockFloats(
+            MaterialUniformLayouts.PbrTexturedDraw.total,
+            alphaToCoverageEnabled = false,
+            instancedKind = InstancedDrawKind.Skinned,
+        )
+        assertEquals(0f, barePacked[pbrAt])
+        assertEquals(1f, barePacked[pbrAt + 1])
+
+        // Explicit full pbrMaterialFloats payloads pass through unchanged (including alphaCutoff and baseColorFactor).
+        val masked = RenderDrawCommand(
+            mesh = texturedSkinnedMesh,
+            material = material,
+            alphaMode = AlphaMode.Masked,
+            alphaCutoff = 0.45f,
+            extraUniformFloats = pbrMaterialFloats(
+                metallic = 0.8f,
+                roughness = 0.2f,
+                baseColorFactor = Color(0.5f, 0.6f, 0.7f, 0.9f),
+                emissiveFactor = Color(0f, 0f, 0f, 0f),
+            ),
+            instanceModels = listOf(Mat4()),
+            instanceJointPalettes = listOf(palette(0f)),
+        )
+        val maskedPacked = masked.drawBlockFloats(
+            MaterialUniformLayouts.PbrTexturedDraw.total,
+            alphaToCoverageEnabled = false,
+            instancedKind = InstancedDrawKind.Skinned,
+        )
+        assertEquals(0.8f, maskedPacked[pbrAt])
+        assertEquals(0.2f, maskedPacked[pbrAt + 1])
+        assertEquals(0.45f, maskedPacked[pbrAt + 2])
+        assertEquals(0.5f, maskedPacked[baseColorAt])
+        assertEquals(0.9f, maskedPacked[baseColorAt + 3])
     }
 
     @Test

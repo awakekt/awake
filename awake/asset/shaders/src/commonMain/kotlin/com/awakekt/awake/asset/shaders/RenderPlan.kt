@@ -177,13 +177,14 @@ data class RenderPlan(
 /**
  * The vertex format and pipeline variant a backend builds the [RenderPlan.depthPrePassKeyedVariants]
  * entry for this key with, or null for a key no keyed caster serves. Those are the masked textured
- * casters: drawn one at a time, instanced, or skinned.
+ * casters: drawn one at a time, instanced, skinned, or skinned-instanced.
  */
 fun DepthRenderKey.keyedCasterLayout(): Pair<VertexFormat, PipelineVariant>? = when {
     alphaMode != AlphaMode.Masked -> null
     kind == DepthCasterKind.Ordinary -> VertexFormat.PositionNormalColorUv to PipelineVariant.Opaque
     kind == DepthCasterKind.Instanced -> VertexFormat.PositionNormalColorUv to PipelineVariant.Instanced
     kind == DepthCasterKind.Skinned -> VertexFormat.PositionNormalColorUvSkin to PipelineVariant.Opaque
+    kind == DepthCasterKind.SkinnedInstanced -> VertexFormat.PositionNormalColorUvSkin to PipelineVariant.Instanced
     else -> null
 }
 

@@ -52,6 +52,7 @@ class EarlyZAndFastTierShaderTest {
         }
         assertSolidCompanion("skinned", SkinnedShader, SkinnedSolidShader)
         assertSolidCompanion("skinnedTextured", SkinnedTexturedShader, SkinnedTexturedSolidShader)
+        assertSolidCompanion("skinnedInstancedTextured", SkinnedInstancedTexturedShader, SkinnedInstancedTexturedSolidShader)
     }
 
     @Test
@@ -65,6 +66,7 @@ class EarlyZAndFastTierShaderTest {
             "Skinned" to PackShaderSets.Skinned,
             "SkinnedTextured" to PackShaderSets.SkinnedTextured,
             "SkinnedInstanced" to PackShaderSets.SkinnedInstanced,
+            "SkinnedInstancedTextured" to PackShaderSets.SkinnedInstancedTextured,
             "Terrain" to PackShaderSets.Terrain,
         )
         for ((name, set) in opaqueSets) {

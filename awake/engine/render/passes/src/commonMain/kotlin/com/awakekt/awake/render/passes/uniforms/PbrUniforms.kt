@@ -313,6 +313,32 @@ internal fun texturedMaterialPayload(
     return output
 }
 
+/**
+ * Textured PBR payload for a skinned-instanced draw whose `extraUniformFloats` carries either
+ * `SkinnedInstanceBatching`'s 4-float `[metallic, roughness, 0, 0]` shared factors or an empty
+ * array (bare joint palettes, defaulting to `roughness = 1.0` matching `skinnedDrawBlockFloats`).
+ */
+internal fun skinnedInstancedTexturedPayload(
+    values: FloatArray,
+    alphaCutoff: Float,
+    into: FloatArray?,
+): FloatArray {
+    val layout = MaterialUniformLayouts.PbrTexturedMaterial
+    val output = into ?: FloatArray(layout.total)
+    copyFloatRange(DEFAULT_PBR_TEXTURED_MATERIAL, output, layout.total, 0, 0)
+    val pbrAt = TEXTURED_PBR_FACTORS_AT
+    if (values.size >= PBR_MATERIAL_FLOATS) {
+        output[pbrAt] = values[0]
+        output[pbrAt + VEC4_Y] = values[1]
+    } else {
+        output[pbrAt] = DEFAULT_METALLIC_FACTOR
+        output[pbrAt + VEC4_Y] = SKINNED_BARE_ROUGHNESS
+    }
+    output[pbrAt + VEC4_Z] = alphaCutoff
+    output[pbrAt + VEC4_W] = TexturedBlend.Covers.code.toFloat()
+    return output
+}
+
 /** An unlit material skips shading; otherwise an [additive] draw adds unlit unless [litWhenAdditive] is set, and any other covers. */
 private fun texturedBlend(additive: Boolean, litWhenAdditive: Boolean, unlit: Boolean): TexturedBlend = when {
     unlit -> TexturedBlend.Unlit
@@ -332,8 +358,11 @@ private const val FLAG_ROUNDING = 0.5f
 /** `SkinnedMaterialLayout`'s `pbrFactors.w` when the material is unlit; `0f` when lit. */
 private const val SKINNED_UNLIT = 1f
 
+/** Default roughness for bare-palette skinned draws (matches `skinnedDrawBlockFloats`). */
+private const val SKINNED_BARE_ROUGHNESS = 1f
+
 /** The factor fields a textured payload carried before texture animation. */
-private val FACTOR_FLOATS =
+internal val FACTOR_FLOATS =
     UniformFields.PbrFactors.floats + UniformFields.BaseColorFactor.floats + UniformFields.EmissiveFactor.floats
 
 /** Copies [count] floats from [source] at [sourceOffset] into [destination] at [destOffset] without `copyInto` (#1621). */

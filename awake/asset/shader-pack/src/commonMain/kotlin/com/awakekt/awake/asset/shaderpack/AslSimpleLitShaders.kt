@@ -7,7 +7,6 @@
 
 package com.awakekt.awake.asset.shaderpack
 
-import com.awakekt.awake.asset.shaderdsl.AslExpr
 import com.awakekt.awake.asset.shaderdsl.AslShaderBuilder
 import com.awakekt.awake.asset.shaderdsl.AslShaderDefinition
 import com.awakekt.awake.asset.shaderdsl.AslType
@@ -61,7 +60,6 @@ import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
 import com.awakekt.awake.render.passes.uniforms.TexturedBlend
 import com.awakekt.awake.render.pipeline.BindingLayout
 import com.awakekt.awake.render.pipeline.BindingSemantic
-import com.awakekt.awake.render.renderer.SkinnedDrawLayout
 
 /**
  * Lean mobile-first mesh shader family (`SimpleLit` / `SkinnedSimpleLit`):
@@ -283,22 +281,31 @@ private fun simpleLitTextured(
 /**
  * Lean mobile skinned textured shader: 1 albedo texture fetch (`baseColorTexture` only), zero TBN,
  * zero Cook-Torrance GGX/Smith/Fresnel, zero `pow()`, opt-in surface deposit, exact
- * `StandardMaterial` + `SkinnedDrawLayout` binding compatibility.
+ * `StandardMaterial` + `SkinnedDrawLayout` (or `PbrTexturedDraw` when [instanced]) binding
+ * compatibility.
  */
+private fun skinnedSimpleLitShaderName(
+    instanced: Boolean,
+    allowDiscard: Boolean,
+    includeSurfaceDeposit: Boolean,
+): String {
+    val base = if (instanced) "skinned_instanced_textured_simple" else "skinned_textured_simple"
+    return base + (if (includeSurfaceDeposit) "_deposit" else "") + if (allowDiscard) "" else "_solid"
+}
+
 @Suppress("LongMethod", "MagicNumber")
 private fun skinnedSimpleLitTextured(
+    instanced: Boolean = false,
     allowDiscard: Boolean = true,
     includeSurfaceDeposit: Boolean = false,
-): AslShaderDefinition = shader(
-    "skinned_textured_simple" + (if (includeSurfaceDeposit) "_deposit" else "") + if (allowDiscard) "" else "_solid",
-) {
+): AslShaderDefinition = shader(skinnedSimpleLitShaderName(instanced, allowDiscard, includeSurfaceDeposit)) {
     val matGroup = BindingLayout.Standard.slot(BindingSemantic.Material)
     val u = uniformBlock("Uniforms", group = matGroup, binding = 0)
-    val handles = u.fieldsFrom(SkinnedDrawLayout)
+    val handles = u.fieldsFrom(skinnedTexturedUniformLayout(instanced))
     val frame = frameUniforms()
     val viewProjection = frame.value("viewProjection")
     val model = handles.value("model")
-    val uniformPalette = handles.array("jointPalette")
+    val palette = skinnedPaletteSource(handles, instanced)
     val tint = handles.value("baseColorFactor")
     val glow = handles.value("emissiveFactor")
     val pbrFactors = handles.value("pbrFactors")
@@ -313,46 +320,31 @@ private fun skinnedSimpleLitTextured(
     val baseColorTexture by texture2d(group = matGroup, binding = 1)
     val baseColorSampler by sampler(group = matGroup, binding = 2)
 
-    val out = varyings("VertexOutput")
-    val color by out.varying(GpuDataShape.Vec3, location = 0)
-    val normal by out.varying(GpuDataShape.Vec3, location = 1)
-    val uv by out.varying(GpuDataShape.Vec2, location = 2)
-    val debugVaryings = SkinnedDebugVaryings(out, firstLocation = 3)
+    val varyings = SkinnedTexturedVaryings(varyings("VertexOutput"), instanced, includeSurfaceDeposit)
 
     vertex {
-        val ins = inputsFrom(VertexFormat.PositionNormalColorUvSkin)
-        val inPosition = ins.input(VertexSemantic.Position)
-        val inNormal = ins.input(VertexSemantic.Normal)
-        val joints = ins.input(VertexSemantic.JointIndices)
-        val weights = ins.input(VertexSemantic.JointWeights)
-        val deformed = skinVertex(inPosition, inNormal, joints, weights) { slot -> uniformPalette[slot] }
-        val position = deformed.position
-        val outNormal = deformed.normal
-        val world = let("worldPosition", model * position)
-        out.position set (viewProjection * world)
-        normal set (model * outNormal).xyz
-        debugVaryings.write(this, world, joints, weights, debug.joint)
-        color set ins.input(VertexSemantic.Color)
-        val inUv = ins.input(VertexSemantic.Uv)
-        uv set vec2(inUv.x, 1f.lit - inUv.y)
+        varyings.writeVertex(this, palette, viewProjection, model, debug.joint)
     }
 
     val ambient = const("AMBIENT_STRENGTH", 0.35f)
     val epsilon = const("EPSILON", 0.0001f)
 
     fragment {
-        val worldPos = debugVaryings.worldPosition
+        val worldPos = varyings.debug.worldPosition
+        val uv = varyings.uv
+        val normal = varyings.normal
         val texColor = let("texColor", textureSample(baseColorTexture, baseColorSampler, uv))
-        val alpha = let("alpha", texColor.a * tint.w)
-        val stored = let("stored", texColor.rgb * color * tint.xyz)
+        val vertexRgb = varyings.vertexRgb
+        val alpha = let("alpha", varyings.tintedAlpha(texColor.a, tint.w))
+        val stored = let("stored", texColor.rgb * vertexRgb * tint.xyz)
         val cameraPosition = frame.value("cameraPosition")
 
-        val materialUnlit = pbrFactors.w gt SIMPLE_UNLIT_THRESHOLD.lit
+        val materialUnlit = skinnedMaterialUnlit(pbrFactors, instanced)
         val noDebugView = toU32(debug.view.w + 0.5f.lit) eq 0u.lit
         val skipLit = materialUnlit and noDebugView
         val needsLit = select(1u.lit, 0u.lit, skipLit) eq 1u.lit
         val finalColor = variable("finalColor", vec4(0f.lit))
-        val localDepositPos = if (includeSurfaceDeposit) worldPos - (model * vec4(0f.lit, 0f.lit, 0f.lit, 1f.lit)).xyz else worldPos
+        val localDepositPos = varyings.localDepositPos(model, includeSurfaceDeposit)
 
         iff(skipLit) {
             val unlitRgb = variable("unlitRgb", stored)
@@ -364,7 +356,7 @@ private fun skinnedSimpleLitTextured(
 
         iff(needsLit) {
             val baseLinear = let("baseLinear", fastSrgbToLinear(texColor.rgb))
-            val albedo = variable("albedo", baseLinear * color * tint.xyz)
+            val albedo = variable("albedo", baseLinear * vertexRgb * tint.xyz)
             val metallic = variable("metallic", clamp(pbrFactors.x, 0f.lit, 1f.lit))
             val roughness = variable("roughness", clamp(pbrFactors.y, 0.08f.lit, 1f.lit))
             val n = variable("n", normalize(normal))
@@ -420,7 +412,7 @@ private fun skinnedSimpleLitTextured(
                 assign(shadedRgb, displayTransform.unlit(unlitReflected))
             }
             val shaded = vec4(shadedRgb, alpha)
-            assign(finalColor, skinnedDebugColor(debug, debugVaryings, n, stored, displayTransform, exposure, shaded))
+            assign(finalColor, skinnedDebugColor(debug, varyings.debug, n, stored, displayTransform, exposure, shaded))
         }
 
         if (allowDiscard) {
@@ -473,5 +465,12 @@ fun skinnedSimpleLitTexturedShader(includeSurfaceDeposit: Boolean = false): AslS
 fun skinnedSimpleLitTexturedSolidShader(includeSurfaceDeposit: Boolean = false): AslShaderDefinition =
     skinnedSimpleLitTextured(allowDiscard = false, includeSurfaceDeposit = includeSurfaceDeposit)
 
+/** Lean mobile skinned-instanced textured mesh shader (1 albedo fetch, no TBN/PBR fetches, opt-in deposit). */
+fun skinnedInstancedSimpleLitTexturedShader(includeSurfaceDeposit: Boolean = false): AslShaderDefinition =
+    skinnedSimpleLitTextured(instanced = true, includeSurfaceDeposit = includeSurfaceDeposit)
+
+/** Discard-free Early-Z companion of [skinnedInstancedSimpleLitTexturedShader]. */
+fun skinnedInstancedSimpleLitTexturedSolidShader(includeSurfaceDeposit: Boolean = false): AslShaderDefinition =
+    skinnedSimpleLitTextured(instanced = true, allowDiscard = false, includeSurfaceDeposit = includeSurfaceDeposit)
+
 private const val SIMPLE_INSTANCE_TINT_LOCATION = 8
-private const val SIMPLE_UNLIT_THRESHOLD = 0.5f

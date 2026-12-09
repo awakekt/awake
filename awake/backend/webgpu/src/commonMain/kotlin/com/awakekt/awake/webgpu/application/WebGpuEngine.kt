@@ -281,12 +281,15 @@ open class WebGpuEngine(
             instancedByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.let { put(vertexFormat, it.fill) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) put(key.vertexFormat, built.fill)
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) put(key.vertexFormat, built.fill)
                 }
             },
-            skinnedInstancedByFormat = builtPipelines[PipelineKey.SkinnedInstanced]
-                ?.let { mapOf(VertexFormat.PositionNormalColorSkin to it.fill) }
-                .orEmpty(),
+            skinnedInstancedByFormat = buildMap {
+                builtPipelines[PipelineKey.SkinnedInstanced]?.let { put(it.fill.vertexFormat, it.fill) }
+                builtPipelines.forEach { (key, built) ->
+                    if (key is PipelineKey.InstancedFormat && key.vertexFormat.isSkinned) put(key.vertexFormat, built.fill)
+                }
+            },
             particlePipelines = builtPipelines[PipelineKey.Particle]
                 ?.let { mapOf(VertexFormat.PositionUv to it.fill) }
                 .orEmpty(),
@@ -296,7 +299,9 @@ open class WebGpuEngine(
             instancedBackCulledByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.backCulled?.let { put(vertexFormat, it) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) built.backCulled?.let { put(key.vertexFormat, it) }
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) {
+                        built.backCulled?.let { put(key.vertexFormat, it) }
+                    }
                 }
             },
             solidByFormat = byFormat(includePrimary = true) { it.solidFill },
@@ -304,18 +309,27 @@ open class WebGpuEngine(
             solidInstancedByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.solidFill?.let { put(vertexFormat, it) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) built.solidFill?.let { put(key.vertexFormat, it) }
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) {
+                        built.solidFill?.let { put(key.vertexFormat, it) }
+                    }
                 }
             },
             solidInstancedBackCulledByFormat = buildMap {
                 builtPipelines[PipelineKey.Instanced]?.solidBackCulled?.let { put(vertexFormat, it) }
                 builtPipelines.forEach { (key, built) ->
-                    if (key is PipelineKey.InstancedFormat) built.solidBackCulled?.let { put(key.vertexFormat, it) }
+                    if (key is PipelineKey.InstancedFormat && !key.vertexFormat.isSkinned) {
+                        built.solidBackCulled?.let { put(key.vertexFormat, it) }
+                    }
                 }
             },
-            solidSkinnedInstancedByFormat = builtPipelines[PipelineKey.SkinnedInstanced]?.solidFill
-                ?.let { mapOf(VertexFormat.PositionNormalColorSkin to it) }
-                .orEmpty(),
+            solidSkinnedInstancedByFormat = buildMap {
+                builtPipelines[PipelineKey.SkinnedInstanced]?.solidFill?.let { put(it.vertexFormat, it) }
+                builtPipelines.forEach { (key, built) ->
+                    if (key is PipelineKey.InstancedFormat && key.vertexFormat.isSkinned) {
+                        built.solidFill?.let { put(key.vertexFormat, it) }
+                    }
+                }
+            },
         )
         // Which four is uiShaderSet's call, not this backend's -- all that differs here is that
         // WebGPU compiles one WGSL module per shader where Vulkan takes a SPIR-V pair.

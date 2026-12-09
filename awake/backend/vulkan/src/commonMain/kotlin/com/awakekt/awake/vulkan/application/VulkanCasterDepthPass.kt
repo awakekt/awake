@@ -139,7 +139,15 @@ private suspend fun buildKeyedDepthPipelines(
     config.plan.depthPrePassKeyedVariants.forEach { (key, variant) ->
         val (format, pipelineVariant) = key.keyedCasterLayout() ?: return@forEach
         val needsFragment = key.alphaMode == AlphaMode.Masked
-        put(key, builder.build(variant, format, pipelineVariant, hasFragmentStage = needsFragment))
+        val extraLayouts = if (key.kind == DepthCasterKind.SkinnedInstanced) {
+            val palette = requireNotNull(config.skinnedInstanceDescriptorSetLayout) {
+                "Skinned-instanced masked depth requires the joint-palette descriptor layout."
+            }
+            listOf(config.emptySetLayout(), palette)
+        } else {
+            emptyList()
+        }
+        put(key, builder.build(variant, format, pipelineVariant, extraLayouts = extraLayouts, hasFragmentStage = needsFragment))
     }
 }
 
@@ -147,10 +155,23 @@ private suspend fun buildInstancedFormatDepthPipelines(
     config: VulkanCasterDepthPass,
     builder: VulkanDepthPipelineBuilder,
 ): Map<VertexFormat, DepthOnlyPipeline> = buildMap {
-    config.plan.scenePipelines.filter { it.key is PipelineKey.InstancedFormat }.forEach { scenePipeline ->
-        val shaders = scenePipeline.depthShaders ?: return@forEach
-        put(scenePipeline.vertexFormat, builder.build(shaders, scenePipeline.vertexFormat, PipelineVariant.Instanced))
-    }
+    config.plan.scenePipelines
+        .filter { it.key is PipelineKey.InstancedFormat || it.key == PipelineKey.SkinnedInstanced }
+        .forEach { scenePipeline ->
+            val shaders = scenePipeline.depthShaders ?: return@forEach
+            val extraLayouts = if (scenePipeline.vertexFormat.isSkinned) {
+                val palette = requireNotNull(config.skinnedInstanceDescriptorSetLayout) {
+                    "Skinned-instanced depth requires the joint-palette descriptor layout."
+                }
+                listOf(config.emptySetLayout(), palette)
+            } else {
+                emptyList()
+            }
+            put(
+                scenePipeline.vertexFormat,
+                builder.build(shaders, scenePipeline.vertexFormat, PipelineVariant.Instanced, extraLayouts = extraLayouts),
+            )
+        }
 }
 
 private suspend fun buildVariantDepthPipelines(

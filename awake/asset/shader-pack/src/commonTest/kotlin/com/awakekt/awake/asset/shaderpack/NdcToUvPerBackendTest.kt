@@ -56,8 +56,39 @@ class NdcToUvPerBackendTest {
     }
 
     @Test
+    fun skinnedInstancedTexturedShadersDeclareExplicitBindingsAndInstanceLocationsAfterUvSkin() {
+        for (set in listOf(PackShaderSets.SkinnedInstancedTextured, PackShaderSets.SkinnedInstancedTexturedSimpleLit)) {
+            val stages = set.webGpu
+            val vertex = wgsl(stages)
+            assertTrue(stages.bindingsMetadataAvailable, "skinned-instanced textured shader must emit explicit bindingsByGroup")
+            assertEquals(listOf(0, 1), stages.bindingsByGroup[3]?.entries?.map { it.binding }, "group 3 must declare palette(0) and tint(1)")
+            for (loc in 0..9) {
+                assertTrue("@location($loc)" in vertex, "vertex inputs must cover PositionNormalColorUvSkin(0..5) + model matrix(6..9): missing $loc")
+            }
+            assertTrue("@builtin(instance_index)" in vertex, "skinned-instanced textured vertex shader must index palettes by instance_index")
+        }
+        for (set in listOf(PackShaderSets.SkinnedInstancedTexturedShadowDepth, PackShaderSets.SkinnedInstancedMaskedTexturedShadowDepth)) {
+            val stages = set.webGpu
+            val vertex = wgsl(stages)
+            assertTrue(stages.bindingsMetadataAvailable, "skinned-instanced textured depth shader must emit explicit bindingsByGroup")
+            assertEquals(listOf(0), stages.bindingsByGroup[3]?.entries?.map { it.binding }, "depth group 3 must declare palette(0) only")
+            assertEquals(listOf(0), stages.bindingsByGroup[1]?.entries?.map { it.binding }, "depth group 1 must declare cascade(0)")
+            for (loc in listOf(0, 4, 5, 6, 7, 8, 9)) {
+                assertTrue("@location($loc)" in vertex, "depth vertex inputs must match PositionNormalColorUvSkin + model matrix: missing $loc")
+            }
+        }
+        val maskedFrag = (PackShaderSets.SkinnedInstancedMaskedTexturedShadowDepth.webGpu[ShaderStage.FRAGMENT] as ShaderSource.InlineText).sourceCode
+        assertTrue("discard;" in maskedFrag, "masked skinned-instanced depth caster must discard alpha below cutoff")
+        assertTrue("baseColorTexture" in maskedFrag, "masked skinned-instanced depth caster must sample baseColorTexture")
+    }
+
+    @Test
     fun instancedShadowDepthUsesTheVisiblePassAnimationAbi() {
-        listOf(PackShaderSets.InstancedShadowDepth, PackShaderSets.SkinnedInstancedShadowDepth)
+        listOf(
+            PackShaderSets.InstancedShadowDepth,
+            PackShaderSets.SkinnedInstancedShadowDepth,
+            PackShaderSets.SkinnedInstancedTexturedShadowDepth,
+        )
             .forEach { set ->
                 val vertex = wgsl(set.webGpu)
                 assertTrue(

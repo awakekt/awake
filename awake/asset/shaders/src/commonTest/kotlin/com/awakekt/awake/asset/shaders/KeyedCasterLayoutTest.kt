@@ -30,11 +30,16 @@ class KeyedCasterLayoutTest {
             VertexFormat.PositionNormalColorUvSkin to PipelineVariant.Opaque,
             DepthRenderKey(DepthCasterKind.Skinned, AlphaMode.Masked).keyedCasterLayout(),
         )
+        assertEquals(
+            VertexFormat.PositionNormalColorUvSkin to PipelineVariant.Instanced,
+            DepthRenderKey(DepthCasterKind.SkinnedInstanced, AlphaMode.Masked).keyedCasterLayout(),
+        )
     }
 
     @Test
     fun aKeyNoMaskedCasterServesBuildsNothing() {
         assertNull(DepthRenderKey(DepthCasterKind.Skinned, AlphaMode.Opaque).keyedCasterLayout())
+        assertNull(DepthRenderKey(DepthCasterKind.SkinnedInstanced, AlphaMode.Opaque).keyedCasterLayout())
         assertNull(DepthRenderKey(DepthCasterKind.Particle, AlphaMode.Masked).keyedCasterLayout())
     }
 }
