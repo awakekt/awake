@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-10
+
+### Added
+
+- **A character can be put back where an earlier step left it.** `CharacterController.rewind(transform, position, verticalVelocity)` places it at once, as `teleport` does, but standing if there is ground under it and rising or falling at the speed it had, so a server or rollback code replaying inputs from that step gets the same steps again: a jump pressed on the first one jumps, and a rise mid-jump carries on. `KinematicCharacterController.teleport(to, findGround)` does the ground half, with one sweep down, and `CharacterController.verticalVelocity` is now readable so replay code can record it.
+
 ## [0.99.0] - 2026-12-10
 
 ### Added
