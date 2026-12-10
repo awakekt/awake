@@ -30,6 +30,9 @@ moves each character by its `MovementControl` intent relative to the active came
 jumps when the intent asks while it stands on ground, and carries it with a moving platform. Don't
 also run `MatrixRelativeMovementSystem` on these entities; it moves them straight through walls.
 
+To replay inputs from an earlier step, as a server or rollback code does, put the character back
+with `CharacterController.rewind`, not `teleport`: it keeps the ground under it and its rise or fall.
+
 ## Free motion
 
 Set `CharacterController.motionMode = CharacterMotionMode.Free` for a character that swims, flies or
