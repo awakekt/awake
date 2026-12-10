@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.99.0] - 2026-12-10
+
+### Added
+
+- **A held jump can hop again after each landing.** `SceneCharacterController.repeatJumpWhileHeld` (and `CharacterController.repeatJumpWhileHeld`, default `false`) lets a character whose jump action is held jump again once it has stood on the ground for a whole step, so a pack that wants hold-to-keep-hopping gets it without the touchdown pogo-hop the release rule fixed. `CharacterController.wasStanding` records whether the last step ended standing, for snapshot and restore.
+
 ## [0.98.0] - 2026-12-09
 
 ### Added
