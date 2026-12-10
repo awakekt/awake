@@ -14,9 +14,10 @@ character controller).
 ```
 
 `character_controller` sets the capsule (`radius` around a cylinder of `2 * halfHeight`),
-`stepHeight`, `slopeLimit` in radians, `jumpSpeed` (0, the default, means it can't jump) and
-`gravity`. Movement speed comes from `movement_control`. Floors and walls it collides with are
-`physics_body` components. Load all three with:
+`stepHeight`, `slopeLimit` in radians, `jumpSpeed` (0, the default, means it can't jump),
+`gravity`, and `repeatJumpWhileHeld` (whether holding jump hops again after each landing; off by
+default, so a jump needs a release first). Movement speed comes from `movement_control`. Floors and
+walls it collides with are `physics_body` components. Load all three with:
 
 ```kotlin
 SceneComponentRegistry().registerControls().registerPhysics().registerCharacter()

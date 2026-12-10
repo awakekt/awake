@@ -12,9 +12,11 @@ public final class com/awakekt/awake/scene/character/CharacterController {
 	public final fun getJumpWasHeld ()Z
 	public final fun getLastContact ()Lcom/awakekt/awake/physics/character/CharacterContact;
 	public final fun getMotionMode ()Lcom/awakekt/awake/scene/character/CharacterMotionMode;
+	public final fun getRepeatJumpWhileHeld ()Z
 	public final fun getStaticLayer-YxGriTw ()Lcom/awakekt/awake/physics/CollisionLayer;
 	public final fun getSteppedPitch ()F
 	public final fun getSteppedYaw ()F
+	public final fun getWasStanding ()Z
 	public final fun groundHeightBelow (F)Ljava/lang/Float;
 	public final fun isFreeShape ()Z
 	public final fun isGrounded ()Z
@@ -27,9 +29,11 @@ public final class com/awakekt/awake/scene/character/CharacterController {
 	public final fun setJumpSpeed (F)V
 	public final fun setJumpWasHeld (Z)V
 	public final fun setMotionMode (Lcom/awakekt/awake/scene/character/CharacterMotionMode;)V
+	public final fun setRepeatJumpWhileHeld (Z)V
 	public final fun setStaticLayer-TDYnX-U (Lcom/awakekt/awake/physics/CollisionLayer;)V
 	public final fun setSteppedPitch (F)V
 	public final fun setSteppedYaw (F)V
+	public final fun setWasStanding (Z)V
 	public final fun teleport (Lcom/awakekt/awake/scene/core/transform/Transform;Lcom/awakekt/awake/core/math/Vec3f;)V
 }
 
@@ -77,22 +81,28 @@ public final class com/awakekt/awake/scene/character/CharacterSceneComponents : 
 public final class com/awakekt/awake/scene/character/SceneCharacterController : com/awakekt/awake/scene/document/SceneComponent {
 	public static final field Companion Lcom/awakekt/awake/scene/character/SceneCharacterController$Companion;
 	public fun <init> ()V
-	public fun <init> (FFFFFF)V
+	public synthetic fun <init> (FFFFFF)V
 	public synthetic fun <init> (FFFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (FFFFFFZ)V
+	public synthetic fun <init> (FFFFFFZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()F
 	public final fun component2 ()F
 	public final fun component3 ()F
 	public final fun component4 ()F
 	public final fun component5 ()F
 	public final fun component6 ()F
-	public final fun copy (FFFFFF)Lcom/awakekt/awake/scene/character/SceneCharacterController;
+	public final fun component7 ()Z
+	public final synthetic fun copy (FFFFFF)Lcom/awakekt/awake/scene/character/SceneCharacterController;
+	public final fun copy (FFFFFFZ)Lcom/awakekt/awake/scene/character/SceneCharacterController;
 	public static synthetic fun copy$default (Lcom/awakekt/awake/scene/character/SceneCharacterController;FFFFFFILjava/lang/Object;)Lcom/awakekt/awake/scene/character/SceneCharacterController;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/scene/character/SceneCharacterController;FFFFFFZILjava/lang/Object;)Lcom/awakekt/awake/scene/character/SceneCharacterController;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAllowsMultiplePerNode ()Z
 	public final fun getGravity ()F
 	public final fun getHalfHeight ()F
 	public final fun getJumpSpeed ()F
 	public final fun getRadius ()F
+	public final fun getRepeatJumpWhileHeld ()Z
 	public final fun getSlopeLimit ()F
 	public final fun getStepHeight ()F
 	public fun hashCode ()I

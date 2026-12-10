@@ -41,6 +41,8 @@ import kotlin.reflect.KClass
  * @property slopeLimit Maximum slope angle in radians the character can walk up.
  * @property jumpSpeed Upward impulse speed applied when jumping.
  * @property gravity Downward gravitational acceleration acting on the character.
+ * @property repeatJumpWhileHeld Whether a held jump hops again after each landing instead of needing a release
+ *   between jumps. False by default.
  */
 @Serializable
 @SerialName("character_controller")
@@ -51,7 +53,38 @@ data class SceneCharacterController(
     val slopeLimit: Float = DEFAULTS.slopeLimitRadians,
     @PropertyRange(min = 0.0) val jumpSpeed: Float = 0f,
     val gravity: Float = DEFAULT_GRAVITY,
+    val repeatJumpWhileHeld: Boolean = false,
 ) : SceneComponent {
+    /** [SceneCharacterController] before [repeatJumpWhileHeld]: hidden for binary compatibility. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        radius: Float = DEFAULT_RADIUS,
+        halfHeight: Float = DEFAULT_HALF_HEIGHT,
+        stepHeight: Float = DEFAULTS.stepHeight,
+        slopeLimit: Float = DEFAULTS.slopeLimitRadians,
+        jumpSpeed: Float = 0f,
+        gravity: Float = DEFAULT_GRAVITY,
+    ) : this(radius, halfHeight, stepHeight, slopeLimit, jumpSpeed, gravity, repeatJumpWhileHeld = false)
+
+    /** [copy] before [repeatJumpWhileHeld]: hidden for binary compatibility. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        radius: Float = this.radius,
+        halfHeight: Float = this.halfHeight,
+        stepHeight: Float = this.stepHeight,
+        slopeLimit: Float = this.slopeLimit,
+        jumpSpeed: Float = this.jumpSpeed,
+        gravity: Float = this.gravity,
+    ): SceneCharacterController = copy(
+        radius = radius,
+        halfHeight = halfHeight,
+        stepHeight = stepHeight,
+        slopeLimit = slopeLimit,
+        jumpSpeed = jumpSpeed,
+        gravity = gravity,
+        repeatJumpWhileHeld = this.repeatJumpWhileHeld,
+    )
+
     override fun validate(path: String): List<SceneValidationIssue> = buildList {
         if (radius <= 0f || halfHeight <= 0f) {
             add(SceneValidationIssue(path, "character_controller.radius and halfHeight must be greater than 0"))
@@ -86,13 +119,34 @@ class CharacterController(
     /**
      * Whether [com.awakekt.awake.scene.controls.movement.MovementControl.jump] was held on the
      * previous step: [CharacterControllerSystem] requires a release before launching another
-     * grounded jump, so holding jump through touchdown lands cleanly instead of pogo-hopping.
+     * grounded jump, so holding jump through touchdown lands cleanly instead of pogo-hopping,
+     * unless [repeatJumpWhileHeld] is set.
      *
      * Exposed as run-time state (like [motionMode] and [steppedYaw], not saved with the scene) so
      * authoritative servers and rollback/replay code can snapshot, restore, or preserve held-jump
      * state across missing-input ticks and bunched input edges without client/server desync.
      */
     var jumpWasHeld: Boolean = false
+
+    /**
+     * Whether a held jump hops again after each landing, as some games bind holding the jump key,
+     * instead of needing a release between jumps. False by default. A held jump launches again only
+     * once the character has spent a whole step standing on the ground ([wasStanding]), so
+     * [GroundContact.grounded] reads true for at least two steps and a land clip plays between hops.
+     * Mapped from [SceneCharacterController.repeatJumpWhileHeld].
+     */
+    var repeatJumpWhileHeld: Boolean = false
+
+    /**
+     * Whether it was standing on the ground when its previous step began, so it stood through that
+     * whole step. Never after a [CharacterMotionMode.Free] step. With [repeatJumpWhileHeld], a held
+     * jump launches again only when this is true. Run-time state like [jumpWasHeld], public so
+     * servers and rollback/replay code can snapshot and restore it.
+     */
+    var wasStanding: Boolean = false
+
+    /** Whether a jump still held from the last step launches again: [repeatJumpWhileHeld] and [wasStanding]. */
+    internal val hopsAgainWhileHeld: Boolean get() = repeatJumpWhileHeld && wasStanding
 
     /**
      * How it moves: [CharacterMotionMode.Grounded], walking, or [CharacterMotionMode.Free], moved
@@ -285,7 +339,12 @@ object CharacterControllerBinding : SceneComponentBinding<CharacterController, S
             stepHeight = component.stepHeight,
             stepDownDistance = component.stepHeight,
         )
-        world.add(entity, CharacterController(config, component.jumpSpeed, component.gravity))
+        world.add(
+            entity,
+            CharacterController(config, component.jumpSpeed, component.gravity).apply {
+                repeatJumpWhileHeld = component.repeatJumpWhileHeld
+            },
+        )
         world.add(entity, GroundContact())
     }
 
@@ -296,6 +355,7 @@ object CharacterControllerBinding : SceneComponentBinding<CharacterController, S
         slopeLimit = component.config.slopeLimitRadians,
         jumpSpeed = component.jumpSpeed,
         gravity = component.gravity,
+        repeatJumpWhileHeld = component.repeatJumpWhileHeld,
     )
 }
 
