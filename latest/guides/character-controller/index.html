@@ -1829,6 +1829,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#replaying-from-an-earlier-step" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replaying from an earlier step
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#characters-the-player-doesnt-drive" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3040,6 +3051,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#replaying-from-an-earlier-step" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replaying from an earlier step
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#characters-the-player-doesnt-drive" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3280,6 +3302,14 @@ the jump key keeps hopping sets <code>repeatJumpWhileHeld</code>. Its character 
 stood a whole step, so the land clip still plays between hops. <code>CharacterController.jumpWasHeld</code> and
 <code>wasStanding</code> are the run-time state behind this, public so a server or replay can save and restore
 them.</p>
+<h2 id="replaying-from-an-earlier-step">Replaying from an earlier step</h2>
+<p>A server that replays a player's inputs, or rollback code, puts the character back where an earlier
+step left it before stepping again. Use <code>CharacterController.rewind(transform, position,
+verticalVelocity)</code> for that, not <code>teleport</code>. <code>teleport</code> is for respawns: the next step starts off the
+ground and at rest, so a jump pressed on it is spent without a jump, and a rise or fall starts over.
+<code>rewind</code> stands the character on the ground under it, if any, and keeps the speed it rose or fell at.
+Record <code>verticalVelocity</code>, <code>jumpWasHeld</code> and <code>wasStanding</code> with each step, and restore the last two
+yourself.</p>
 <h2 id="characters-the-player-doesnt-drive">Characters the player doesn't drive</h2>
 <p>A monster, a pet or another player over the network is a character too. Give its
 <code>movement_control</code> the <code>Agent</code> driver, and the player's keys and touch controls leave it alone:</p>
