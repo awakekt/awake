@@ -71,6 +71,7 @@ In an app, register both as fixed-step systems in that order:
 | `slopeLimit` | number, radians | `0.785` (45°) | Steepest slope it can walk up. |
 | `jumpSpeed` | number | `0` | Upward speed of a jump, in units per second. `0` means it cannot jump. |
 | `gravity` | number | `-9.81` | Downward acceleration while airborne. |
+| `repeatJumpWhileHeld` | boolean | `false` | Whether holding jump hops again after each landing. Off, the player releases jump between jumps. |
 
 `movement_control`:
 
@@ -82,6 +83,13 @@ In an app, register both as fixed-step systems in that order:
 At run time, `MovementControl` also carries `moveX`, `moveZ` and `jump`, and
 `CharacterController.isGrounded` says whether the character stood on walkable ground after its last
 move.
+
+Holding jump jumps once: the character lands and stays down until jump is released and pressed
+again, so `GroundContact.grounded` turns true on landing and a land clip plays. A game where holding
+the jump key keeps hopping sets `repeatJumpWhileHeld`. Its character then hops again after it has
+stood a whole step, so the land clip still plays between hops. `CharacterController.jumpWasHeld` and
+`wasStanding` are the run-time state behind this, public so a server or replay can save and restore
+them.
 
 ## Characters the player doesn't drive
 

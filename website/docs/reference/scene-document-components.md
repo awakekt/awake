@@ -595,6 +595,7 @@ A walking, jumping capsule moved by the physics character controller. `SceneChar
 | `slopeLimit` | number | `0.7853982` (45°) | Steepest walkable slope, in radians. |
 | `jumpSpeed` | number | `0` | Upward speed of a jump. `0` means it cannot jump. Not negative. |
 | `gravity` | number | `-9.81` | Vertical acceleration. |
+| `repeatJumpWhileHeld` | boolean | `false` | Whether holding jump hops again after each landing. Off, a release is needed between jumps. On, it hops again once it has stood a whole step, so a land clip still plays between hops. |
 
 In a scene with a sensor (a `physics_body` with `sensor` set), the project player gives each character a kinematic body of its own, so a sensor detects the player and a blueprint's On Sensor Enter fires. The character moves the same either way. The body is solid, so other bodies rest on or bump into it, and it's destroyed with the character.
 

@@ -479,6 +479,54 @@ class CharacterControllerTest {
         assertFalse(arena.ground.grounded, "clearing jumpWasHeld allows an explicit rising-edge jump to launch")
     }
 
+    @Test
+    fun aCharacterThatRepeatsAHeldJumpHopsAgainAndLandsBetweenHops() = runTest {
+        val arena = arena(jumpSpeed = 5f)
+        arena.run(STEPS)
+        arena.character.repeatJumpWhileHeld = true
+        val rig = RigHarness(arena)
+        rig.step(10)
+
+        // Hold jump for over three full arcs (~61 steps each at 5 m/s, -9.81 m/s^2).
+        arena.intent.jump = true
+        var hops = 0
+        var lands = 0
+        var groundedSteps = 0
+        var shortestStand = Int.MAX_VALUE
+        var wasGrounded = arena.ground.grounded
+        var lastClip = rig.playing
+        repeat(220) {
+            val clip = rig.step(1).single()
+            if (clip == "land" && lastClip != "land") lands++
+            lastClip = clip
+            val grounded = arena.ground.grounded
+            if (grounded) groundedSteps++
+            if (wasGrounded && !grounded) {
+                hops++
+                if (hops > 1) shortestStand = minOf(shortestStand, groundedSteps)
+                groundedSteps = 0
+            }
+            wasGrounded = grounded
+        }
+
+        assertTrue(hops >= 3, "holding jump hops again after each landing: hops=$hops")
+        assertTrue(shortestStand >= 2, "it lands, then stands a whole step before the next hop: $shortestStand")
+        assertTrue(lands >= 2, "the land clip plays between hops instead of freezing in the air: lands=$lands")
+    }
+
+    @Test
+    fun repeatingAHeldJumpIsOffByDefaultAndRoundTripsThroughTheScene() = runTest {
+        val arena = arena(jumpSpeed = 5f)
+        assertFalse(arena.character.repeatJumpWhileHeld, "a release between jumps stays the default")
+
+        val world = World()
+        SceneLoader.decode(scene(jumpSpeed = 5f, repeat = true)).instantiate(world = world, componentRegistry = registry)
+        assertTrue(world.get<CharacterController>(world.named("Player"))!!.repeatJumpWhileHeld)
+        val saved = SceneLoader.fromWorld(world, name = "x", componentRegistry = registry)
+            .nodes.flatMap { it.components }.filterIsInstance<SceneCharacterController>().single()
+        assertEquals(SceneCharacterController(jumpSpeed = 5f, repeatJumpWhileHeld = true), saved)
+    }
+
     private suspend fun arena(jumpSpeed: Float): Arena {
         val world = World()
         SceneLoader.decode(scene(jumpSpeed)).instantiate(world = world, componentRegistry = registry)
@@ -589,7 +637,7 @@ class CharacterControllerTest {
         return found!!
     }
 
-    private fun scene(jumpSpeed: Float) = """
+    private fun scene(jumpSpeed: Float, repeat: Boolean = false) = """
 { "version": 1, "name": "x", "nodes": [
   { "name": "Floor", "transform": { "position": { "x": 0.0, "y": -0.1, "z": 0.0 } }, "components": [
     { "component": "physics_body", "shape": { "type": "box", "halfExtents": { "x": 10.0, "y": 0.1, "z": 10.0 } } }
@@ -599,7 +647,7 @@ class CharacterControllerTest {
   ] },
   { "name": "Player", "transform": { "position": { "x": 0.0, "y": 3.0, "z": 0.0 } }, "components": [
     { "component": "movement_control", "speed": 4.0 },
-    { "component": "character_controller", "jumpSpeed": $jumpSpeed }
+    { "component": "character_controller", "jumpSpeed": $jumpSpeed, "repeatJumpWhileHeld": $repeat }
   ] }
 ] }
 """
