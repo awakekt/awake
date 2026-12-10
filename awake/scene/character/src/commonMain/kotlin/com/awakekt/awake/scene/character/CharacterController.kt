@@ -55,6 +55,36 @@ data class SceneCharacterController(
     val gravity: Float = DEFAULT_GRAVITY,
     val repeatJumpWhileHeld: Boolean = false,
 ) : SceneComponent {
+    /** [SceneCharacterController] before [repeatJumpWhileHeld]: hidden for binary compatibility. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        radius: Float = DEFAULT_RADIUS,
+        halfHeight: Float = DEFAULT_HALF_HEIGHT,
+        stepHeight: Float = DEFAULTS.stepHeight,
+        slopeLimit: Float = DEFAULTS.slopeLimitRadians,
+        jumpSpeed: Float = 0f,
+        gravity: Float = DEFAULT_GRAVITY,
+    ) : this(radius, halfHeight, stepHeight, slopeLimit, jumpSpeed, gravity, repeatJumpWhileHeld = false)
+
+    /** [copy] before [repeatJumpWhileHeld]: hidden for binary compatibility. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        radius: Float = this.radius,
+        halfHeight: Float = this.halfHeight,
+        stepHeight: Float = this.stepHeight,
+        slopeLimit: Float = this.slopeLimit,
+        jumpSpeed: Float = this.jumpSpeed,
+        gravity: Float = this.gravity,
+    ): SceneCharacterController = copy(
+        radius = radius,
+        halfHeight = halfHeight,
+        stepHeight = stepHeight,
+        slopeLimit = slopeLimit,
+        jumpSpeed = jumpSpeed,
+        gravity = gravity,
+        repeatJumpWhileHeld = this.repeatJumpWhileHeld,
+    )
+
     override fun validate(path: String): List<SceneValidationIssue> = buildList {
         if (radius <= 0f || halfHeight <= 0f) {
             add(SceneValidationIssue(path, "character_controller.radius and halfHeight must be greater than 0"))
