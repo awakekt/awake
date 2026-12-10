@@ -7233,6 +7233,12 @@ Every <code>canvas_element</code> size, offset, font and image in its scope is m
 <td><code>-9.81</code></td>
 <td>Vertical acceleration.</td>
 </tr>
+<tr>
+<td><code>repeatJumpWhileHeld</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Whether holding jump hops again after each landing. Off, a release is needed between jumps. On, it hops again once it has stood a whole step, so a land clip still plays between hops.</td>
+</tr>
 </tbody>
 </table>
 <p>In a scene with a sensor (a <code>physics_body</code> with <code>sensor</code> set), the project player gives each character a kinematic body of its own, so a sensor detects the player and a blueprint's On Sensor Enter fires. The character moves the same either way. The body is solid, so other bodies rest on or bump into it, and it's destroyed with the character.</p>

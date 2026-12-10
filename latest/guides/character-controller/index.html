@@ -3238,6 +3238,12 @@ Write it in the scene document.</p>
 <td><code>-9.81</code></td>
 <td>Downward acceleration while airborne.</td>
 </tr>
+<tr>
+<td><code>repeatJumpWhileHeld</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Whether holding jump hops again after each landing. Off, the player releases jump between jumps.</td>
+</tr>
 </tbody>
 </table>
 <p><code>movement_control</code>:</p>
@@ -3268,6 +3274,12 @@ Write it in the scene document.</p>
 <p>At run time, <code>MovementControl</code> also carries <code>moveX</code>, <code>moveZ</code> and <code>jump</code>, and
 <code>CharacterController.isGrounded</code> says whether the character stood on walkable ground after its last
 move.</p>
+<p>Holding jump jumps once: the character lands and stays down until jump is released and pressed
+again, so <code>GroundContact.grounded</code> turns true on landing and a land clip plays. A game where holding
+the jump key keeps hopping sets <code>repeatJumpWhileHeld</code>. Its character then hops again after it has
+stood a whole step, so the land clip still plays between hops. <code>CharacterController.jumpWasHeld</code> and
+<code>wasStanding</code> are the run-time state behind this, public so a server or replay can save and restore
+them.</p>
 <h2 id="characters-the-player-doesnt-drive">Characters the player doesn't drive</h2>
 <p>A monster, a pet or another player over the network is a character too. Give its
 <code>movement_control</code> the <code>Agent</code> driver, and the player's keys and touch controls leave it alone:</p>
