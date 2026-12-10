@@ -179,6 +179,9 @@ class KinematicCharacterController(
     /** Places the character immediately and clears its ground state. */
     fun teleport(to: Vec3f) = controller.teleport(to)
 
+    /** Places the character immediately; with [findGround], on the ground below. See the capability's `teleport`. */
+    fun teleport(to: Vec3f, findGround: Boolean) = controller.teleport(to, findGround)
+
     /** Puts the character back on top of [terrain] if it's under it; see the capability's `liftOutOf`. */
     fun liftOutOf(terrain: TerrainCollider): Boolean = controller.liftOutOf(terrain)
 

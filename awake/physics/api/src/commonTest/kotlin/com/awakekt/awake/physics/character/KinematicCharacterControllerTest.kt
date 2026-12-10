@@ -612,6 +612,42 @@ class KinematicCharacterControllerTest {
     }
 
     @Test
+    fun teleportFindingGroundStandsOnWhatIsUnderItAtOnce() {
+        val platform = BodyHandle(11L)
+        val world = groundOnly(Vec3f(0f, 1f, 0f), handle = platform)
+        world.velocities = mapOf(platform to Vec3f(2f, 0f, 0f))
+        val character = controller(world)
+
+        character.teleport(Vec3f(4f, 1f, 0f), findGround = true)
+
+        // Put back where an earlier step stood, it stands there now rather than after its next move,
+        // so a step replayed from there can jump.
+        assertTrue(character.isGrounded)
+        assertEquals(platform, character.groundBody)
+        assertEquals(2f, character.groundVelocity.x)
+        assertEquals(1f, character.position.y, "found, not settled onto: it stays where it was put")
+        assertEquals(1, world.sweeps.size, "one probe down")
+    }
+
+    @Test
+    fun teleportFindingGroundInMidAirIsNotGrounded() {
+        val world = groundOnly(Vec3f(0f, 1f, 0f))
+        val character = controller(world)
+        character.move(Vec3f(0f, 0f, 0f))
+        assertTrue(character.isGrounded, "precondition: grounded before the teleport")
+        // The floor is within the probe's reach only down where the character stood.
+        world.onSweep = { from, to ->
+            if (to.y < from.y && from.y < 1f) Surface(Vec3f(0f, 1f, 0f), 0f, BodyHandle(7L)) else null
+        }
+
+        character.teleport(Vec3f(0f, 50f, 0f), findGround = true)
+
+        assertFalse(character.isGrounded)
+        assertNull(character.groundBody)
+        assertEquals(0f, character.groundVelocity.x)
+    }
+
+    @Test
     fun aCharacterOnAMovingPlatformIsToldHowFastItIsMoving() {
         val platform = BodyHandle(11L)
         val world = groundOnly(Vec3f(0f, 1f, 0f), handle = platform)

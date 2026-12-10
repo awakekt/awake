@@ -91,6 +91,16 @@ stood a whole step, so the land clip still plays between hops. `CharacterControl
 `wasStanding` are the run-time state behind this, public so a server or replay can save and restore
 them.
 
+## Replaying from an earlier step
+
+A server that replays a player's inputs, or rollback code, puts the character back where an earlier
+step left it before stepping again. Use `CharacterController.rewind(transform, position,
+verticalVelocity)` for that, not `teleport`. `teleport` is for respawns: the next step starts off the
+ground and at rest, so a jump pressed on it is spent without a jump, and a rise or fall starts over.
+`rewind` stands the character on the ground under it, if any, and keeps the speed it rose or fell at.
+Record `verticalVelocity`, `jumpWasHeld` and `wasStanding` with each step, and restore the last two
+yourself.
+
 ## Characters the player doesn't drive
 
 A monster, a pet or another player over the network is a character too. Give its

@@ -417,5 +417,6 @@ public final class com/awakekt/awake/scene/physics/character/KinematicCharacterC
 	public final fun setStaticLayer-TDYnX-U (Lcom/awakekt/awake/physics/CollisionLayer;)V
 	public final fun standUp ()Z
 	public final fun teleport (Lcom/awakekt/awake/core/math/Vec3f;)V
+	public final fun teleport (Lcom/awakekt/awake/core/math/Vec3f;Z)V
 }
 

@@ -436,6 +436,32 @@ class KinematicCharacterController(
     }
 
     /**
+     * Places the character without sweeping, as [teleport] does, and when [findGround], looks straight
+     * down for something to stand on there, as the end of a [move] does, without settling onto it.
+     *
+     * For putting a character back where an earlier step left it, such as a server replaying inputs
+     * from that step. After a plain [teleport] it isn't grounded until its next move, so a caller that
+     * jumps only from the ground can't jump on that move. Placed in mid-air, it isn't grounded either way.
+     *
+     * Costs one sweep down when [findGround], two on ground too steep to stand on.
+     */
+    fun teleport(to: Vec3f, findGround: Boolean) {
+        teleport(to)
+        if (findGround) standOnGroundBelow()
+    }
+
+    /** Takes what the probe finds below as the ground it stands on, if that holds the character up. */
+    private fun standOnGroundBelow() {
+        val hit = probeGround() ?: return
+        if (!isSupportedBy(hit)) return
+        val velocity = world.getLinearVelocity(hit.handle)
+        isGrounded = true
+        groundNormal.set(supportNormal)
+        groundBody = hit.handle
+        groundVelocity.set(velocity.x, velocity.y, velocity.z)
+    }
+
+    /**
      * Puts the character back on top of [terrain] if it's under it, and reports whether it did.
      *
      * Under means the capsule's centre is below the terrain's surface at its x and z, where the

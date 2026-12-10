@@ -565,6 +565,7 @@ public final class com/awakekt/awake/physics/character/KinematicCharacterControl
 	public final fun setStaticLayer-TDYnX-U (Lcom/awakekt/awake/physics/CollisionLayer;)V
 	public final fun standUp ()Z
 	public final fun teleport (Lcom/awakekt/awake/core/math/Vec3f;)V
+	public final fun teleport (Lcom/awakekt/awake/core/math/Vec3f;Z)V
 }
 
 public final class com/awakekt/awake/physics/character/TerrainCollider {
