@@ -37,6 +37,9 @@ class KinematicCharacterControllerTest {
             assertTrue(character.standUp())
             character.teleport(Vec3f(2f, 3f, 4f))
             assertEquals(3f, character.position.y)
+            character.teleport(Vec3f(1f, 5f, 1f), findGround = true)
+            assertEquals(5f, character.position.y)
+            assertFalse(character.isGrounded, "nothing below to stand on")
             var contacts = 0
             character.onContact = { _, _ -> contacts++ }
             assertNotNull(character.onContact)

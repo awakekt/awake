@@ -114,7 +114,14 @@ class CharacterController(
             value?.freeCollidesWithMoving = freeCollidesWithMoving
             value?.staticLayer = staticLayer
         }
-    internal var verticalVelocity: Float = 0f
+
+    /**
+     * How fast it rises (positive) or falls, in world units per second, from a jump and gravity; zero
+     * while it stands. Run-time state, readable so servers and rollback/replay code can record it with
+     * a step and hand it back to [rewind].
+     */
+    var verticalVelocity: Float = 0f
+        internal set
 
     /**
      * Whether [com.awakekt.awake.scene.controls.movement.MovementControl.jump] was held on the
@@ -304,6 +311,23 @@ class CharacterController(
         transform.position.set(position)
         verticalVelocity = 0f
         // No blend from where it was: a respawn shows at once.
+        pose.jumpTo(position)
+    }
+
+    /**
+     * Puts the character back where an earlier step left it, for a server or rollback code replaying
+     * inputs from that step: at [position] at once, as [teleport] does, but standing if there is ground
+     * under it there, and rising or falling at the [verticalVelocity] it had. After a [teleport] its
+     * next step starts off the ground and at rest, so a jump pressed on that step is spent without a
+     * jump, and a rise or fall starts over.
+     *
+     * [jumpWasHeld] and [wasStanding] are left as they are: the caller puts them back with the rest of
+     * that step's state. Costs one sweep down.
+     */
+    fun rewind(transform: Transform, position: Vec3f, verticalVelocity: Float) {
+        controller?.teleport(position, findGround = true)
+        transform.position.set(position)
+        this.verticalVelocity = verticalVelocity
         pose.jumpTo(position)
     }
 

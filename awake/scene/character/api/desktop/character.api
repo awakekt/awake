@@ -16,10 +16,12 @@ public final class com/awakekt/awake/scene/character/CharacterController {
 	public final fun getStaticLayer-YxGriTw ()Lcom/awakekt/awake/physics/CollisionLayer;
 	public final fun getSteppedPitch ()F
 	public final fun getSteppedYaw ()F
+	public final fun getVerticalVelocity ()F
 	public final fun getWasStanding ()Z
 	public final fun groundHeightBelow (F)Ljava/lang/Float;
 	public final fun isFreeShape ()Z
 	public final fun isGrounded ()Z
+	public final fun rewind (Lcom/awakekt/awake/scene/core/transform/Transform;Lcom/awakekt/awake/core/math/Vec3f;F)V
 	public final fun setFreeCollidesWithMoving (Z)V
 	public final fun setFreeFacesIntent (Z)V
 	public final fun setFreeHalfHeight (Ljava/lang/Float;)V
