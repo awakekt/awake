@@ -221,6 +221,59 @@ class SceneDetailPinMaterialTest {
         }
     }
 
+    @Test
+    fun pollEntryReloadsInsteadOfUsingReleasedCpuBytesWhenAnotherConsumerConsumedTheLoad() = runTest {
+        val pendingLoads = mutableListOf<ManualLoad>()
+        val releasedCpuCopies = mutableSetOf<String>()
+        var createdWhileReleased = 0
+        val resolver = object : SceneAssetResolver {
+            override fun canResolveMesh(name: String): Boolean = true
+            override fun createMesh(runtime: SceneAppLifecycleRuntime, name: String): Mesh = TrackedMesh()
+            override fun canResolveMaterial(name: String): Boolean = true
+            override fun sharedMaterialKey(name: String): String = "digest:$name"
+            override fun loadMaterial(name: String, scope: CoroutineScope): SceneMeshLoad? {
+                if (name !in releasedCpuCopies) return null
+                return ManualLoad { releasedCpuCopies -= name }.also { pendingLoads += it }
+            }
+
+            override fun createMaterial(runtime: SceneAppLifecycleRuntime, name: String): Material {
+                if (name in releasedCpuCopies) createdWhileReleased++
+                releasedCpuCopies += name
+                return TrackedMaterial(runtime.renderer.textureMipSkip)
+            }
+        }
+        val renderer = MipTrackingRenderer(initialMipSkip = 2)
+        val library = SceneAssetLibrary(emptyMap(), emptyMap(), emptyMap(), dynamicResolvers = listOf(resolver))
+        val runtime = readyRuntime(renderer, library)
+        try {
+            val matName = "gltf-material:race"
+            val entity = runtime.world.create().also { runtime.world.add(it, Transform()) }
+            val req = SceneRenderableRequest(entity, SceneMeshRenderer("m.glb", matName))
+            runtime.world.attachRenderable(req, library.resolve(runtime, req))
+
+            runtime.world.add(entity, DetailPin)
+            library.syncDetailPinMaterials(runtime)
+            assertEquals(1, pendingLoads.size)
+
+            // Complete the reload, then simulate a prewarm or sibling upload re-releasing CPU bytes before poll runs.
+            pendingLoads.single().complete()
+            releasedCpuCopies += matName
+
+            library.syncDetailPinMaterials(runtime)
+            assertEquals(0, createdWhileReleased, "pollEntry must re-queue reload instead of creating from released bytes")
+            assertEquals(2, pendingLoads.size, "a fresh reload was queued when CPU bytes were already released")
+
+            pendingLoads.last().complete()
+            library.syncDetailPinMaterials(runtime)
+            assertEquals(0, createdWhileReleased)
+            assertEquals(0, (runtime.world.get<MeshRenderer>(entity)!!.material as TrackedMaterial).uploadedMipSkip)
+
+            library.releaseRenderable(req)
+        } finally {
+            runtime.dispose()
+        }
+    }
+
     private class ManualLoad(private val onComplete: () -> Unit) : SceneMeshLoad {
         private var ready = false
         var closed = false

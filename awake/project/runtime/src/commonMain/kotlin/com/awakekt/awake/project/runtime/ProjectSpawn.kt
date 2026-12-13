@@ -87,12 +87,21 @@ internal class SpawnedModels(
         runtime: SceneAppLifecycleRuntime? = null,
     ): Boolean {
         val mesh = request.meshRenderer.mesh
+        return models.canResolveMesh(mesh) &&
+            (!models.isPreloaded(models.modelPath(mesh)) || needsReleasedReload(request, library, runtime))
+    }
+
+    private fun needsReleasedReload(
+        request: SceneRenderableRequest,
+        library: SceneAssetLibrary,
+        runtime: SceneAppLifecycleRuntime? = null,
+    ): Boolean {
+        val mesh = request.meshRenderer.mesh
         val material = request.meshRenderer.material
         val levelLetGo = models.meshLevels(mesh)?.meshes?.any { models.isMeshLetGo(it) && !library.isMeshBuilt(it) } == true
         val materialBuilt = if (runtime != null) library.isMaterialBuiltFor(runtime, request) else library.isMaterialBuilt(material)
         return models.canResolveMesh(mesh) && (
-            !models.isPreloaded(models.modelPath(mesh)) ||
-                (models.isMeshLetGo(mesh) && !library.isMeshBuilt(mesh)) ||
+            (models.isMeshLetGo(mesh) && !library.isMeshBuilt(mesh)) ||
                 levelLetGo ||
                 (models.isMaterialLetGo(material) && !materialBuilt)
             )
@@ -165,13 +174,28 @@ internal class SpawnedModels(
     @Suppress("TooGenericExceptionCaught")
     private fun attach(runtime: SceneAppLifecycleRuntime, path: String, waiters: List<SpawnedNode>): Boolean {
         if (waiters.isEmpty()) return false
+        val library = runtime.requireAssetLibrary()
         val attached = mutableSetOf<Entity>()
+        val reload = ArrayList<SpawnedNode>()
         for (node in waiters) {
             try {
-                attached += node.attachRenderers { modelOf(it) == path }
+                // A prewarm earlier in this frame or an earlier waiter with a different mip-skip
+                // (DetailPin = 0 vs unpinned = textureMipSkip) may have uploaded and let go of this
+                // model's CPU copies; leave requests needing a fresh read queued for reload.
+                attached += node.attachRenderers { request ->
+                    modelOf(request) == path && !needsReleasedReload(request, library, runtime)
+                }
+                if (node.unattachedRenderables.any { modelOf(it) == path && node.world.isAlive(it.entity) }) {
+                    reload += node
+                }
             } catch (failure: Exception) {
                 log.error(failure) { "Spawned node ${node.label(runtime)} can't draw $path: ${failure.message}" }
             }
+        }
+        if (reload.isNotEmpty() && !closed) {
+            val bucket = waitingByPath.getOrPut(path) { ArrayList() }
+            for (node in reload) bucket.add(node)
+            if (path !in loading) loading[path] = models.loadModel(path, runtime.session.coroutineScope)
         }
         val anyAttached = attached.isNotEmpty()
         if (anyAttached) {
