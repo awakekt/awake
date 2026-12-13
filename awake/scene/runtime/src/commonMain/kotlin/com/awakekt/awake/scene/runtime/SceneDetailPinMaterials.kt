@@ -77,7 +77,7 @@ internal class SceneDetailPinMaterials(
     ) {
         if (!runtime.session.hasWorld) return
         val rendererMipSkip = runtime.activeTextureMipSkip()
-        if (pendingRefreshes.isNotEmpty()) pollPending(runtime, resolvedRequests, rendererMipSkip)
+        if (pendingRefreshes.isNotEmpty()) pollPending(runtime, scope, resolvedRequests, rendererMipSkip)
         if (rendererMipSkip == 0 && pinnedUpgrades.isEmpty() && pendingRefreshes.isEmpty()) return
         val world = runtime.world
         if (recordRevisionsIfChanged(world, rendererMipSkip)) {
@@ -151,6 +151,7 @@ internal class SceneDetailPinMaterials(
 
     private fun pollPending(
         runtime: SceneAppLifecycleRuntime,
+        scope: CoroutineScope?,
         resolvedRequests: Map<SceneRenderableRequest, ResolvedRequestHolds>,
         rendererMipSkip: Int,
     ) {
@@ -158,7 +159,7 @@ internal class SceneDetailPinMaterials(
         for (refresh in pendingRefreshes.values) pollScratch.add(refresh)
         try {
             for (i in 0 until pollScratch.size) {
-                pollEntry(runtime, resolvedRequests, pollScratch[i], rendererMipSkip)
+                pollEntry(runtime, scope, resolvedRequests, pollScratch[i], rendererMipSkip)
             }
         } finally {
             pollScratch.clear()
@@ -167,6 +168,7 @@ internal class SceneDetailPinMaterials(
 
     private fun pollEntry(
         runtime: SceneAppLifecycleRuntime,
+        scope: CoroutineScope?,
         resolvedRequests: Map<SceneRenderableRequest, ResolvedRequestHolds>,
         refresh: PendingRefresh,
         rendererMipSkip: Int,
@@ -187,7 +189,9 @@ internal class SceneDetailPinMaterials(
             val pinned = runtime.world.isDetailPinned(refresh.request.entity)
             val stillDesired = desiredMipSkip(pinned, refresh.request in pinnedUpgrades, holds.activeMipSkip, rendererMipSkip)
             if (stillDesired == refresh.targetMipSkip) {
-                applySwap(runtime, refresh.request, holds, pinned, refresh.targetMipSkip, rendererMipSkip)
+                // A prewarm or an earlier entry at a different mip-skip may have already uploaded and
+                // released the CPU images; re-check through requestOrSwap so it reloads cleanly.
+                requestOrSwap(runtime, scope, refresh.request, holds, pinned, refresh.targetMipSkip, rendererMipSkip)
             }
         }
     }

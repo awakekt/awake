@@ -196,19 +196,29 @@ fun SceneAppLifecycleRuntime.spawn(
     attachNow: (SceneRenderableRequest) -> Boolean,
 ): SpawnedNode {
     val scene = instantiateOrDiscard(node, world, componentRegistry)
-    val (now, later) = scene.renderableRequests.partition(attachNow)
-    val spawned = SpawnedNode(this, scene, later)
+    val later = mutableListOf<SceneRenderableRequest>()
     // A renderer that fails to resolve takes the whole node out again, so no half-made node is left
-    // behind with nothing to despawn it (#1410); the failure still reaches the caller.
+    // behind with nothing to despawn it (#1410); the failure still reaches the caller. Checking
+    // attachNow lazily per request ensures an earlier upload that releases CPU images causes a
+    // sibling with a different target mip-skip to defer and reload rather than draw untextured.
     var attached = false
     try {
-        now.forEach { request ->
-            world.attachRenderable(request, spec.renderableFactory(this, request))
-            noteRenderableAttached(world, request.entity)
+        for (request in scene.renderableRequests) {
+            if (attachNow(request)) {
+                world.attachRenderable(request, spec.renderableFactory(this, request))
+                noteRenderableAttached(world, request.entity)
+            } else {
+                later += request
+            }
         }
         attached = true
     } finally {
-        if (!attached) spawned.despawn()
+        if (!attached) {
+            session.assetLibraryOrNull()?.let { library ->
+                scene.renderableRequests.forEach(library::releaseRenderable)
+            }
+            scene.destroy()
+        }
     }
-    return spawned
+    return SpawnedNode(this, scene, later)
 }

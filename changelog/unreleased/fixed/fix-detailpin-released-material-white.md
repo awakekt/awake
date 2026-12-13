@@ -1,0 +1,1 @@
+- `scene-runtime`, `project-runtime`: reload released glTF CPU images instead of drawing solid white when a `DetailPin` (`mipSkip = 0`) renderable shares an async load with a prewarm or an unpinned (`textureMipSkip > 0`) waiter.
