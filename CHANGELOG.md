@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-13
+
+### Added
+
+- **A host that runs a scene's systems itself can reach its physics world.** `SceneSystemSet.physics` is the world the set's systems were built with (`SceneHostServices.physics`), the same one `runProject` steps, or null when the scene runs without physics. A game server ticking `LoadedProject.sceneSystems` can now raycast or shape-cast against the scene's static colliders, to place what it spawns clear of walls, without keeping a world of its own.
+
+### Fixed
+
+- `scene-runtime`, `project-runtime`: reload released glTF CPU images instead of drawing solid white when a `DetailPin` (`mipSkip = 0`) renderable shares an async load with a prewarm or an unpinned (`textureMipSkip > 0`) waiter.
+
 ## [0.100.0] - 2026-12-10
 
 ### Added
