@@ -17,8 +17,8 @@ import kotlin.test.assertTrue
 
 /**
  * Verifies that adding [SceneSystemPhase.PreAnimation], [SceneSystemPlan.preAnimation],
- * [SceneSystemSet.preAnimation], and [SceneAppDsl.preAnimationSystem] keeps every pre-existing
- * public JVM method descriptor and enum ordinal intact for binary consumers.
+ * [SceneSystemSet.preAnimation], [SceneSystemSet.physics], and [SceneAppDsl.preAnimationSystem] keeps
+ * every pre-existing public JVM method descriptor and enum ordinal intact for binary consumers.
  */
 class SceneSystemPlanBinaryCompatibilityTest {
     @Test
@@ -47,6 +47,7 @@ class SceneSystemPlanBinaryCompatibilityTest {
                 "close()V",
                 "getFixed()Ljava/util/List;",
                 "getFrame()Ljava/util/List;",
+                "getPhysics()Lcom/awakekt/awake/physics/PhysicsWorld;",
                 "getPlanned()Ljava/util/List;",
                 "getPreAnimation()Ljava/util/List;",
                 "interpolate(Lcom/awakekt/awake/ecs/World;F)V",
