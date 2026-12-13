@@ -1,3 +1,85 @@
+public final class com/awakekt/awake/asset/gltf/GlbExportDeformation {
+	public static final field Companion Lcom/awakekt/awake/asset/gltf/GlbExportDeformation$Companion;
+	public fun <init> ()V
+	public fun <init> ([I[FLjava/util/List;)V
+	public synthetic fun <init> ([I[FLjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getJointIndices ()[I
+	public final fun getJointWeights ()[F
+	public final fun getMorphTargets ()Ljava/util/List;
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbExportDeformation$Companion {
+	public final fun getNone ()Lcom/awakekt/awake/asset/gltf/GlbExportDeformation;
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbExportMaterial {
+	public fun <init> (Ljava/lang/String;[FFF[FLcom/awakekt/awake/asset/gltf/GlbExportSurface;Lcom/awakekt/awake/asset/gltf/GlbExportTextureSet;)V
+	public synthetic fun <init> (Ljava/lang/String;[FFF[FLcom/awakekt/awake/asset/gltf/GlbExportSurface;Lcom/awakekt/awake/asset/gltf/GlbExportTextureSet;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBaseColorFactor ()[F
+	public final fun getEmissiveFactor ()[F
+	public final fun getMetallicFactor ()F
+	public final fun getName ()Ljava/lang/String;
+	public final fun getRoughnessFactor ()F
+	public final fun getSurface ()Lcom/awakekt/awake/asset/gltf/GlbExportSurface;
+	public final fun getTextures ()Lcom/awakekt/awake/asset/gltf/GlbExportTextureSet;
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbExportMesh {
+	public fun <init> (Ljava/lang/String;[F[F[F[ILcom/awakekt/awake/asset/gltf/GlbExportMaterial;Lcom/awakekt/awake/asset/gltf/GlbExportDeformation;)V
+	public synthetic fun <init> (Ljava/lang/String;[F[F[F[ILcom/awakekt/awake/asset/gltf/GlbExportMaterial;Lcom/awakekt/awake/asset/gltf/GlbExportDeformation;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getDeformation ()Lcom/awakekt/awake/asset/gltf/GlbExportDeformation;
+	public final fun getIndices ()[I
+	public final fun getMaterial ()Lcom/awakekt/awake/asset/gltf/GlbExportMaterial;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNormals ()[F
+	public final fun getPositions ()[F
+	public final fun getUvs ()[F
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbExportSurface {
+	public static final field Companion Lcom/awakekt/awake/asset/gltf/GlbExportSurface$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/awakekt/awake/asset/gltf/GltfAlphaMode;FZ)V
+	public synthetic fun <init> (Lcom/awakekt/awake/asset/gltf/GltfAlphaMode;FZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/awakekt/awake/asset/gltf/GltfAlphaMode;
+	public final fun component2 ()F
+	public final fun component3 ()Z
+	public final fun copy (Lcom/awakekt/awake/asset/gltf/GltfAlphaMode;FZ)Lcom/awakekt/awake/asset/gltf/GlbExportSurface;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/asset/gltf/GlbExportSurface;Lcom/awakekt/awake/asset/gltf/GltfAlphaMode;FZILjava/lang/Object;)Lcom/awakekt/awake/asset/gltf/GlbExportSurface;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlphaCutoff ()F
+	public final fun getAlphaMode ()Lcom/awakekt/awake/asset/gltf/GltfAlphaMode;
+	public final fun getDoubleSided ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbExportSurface$Companion {
+	public final fun getOpaque ()Lcom/awakekt/awake/asset/gltf/GlbExportSurface;
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbExportTextureSet {
+	public static final field Companion Lcom/awakekt/awake/asset/gltf/GlbExportTextureSet$Companion;
+	public fun <init> ()V
+	public fun <init> ([B[B[B[B[B)V
+	public synthetic fun <init> ([B[B[B[B[BILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBaseColor ()[B
+	public final fun getEmissive ()[B
+	public final fun getMetallicRoughness ()[B
+	public final fun getNormal ()[B
+	public final fun getOcclusion ()[B
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbExportTextureSet$Companion {
+	public final fun getEmpty ()Lcom/awakekt/awake/asset/gltf/GlbExportTextureSet;
+}
+
+public final class com/awakekt/awake/asset/gltf/GlbWriter {
+	public static final field INSTANCE Lcom/awakekt/awake/asset/gltf/GlbWriter;
+	public final fun write (Ljava/util/List;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/Map;)[B
+	public static synthetic fun write$default (Lcom/awakekt/awake/asset/gltf/GlbWriter;Ljava/util/List;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/Map;ILjava/lang/Object;)[B
+}
+
 public final class com/awakekt/awake/asset/gltf/GltfAccessor {
 	public static final field Companion Lcom/awakekt/awake/asset/gltf/GltfAccessor$Companion;
 	public fun <init> (Ljava/lang/Integer;IIILjava/lang/String;ZLcom/awakekt/awake/asset/gltf/GltfAccessorSparse;)V
@@ -615,6 +697,12 @@ public final class com/awakekt/awake/asset/gltf/GltfMeshPrimitivesKt {
 public final class com/awakekt/awake/asset/gltf/GltfMeshSimplificationKt {
 	public static final fun simplified (Lcom/awakekt/awake/asset/gltf/GltfMesh;FZ)Lcom/awakekt/awake/asset/gltf/GltfMesh;
 	public static synthetic fun simplified$default (Lcom/awakekt/awake/asset/gltf/GltfMesh;FZILjava/lang/Object;)Lcom/awakekt/awake/asset/gltf/GltfMesh;
+}
+
+public final class com/awakekt/awake/asset/gltf/GltfMorphTargetReader {
+	public static final field INSTANCE Lcom/awakekt/awake/asset/gltf/GltfMorphTargetReader;
+	public final fun readMorphTargets ([BLjava/util/Map;Lcom/awakekt/awake/asset/gltf/GltfLimits;)Ljava/util/Map;
+	public static synthetic fun readMorphTargets$default (Lcom/awakekt/awake/asset/gltf/GltfMorphTargetReader;[BLjava/util/Map;Lcom/awakekt/awake/asset/gltf/GltfLimits;ILjava/lang/Object;)Ljava/util/Map;
 }
 
 public final class com/awakekt/awake/asset/gltf/GltfNode {
