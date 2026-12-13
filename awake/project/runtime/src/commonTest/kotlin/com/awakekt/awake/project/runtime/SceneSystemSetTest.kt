@@ -50,6 +50,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -184,6 +186,7 @@ class SceneSystemSetTest {
         assertTrue(systems.fixed.has(CharacterControllerSystem::class))
         assertTrue(!systems.frame.has(MatrixRelativeMovementSystem::class), "the character controller moves it")
         assertTrue(systems.frame.has(PlayerInputSystem::class))
+        assertSame(physics, systems.physics, "a host that runs the set itself queries the world its systems step")
         systems.close()
         physics.destroy()
     }
@@ -193,6 +196,7 @@ class SceneSystemSetTest {
         val systems = systemsFor(PHYSICS_SCENE)
 
         assertEquals(emptyList(), systems.fixed)
+        assertNull(systems.physics)
     }
 
     @Test

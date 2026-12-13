@@ -263,6 +263,12 @@ class SceneSystemSet internal constructor(
      * [preAnimation], then [frame]. For diagnostics and tests. Empty for a set built by hand.
      */
     val planned: List<PlannedSystem> = emptyList(),
+    /**
+     * The physics world the scene's bodies and characters live in, the one these systems were built
+     * with, so a host that runs the set itself, such as a game server, can query the same world; null
+     * when the scene runs without physics.
+     */
+    val physics: PhysicsWorld? = null,
 ) : AutoCloseable {
     private val interpolated = fixed.filterIsInstance<InterpolatedSystem>()
 
@@ -371,7 +377,7 @@ internal fun sceneSystemSetFor(
     }
     val planned = listOf(SceneSystemPhase.Fixed, SceneSystemPhase.PreAnimation, SceneSystemPhase.Frame)
         .flatMap { phase -> kept.filter { it.phase == phase }.map { PlannedSystem(it.name, phase, it.role) } }
-    return SceneSystemSet(fixed, frame, releasing::release, preAnimation, planned)
+    return SceneSystemSet(fixed, frame, releasing::release, preAnimation, planned, services.physics)
 }
 
 /** One system a scene runs: its name, the phase it runs in, its role, and how to build it. */

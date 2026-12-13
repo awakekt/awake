@@ -471,6 +471,7 @@ internal class ProjectSceneRunner(
             },
             built.preAnimation.map { it.guardedFor(runtime) },
             built.planned,
+            built.physics,
         )
     }
 
