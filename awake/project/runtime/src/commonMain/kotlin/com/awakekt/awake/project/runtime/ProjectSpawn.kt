@@ -185,12 +185,18 @@ internal class SpawnedModels(
                 attached += node.attachRenderers { request ->
                     modelOf(request) == path && !needsReleasedReload(request, library, runtime)
                 }
-                if (hasAliveUnattached(node, path)) reload += node
+                if (node.unattachedRenderables.any { modelOf(it) == path && node.world.isAlive(it.entity) }) {
+                    reload += node
+                }
             } catch (failure: Exception) {
                 log.error(failure) { "Spawned node ${node.label(runtime)} can't draw $path: ${failure.message}" }
             }
         }
-        if (reload.isNotEmpty() && !closed) requeue(path, reload, runtime.session.coroutineScope)
+        if (reload.isNotEmpty() && !closed) {
+            val bucket = waitingByPath.getOrPut(path) { ArrayList() }
+            for (node in reload) bucket.add(node)
+            if (path !in loading) loading[path] = models.loadModel(path, runtime.session.coroutineScope)
+        }
         val anyAttached = attached.isNotEmpty()
         if (anyAttached) {
             try {
@@ -200,15 +206,6 @@ internal class SpawnedModels(
             }
         }
         return anyAttached
-    }
-
-    private fun hasAliveUnattached(node: SpawnedNode, path: String): Boolean =
-        node.unattachedRenderables.any { modelOf(it) == path && node.world.isAlive(it.entity) }
-
-    private fun requeue(path: String, nodes: List<SpawnedNode>, scope: CoroutineScope) {
-        val bucket = waitingByPath.getOrPut(path) { ArrayList() }
-        for (node in nodes) bucket.add(node)
-        if (path !in loading) loading[path] = models.loadModel(path, scope)
     }
 
     private fun giveUp(runtime: SceneAppLifecycleRuntime, path: String, waiters: List<SpawnedNode>, failure: Throwable) {

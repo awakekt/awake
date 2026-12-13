@@ -47,7 +47,11 @@ import kotlin.test.fail
 class ProjectSpawnDetailPinReleaseTest {
     @Test
     fun prewarmAndDetailPinnedSpawnBothUploadRealTextureAtOwnMipSkip() = runTest {
-        val (project, game, runtime, renderer) = play(initialMipSkip = 2)
+        val env = play(initialMipSkip = 2)
+        val project = env.project
+        val game = env.game
+        val runtime = env.runtime
+        val renderer = env.renderer
         try {
             val owner = runtime.world.create().also {
                 runtime.world.add(it, Transform())
@@ -84,7 +88,11 @@ class ProjectSpawnDetailPinReleaseTest {
 
     @Test
     fun concurrentPinnedAndUnpinnedWaitersBothUploadRealTexture() = runTest {
-        val (project, game, runtime, renderer) = play(initialMipSkip = 2)
+        val env = play(initialMipSkip = 2)
+        val project = env.project
+        val game = env.game
+        val runtime = env.runtime
+        val renderer = env.renderer
         try {
             val player = runtime.world.create().also {
                 runtime.world.add(it, Transform())
