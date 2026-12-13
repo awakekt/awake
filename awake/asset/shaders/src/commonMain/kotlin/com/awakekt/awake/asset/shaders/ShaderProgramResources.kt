@@ -181,13 +181,16 @@ fun aslShaderSet(definition: AslShaderDefinition): ShaderSet {
  * the step where somebody has to remember to thread a flag through, which is the step `lit_shadow`
  * skipped while `depth_fog` next door did not.
  *
- * The two emitted sources are usually identical, and that is fine: [build] simply never consulted
- * its argument.
+ * The two emitted sources are usually identical, because [build] never consulted its argument.
+ * Both backends are then handed the same [ShaderStages]: a shader's source lives as long as its
+ * pipeline, and a second copy of the same text is memory a phone browser does not have to spare.
  */
-fun aslShaderSet(build: (ClipSpace) -> AslShaderDefinition): ShaderSet = ShaderSet(
-    vulkan = build(ClipSpace.Vulkan).graphicsStages(),
-    webGpu = build(ClipSpace.WebGpu).graphicsStages(),
-)
+fun aslShaderSet(build: (ClipSpace) -> AslShaderDefinition): ShaderSet {
+    val vulkan = build(ClipSpace.Vulkan).graphicsStages()
+    val webGpu = build(ClipSpace.WebGpu).graphicsStages()
+    val same = webGpu.stages == vulkan.stages && webGpu.bindingsByGroup == vulkan.bindingsByGroup
+    return ShaderSet(vulkan = vulkan, webGpu = if (same) vulkan else webGpu)
+}
 
 /** One emitted WGSL source, addressed by both entry points. */
 private fun AslShaderDefinition.graphicsStages(): ShaderStages {
