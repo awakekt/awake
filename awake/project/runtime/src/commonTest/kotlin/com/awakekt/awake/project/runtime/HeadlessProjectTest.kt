@@ -20,6 +20,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** A project runs with no renderer, as a game server runs it: it simulates, and draws nothing. */
@@ -39,6 +41,17 @@ class HeadlessProjectTest {
 
         assertTrue(crateY < 1f, "the crate must fall from y = 5 onto the floor; y = $crateY")
         assertTrue(crateY > 0f, "the floor must stop it; y = $crateY")
+    }
+
+    @Test
+    fun aHeadlessHostReachesThePhysicsWorldItsSystemsStep() = runTest {
+        val project = loadProject(files(SCENE), physicsWorld = ::createJoltPhysicsWorld)
+
+        project.sceneSystems(idle).use { systems ->
+            assertNotNull(systems.physics, "a server queries the world its bodies live in, to place what it spawns")
+            assertSame(project.physics, systems.physics)
+        }
+        project.close()
     }
 
     @Test
