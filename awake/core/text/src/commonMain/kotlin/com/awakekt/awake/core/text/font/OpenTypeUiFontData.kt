@@ -32,13 +32,22 @@ internal class OpenTypeUiFontData private constructor(
     override val name: String,
     override val glyphOrder: String,
     private val layout: GlyphLayout,
-    private val atlas: ByteArray,
+    initialAtlas: ByteArray,
     private val font: OpenTypeFont,
     /** The resolution the atlas was baked at. */
     val bake: DistanceFieldBake,
     private val effect: EffectFieldLayout?,
-    private val effectField: ByteArray?,
+    initialEffectField: ByteArray?,
 ) : PackedUiFontData {
+    private val glyphCodes: IntArray = codePointsOf(glyphOrder)
+    private val atlas = ReleasableValue(initialAtlas) { layout.bakeAtlas(rebuildGlyphs(), name) }
+    private val effectField: ReleasableValue<ByteArray>? = effect?.let { fieldLayout ->
+        ReleasableValue(initialEffectField) { fieldLayout.bake(rebuildGlyphs()) }
+    }
+
+    internal val hasAtlasBytes: Boolean get() = atlas.isLoaded
+    internal val hasEffectFieldBytes: Boolean get() = effectField?.isLoaded == true
+
     override val lineHeightEm: Float = (layout.ascentPx + layout.descentPx) / bake.texelsPerEm
     override val atlasWidth: Int get() = layout.atlasWidth
     override val atlasHeight: Int get() = layout.atlasHeight
@@ -60,9 +69,9 @@ internal class OpenTypeUiFontData private constructor(
     override val effectQuadMetricsEm: FloatArray get() = effect?.quadMetricsEm ?: FloatArray(0)
 
     /** The pairs the font kerns among the baked glyphs, read as the data is made, so a corrupt table fails the load. */
-    private val kerning: KerningPairs = KerningPairs.read(font, codePointsOf(glyphOrder))
+    private val kerning: KerningPairs = KerningPairs.read(font, glyphCodes)
 
-    override fun atlasBytes(): ByteArray = atlas
+    override fun atlasBytes(): ByteArray = atlas.get()
 
     override fun outlineFont(): OpenTypeFont = font
 
@@ -72,7 +81,18 @@ internal class OpenTypeUiFontData private constructor(
 
     override fun distanceFieldBake(): DistanceFieldBake = bake
 
-    override fun effectFieldBytes(): ByteArray? = effectField
+    override fun effectFieldBytes(): ByteArray? = effectField?.get()
+
+    override fun releaseAtlasPixels() {
+        atlas.release()
+        effectField?.release()
+    }
+
+    private fun rebuildGlyphs(): List<FontGlyph> =
+        List(glyphCodes.size) { index ->
+            val codePoint = glyphCodes[index]
+            FontGlyph(codePoint, font, font.glyphFor(codePoint))
+        }
 
     companion object {
         /**
@@ -126,7 +146,7 @@ internal class OpenTypeUiFontData private constructor(
             // The effect field outlines and soft shadows are drawn from (#1061), under the atlas, when it is affordable.
             val effect = EffectFieldLayout.of(font, glyphs, layout.atlasWidth, layout.atlasHeight, MAX_ATLAS_SIZE)
             val atlas = layout.bakeAtlas(glyphs, name)
-            return OpenTypeUiFontData(name, glyphOrderOf(glyphs), layout, atlas, font, chosen, effect, effect?.bake())
+            return OpenTypeUiFontData(name, glyphOrderOf(glyphs), layout, atlas, font, chosen, effect, effect?.bake(glyphs))
         }
     }
 }

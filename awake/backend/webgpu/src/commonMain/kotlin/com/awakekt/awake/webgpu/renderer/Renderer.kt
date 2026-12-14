@@ -573,6 +573,8 @@ class Renderer internal constructor(
     override fun renderToTexture(target: RenderTarget, input: GpuPassInput) =
         gpuPassExecutor.renderToTexture(target, input)
 
+    override fun trimMemory() = performTrimMemory()
+
     private fun pipelineDeclaresSceneDepth(pipeline: RenderPipeline): Boolean =
         pipeline.handle.hasBindingGroup(pipeline.bindingLayout.slot(BindingSemantic.SceneDepth))
 

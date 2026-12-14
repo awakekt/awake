@@ -5,11 +5,13 @@
  */
 package com.awakekt.awake.render.renderer
 
+import com.awakekt.awake.render.pipeline.GpuDeviceClass
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -98,5 +100,21 @@ class DynamicResolutionTest {
         assertEquals(540f, controller.shortEdge)
         assertEquals(0.5f, controller.scaleFor(panel))
         assertEquals(RenderScale.FULL, controller.scaleFor(480), "never upsampled")
+    }
+
+    @Test
+    fun deviceClassPresetsMatchExpectedHardwareTargets() {
+        assertTrue(DynamicResolution.Handhelds.runsOn(GpuDeviceClass.Mobile))
+        assertFalse(DynamicResolution.Handhelds.runsOn(GpuDeviceClass.Integrated))
+        assertFalse(DynamicResolution.Handhelds.runsOn(GpuDeviceClass.Discrete))
+
+        assertTrue(DynamicResolution.Integrated.runsOn(GpuDeviceClass.Integrated))
+        assertFalse(DynamicResolution.Integrated.runsOn(GpuDeviceClass.Mobile))
+        assertFalse(DynamicResolution.Integrated.runsOn(GpuDeviceClass.Discrete))
+
+        assertTrue(DynamicResolution.HandheldsAndIntegrated.runsOn(GpuDeviceClass.Mobile))
+        assertTrue(DynamicResolution.HandheldsAndIntegrated.runsOn(GpuDeviceClass.Integrated))
+        assertFalse(DynamicResolution.HandheldsAndIntegrated.runsOn(GpuDeviceClass.Discrete))
+        assertFalse(DynamicResolution.HandheldsAndIntegrated.runsOn(GpuDeviceClass.Software))
     }
 }

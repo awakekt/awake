@@ -5,10 +5,14 @@
  */
 package com.awakekt.awake.core.text.font
 
+import com.awakekt.awake.core.host.readResourceBytes
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /** A font lets its atlas pixels go once a renderer has uploaded them, and builds the same pixels again when asked (#1619). */
 class ReleaseAtlasPixelsTest {
@@ -45,5 +49,26 @@ class ReleaseAtlasPixelsTest {
         font.releaseAtlasPixels()
 
         assertSame(first, font.atlasPixelsRgba)
+    }
+
+    @Test
+    fun aRuntimeLoadedOpenTypeFontReleasesBackingBuffersAndRebakesIdenticalPixels() = runTest {
+        val bytes = readResourceBytes("fonts/roboto-subset.ttf")
+        val data = OpenTypeUiFontData.load(bytes, "roboto-subset.ttf", " Hg.:?Ä")
+        val font = PackedUiFont(data)
+        assertTrue(data.hasAtlasBytes)
+        assertTrue(data.hasEffectFieldBytes)
+
+        val first = font.atlasPixelsRgba
+        font.releaseAtlasPixels()
+
+        assertFalse(data.hasAtlasBytes, "releaseAtlasPixels must drop OpenTypeUiFontData's CPU atlas")
+        assertFalse(data.hasEffectFieldBytes, "releaseAtlasPixels must drop OpenTypeUiFontData's CPU effect field")
+
+        val again = font.atlasPixelsRgba
+        assertNotSame(first, again)
+        assertContentEquals(first, again)
+        assertTrue(data.hasAtlasBytes)
+        assertTrue(data.hasEffectFieldBytes)
     }
 }

@@ -5,7 +5,9 @@
  */
 package com.awakekt.awake.vulkan.renderer
 
+import com.awakekt.awake.core.text.font.UiFont
 import com.awakekt.awake.render.command.MASK_TARGET_LAYER_COUNT
+import com.awakekt.awake.render.passes2d.DrawRun
 import com.awakekt.awake.render.renderer.RenderScale
 import com.awakekt.awake.vulkan.texture.DepthTarget
 
@@ -46,6 +48,7 @@ internal fun Renderer.performTrimMemory() {
     // uiRunCache is a CPU staging cache read only during drawUi(), never during command recording
     // of uiRuns, so clearing it under memory pressure is always GPU-safe even with live HUD runs.
     uiRunCache.clear()
+    trimUiPipelineCachesAndFontAtlases()
     if (trimInstances) {
         resetDrawPreparersAfterTrim()
     }
@@ -53,4 +56,39 @@ internal fun Renderer.performTrimMemory() {
     graphicsDevice.deviceMemoryAllocator.trimEmptySlabs()
     graphicsDevice.uniformMemoryPool.trimEmptySlabs()
     graphicsDevice.descriptorSetPool.trimEmptyPools()
+}
+
+private fun Renderer.trimUiPipelineCachesAndFontAtlases() {
+    val activeFonts = collectActiveUiFonts()
+    uiRenderPipeline?.trimCaches(activeFonts)
+    offscreenQuadRenderPipeline?.trimCaches(activeFonts)
+    uiGlyphRenderPipeline?.trimCaches(activeFonts)
+    offscreenGlyphRenderPipeline?.trimCaches(activeFonts)
+    uiDecoratedGlyphRenderPipeline?.trimCaches(activeFonts)
+    offscreenDecoratedGlyphRenderPipeline?.trimCaches(activeFonts)
+    uiRoundedQuadRenderPipeline?.trimCaches(activeFonts)
+    offscreenRoundedQuadRenderPipeline?.trimCaches(activeFonts)
+    uiTextureRenderPipelines.values.forEach { it.trimCaches(activeFonts) }
+    offscreenTextureRenderPipelines.values.forEach { it.trimCaches(activeFonts) }
+
+    val iterator = fontAtlases.entries.iterator()
+    while (iterator.hasNext()) {
+        val entry = iterator.next()
+        if (entry.key !in activeFonts) {
+            textureResources.release(entry.value)
+            iterator.remove()
+        }
+    }
+}
+
+private fun Renderer.collectActiveUiFonts(): Set<UiFont> {
+    if (uiRuns.isEmpty()) return emptySet()
+    val fonts = HashSet<UiFont>()
+    for (i in 0 until uiRuns.size) {
+        val run = uiRuns[i]
+        if (run is DrawRun.GlyphRun) {
+            fonts.add(run.font)
+        }
+    }
+    return fonts
 }

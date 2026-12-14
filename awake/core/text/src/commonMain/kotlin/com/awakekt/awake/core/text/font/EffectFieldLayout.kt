@@ -16,8 +16,8 @@ import kotlin.math.min
  * texels past each glyph's ink, shelves [atlasWidth] wide to sit under its atlas. [GlyphField] bakes it, as it bakes
  * the atlas, so the same file gives the same bytes on every target.
  *
- * @param font The font [glyphs] come from, for its em and ascender.
- * @param glyphs The glyphs, in glyph order.
+ * @param font The font glyphs come from, for its em and ascender.
+ * @param glyphs The glyphs, in glyph order, used only to compute tile metrics during construction.
  * @param rects Each glyph's tile rect from its pen origin and line top, in field texels.
  * @param tileXs Each glyph's tile's left edge in the field, margin included.
  * @param tileYs Each glyph's tile's top edge in the field, margin included.
@@ -28,7 +28,7 @@ import kotlin.math.min
 @Suppress("LongParameterList")
 internal class EffectFieldLayout private constructor(
     private val font: OpenTypeFont,
-    private val glyphs: List<FontGlyph>,
+    glyphs: List<FontGlyph>,
     private val rects: IntArray,
     private val tileXs: IntArray,
     private val tileYs: IntArray,
@@ -61,7 +61,7 @@ internal class EffectFieldLayout private constructor(
     }
 
     /** Every glyph's field in its tile, one byte a texel, 0.5 on the outline; texels past the reach stay 0. */
-    fun bake(): ByteArray {
+    fun bake(glyphs: List<FontGlyph>): ByteArray {
         val field = ByteArray(width * height)
         val scale = TEXELS_PER_EM / unitsPerEm
         for (index in glyphs.indices) {
