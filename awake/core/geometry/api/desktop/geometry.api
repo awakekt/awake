@@ -1,3 +1,9 @@
+public final class com/awakekt/awake/core/geometry/BakedMorphGeometry {
+	public fun <init> ([F[F)V
+	public final fun getNormals ()[F
+	public final fun getPositions ()[F
+}
+
 public final class com/awakekt/awake/core/geometry/GpuDataShape : java/lang/Enum {
 	public static final field Float Lcom/awakekt/awake/core/geometry/GpuDataShape;
 	public static final field Mat4 Lcom/awakekt/awake/core/geometry/GpuDataShape;
@@ -295,6 +301,26 @@ public final class com/awakekt/awake/core/geometry/MirrorSide : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/geometry/MirrorSide;
 	public static fun values ()[Lcom/awakekt/awake/core/geometry/MirrorSide;
+}
+
+public final class com/awakekt/awake/core/geometry/MorphTarget {
+	public static final field HASH_PRIME I
+	public static final field VEC3_STRIDE I
+	public fun <init> (Ljava/lang/String;[F[F[F)V
+	public synthetic fun <init> (Ljava/lang/String;[F[F[FILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getNormalDeltas ()[F
+	public final fun getPositionDeltas ()[F
+	public final fun getRegionMask ()[F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/MorphTargetBaker {
+	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/MorphTargetBaker;
+	public final fun bake ([F[FLjava/util/List;Ljava/util/Map;)Lcom/awakekt/awake/core/geometry/BakedMorphGeometry;
+	public final fun bakeInto ([F[FLjava/util/List;Ljava/util/Map;[F[F)V
 }
 
 public final class com/awakekt/awake/core/geometry/NormalizedInt {

@@ -231,6 +231,34 @@ public final class com/awakekt/awake/core/animation/BonePhaseGroup {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/core/animation/BoneProportionOverride {
+	public fun <init> (Ljava/lang/String;Lcom/awakekt/awake/core/animation/BoneScaleAxis;FZ)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/awakekt/awake/core/animation/BoneScaleAxis;FZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+	public final fun component3 ()F
+	public final fun component4 ()Z
+	public final fun copy (Ljava/lang/String;Lcom/awakekt/awake/core/animation/BoneScaleAxis;FZ)Lcom/awakekt/awake/core/animation/BoneProportionOverride;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/BoneProportionOverride;Ljava/lang/String;Lcom/awakekt/awake/core/animation/BoneScaleAxis;FZILjava/lang/Object;)Lcom/awakekt/awake/core/animation/BoneProportionOverride;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAxis ()Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+	public final fun getBoneName ()Ljava/lang/String;
+	public final fun getChildCompensate ()Z
+	public final fun getScale ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/BoneScaleAxis : java/lang/Enum {
+	public static final field Depth Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+	public static final field Height Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+	public static final field Uniform Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+	public static final field Width Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+	public static fun values ()[Lcom/awakekt/awake/core/animation/BoneScaleAxis;
+}
+
 public final class com/awakekt/awake/core/animation/CcdIkConfig {
 	public static final field Companion Lcom/awakekt/awake/core/animation/CcdIkConfig$Companion;
 	public static final field DEFAULT_DAMPING_FACTOR F
@@ -272,6 +300,12 @@ public final class com/awakekt/awake/core/animation/CcdIkSolver {
 	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
 	public final fun solve (Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;F)V
 	public static synthetic fun solve$default (Lcom/awakekt/awake/core/animation/CcdIkSolver;Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/CompactedSkin {
+	public fun <init> (Lcom/awakekt/awake/core/animation/Skin;[I)V
+	public final fun getJointRemap ()[I
+	public final fun getSkin ()Lcom/awakekt/awake/core/animation/Skin;
 }
 
 public final class com/awakekt/awake/core/animation/ContactLocomotionMetrics {
@@ -575,6 +609,26 @@ public final class com/awakekt/awake/core/animation/IkJointConstraint$None : com
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/core/animation/JointTranslationDelta {
+	public fun <init> (Ljava/lang/String;FFFLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;FFFLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;FFFLjava/lang/String;)Lcom/awakekt/awake/core/animation/JointTranslationDelta;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/JointTranslationDelta;Ljava/lang/String;FFFLjava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/JointTranslationDelta;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBoneName ()Ljava/lang/String;
+	public final fun getDx ()F
+	public final fun getDy ()F
+	public final fun getDz ()F
+	public final fun getRegionTag ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/awakekt/awake/core/animation/LandmarkSolveConfig {
 	public fun <init> ()V
 	public fun <init> (FFZZFLjava/lang/Float;FLcom/awakekt/awake/core/math/Vec3f;FF)V
@@ -726,6 +780,21 @@ public final class com/awakekt/awake/core/animation/PoseLandmarkSolver {
 	public final fun getTargetSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
 	public final fun solveFrame (Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;Lcom/awakekt/awake/core/animation/AnimationPose;FLcom/awakekt/awake/core/math/Vec3f;Ljava/lang/Float;)V
 	public static synthetic fun solveFrame$default (Lcom/awakekt/awake/core/animation/PoseLandmarkSolver;Lcom/awakekt/awake/core/animation/HumanoidLandmarkFrame;Lcom/awakekt/awake/core/animation/AnimationPose;FLcom/awakekt/awake/core/math/Vec3f;Ljava/lang/Float;ILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/RefittedRig {
+	public fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;)V
+	public final fun component1 ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun component2 ()Lcom/awakekt/awake/core/animation/Skin;
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;)Lcom/awakekt/awake/core/animation/RefittedRig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/RefittedRig;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RefittedRig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getGlobalBindTransforms ()Ljava/util/List;
+	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun getSkin ()Lcom/awakekt/awake/core/animation/Skin;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/awakekt/awake/core/animation/RetargetConfig {
@@ -1094,6 +1163,14 @@ public final class com/awakekt/awake/core/animation/Skeleton {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/core/animation/SkeletonRefitter {
+	public static final field INSTANCE Lcom/awakekt/awake/core/animation/SkeletonRefitter;
+	public final fun findBoneIndexFlexible (Lcom/awakekt/awake/core/animation/Skeleton;Ljava/lang/String;)I
+	public final fun refit (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;Ljava/util/List;)Lcom/awakekt/awake/core/animation/RefittedRig;
+	public static synthetic fun refit$default (Lcom/awakekt/awake/core/animation/SkeletonRefitter;Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/awakekt/awake/core/animation/RefittedRig;
+	public final fun scaleClips (Ljava/util/Map;Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;)Ljava/util/Map;
+}
+
 public final class com/awakekt/awake/core/animation/Skin {
 	public fun <init> (Ljava/util/List;Ljava/util/List;)V
 	public final fun component1 ()Ljava/util/List;
@@ -1107,6 +1184,16 @@ public final class com/awakekt/awake/core/animation/Skin {
 	public final fun jointTransform ([FILcom/awakekt/awake/core/math/Mat4;)Lcom/awakekt/awake/core/math/Mat4;
 	public static synthetic fun jointTransform$default (Lcom/awakekt/awake/core/animation/Skin;[FILcom/awakekt/awake/core/math/Mat4;ILjava/lang/Object;)Lcom/awakekt/awake/core/math/Mat4;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/SkinCompactor {
+	public static final field DEFAULT_MAX_JOINTS I
+	public static final field INSTANCE Lcom/awakekt/awake/core/animation/SkinCompactor;
+	public final fun buildJointRemap (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/Map;)[I
+	public final fun buildSkinSlotLookup (Lcom/awakekt/awake/core/animation/Skeleton;Lcom/awakekt/awake/core/animation/Skin;)Ljava/util/Map;
+	public final fun compactToMaxJoints (Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;Ljava/util/List;I)Lcom/awakekt/awake/core/animation/CompactedSkin;
+	public static synthetic fun compactToMaxJoints$default (Lcom/awakekt/awake/core/animation/SkinCompactor;Lcom/awakekt/awake/core/animation/Skin;Ljava/util/List;Ljava/util/List;IILjava/lang/Object;)Lcom/awakekt/awake/core/animation/CompactedSkin;
+	public final fun remapJointIndices ([I[I)[I
 }
 
 public final class com/awakekt/awake/core/animation/SkinningMode : java/lang/Enum {
