@@ -406,7 +406,7 @@ class PointerInputDispatcher(
      */
     private fun hitTest(into: MutableList<LayoutNode>, node: LayoutNode, x: Int, y: Int, searchLayers: Boolean): Int {
         hitSteps++
-        if (!node.contains(x, y)) return MISS
+        if (!node.contains(x, y) || !node.inScrollViewports(x, y)) return MISS
         into.add(node)
         val below = descendInto(into, node, x, y, searchLayers)
         return when {
@@ -579,6 +579,21 @@ class PointerInputDispatcher(
             if (linkHolds(scrollDepths[i], x, y)) return true
         }
         return false
+    }
+
+    /**
+     * Whether ([x], [y]) sits inside every scroll viewport clipped on this node.
+     *
+     * A scrollable clips its overflow to its own viewport box (`DrawScope.clipped`), so children
+     * shifted above or below the viewport by `-scrollState.value` must never intercept pointers
+     * aimed at siblings outside the scroll area (such as a tab bar or header directly above it).
+     */
+    private fun LayoutNode.inScrollViewports(x: Int, y: Int): Boolean {
+        for (i in scrollables.indices) {
+            drawBoundsAt(scrollDepths[i], linkBounds)
+            if (!linkBounds.holds(x - absoluteX - linkBounds[0], y - absoluteY - linkBounds[1])) return false
+        }
+        return true
     }
 
     /** Whether this node only watches a pointer at ([x], [y]): a passive link whose own box holds it. */
