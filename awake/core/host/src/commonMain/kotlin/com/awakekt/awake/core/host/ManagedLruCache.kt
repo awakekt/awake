@@ -205,11 +205,11 @@ class ManagedLruCache<K : Any, V : Any>(
         pressureSubscription?.close()
         pressureSubscription = null
         pinCounts.clear()
-        val snapshot = entries.entries.toList()
+        val snapshot = entries.entries.map { it.key to it.value.value }
         entries.clear()
         totalBytes = 0L
-        for (entry in snapshot) {
-            runCatching { onEvict(entry.key, entry.value.value) }.getOrDefault(Unit)
+        for ((key, value) in snapshot) {
+            runCatching { onEvict(key, value) }.getOrDefault(Unit)
         }
     }
 
@@ -218,11 +218,13 @@ class ManagedLruCache<K : Any, V : Any>(
         val iterator = entries.entries.iterator()
         while (iterator.hasNext() && (entries.size > targetEntries || totalBytes > targetBytes)) {
             val oldest = iterator.next()
-            if (isPinned(oldest.key)) continue
+            val key = oldest.key
+            val entry = oldest.value
+            if (isPinned(key)) continue
             iterator.remove()
-            totalBytes = (totalBytes - oldest.value.bytes).coerceAtLeast(0L)
+            totalBytes = (totalBytes - entry.bytes).coerceAtLeast(0L)
             evictionCount += 1L
-            onEvict(oldest.key, oldest.value.value)
+            onEvict(key, entry.value)
         }
     }
 
