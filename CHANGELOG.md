@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-14
+
+### Added
+
+- **Performance, memory lifecycle, and frame-budget utilities across Core and render backends.** Added `FrameWorkBudget`, `ManagedLruCache`, and `SceneResourceScope` to `:awake:core:host`, `GpuUploadBudget` and `DynamicResolution.Integrated` / `HandheldsAndIntegrated` presets to `:awake:engine:render:contract`, opt-in `CompositionTelemetry` (`Composition.telemetry` and `traceCompositionScope`) to `:awake:compose:runtime`, backing atlas and effect-field CPU pixel release to `OpenTypeUiFontData`, and UI font-slot/cache eviction in both Vulkan and WebGPU `Renderer.trimMemory()`.
+
+### Fixed
+
+- **Clipped scroll overflow no longer intercepts sibling clicks.** `PointerInputDispatcher` now gates hit-testing on every `ScrollableNode` viewport rectangle, preventing invisible scrolled-off rows above or below a `verticalScroll` / `horizontalScroll` container from stealing clicks aimed at tab bars, headers, or footers.
+
 ## [0.102.0] - 2026-12-14
 
 ### Added
