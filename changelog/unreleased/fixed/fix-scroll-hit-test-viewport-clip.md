@@ -1,1 +1,0 @@
-- **Clipped scroll overflow no longer intercepts sibling clicks.** `PointerInputDispatcher` now gates hit-testing on every `ScrollableNode` viewport rectangle, preventing invisible scrolled-off rows above or below a `verticalScroll` / `horizontalScroll` container from stealing clicks aimed at tab bars, headers, or footers.
