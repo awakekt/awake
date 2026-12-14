@@ -321,4 +321,38 @@ class ScrollThroughFrameTest {
         assertEquals(inner.maxValue, inner.value, "the inner scroller did not take its available range")
         assertTrue(outer.value > 0, "the wheel remainder never reached the outer scroller")
     }
+
+    @Test
+    fun scrolledOffButtonsDoNotInterceptClicksOnHeaderOrFooterSiblings() {
+        val state = ScrollState(initial = 60)
+        var headerClicks = 0
+        var footerClicks = 0
+        var scrolledRowClicks = 0
+        val host = ComposeHost()
+        val content: context(Composer)
+        () -> Unit = {
+            Column(Modifier.size(100.dp, 200.dp)) {
+                Spacer(Modifier.size(100.dp, 40.dp).clickable { headerClicks++ })
+                Column(Modifier.size(100.dp, 120.dp).verticalScroll(state)) {
+                    repeat(6) {
+                        Spacer(Modifier.size(100.dp, 40.dp).clickable { scrolledRowClicks++ })
+                    }
+                }
+                Spacer(Modifier.size(100.dp, 40.dp).clickable { footerClicks++ })
+            }
+        }
+        host.frame(FrameInput(200, 200), content)
+        // Row 0 is scrolled 60px upward directly behind the header (y = 0..40); clicking the header
+        // must hit the header sibling instead of the invisible clipped row.
+        host.frame(FrameInput(200, 200, pointerX = 50, pointerY = 20, pointerDown = true), content)
+        host.frame(FrameInput(200, 200, pointerX = 50, pointerY = 20, pointerDown = false), content)
+        // Row 5 sits below the scroll viewport behind the footer (y = 160..200); clicking the footer
+        // must hit the footer sibling instead of the invisible clipped row.
+        host.frame(FrameInput(200, 200, pointerX = 50, pointerY = 180, pointerDown = true), content)
+        host.frame(FrameInput(200, 200, pointerX = 50, pointerY = 180, pointerDown = false), content)
+
+        assertEquals(1, headerClicks, "scrolled-off row stole click aimed at header above viewport")
+        assertEquals(1, footerClicks, "scrolled-off row stole click aimed at footer below viewport")
+        assertEquals(0, scrolledRowClicks, "invisible scrolled-off row must not receive clicks outside viewport")
+    }
 }
