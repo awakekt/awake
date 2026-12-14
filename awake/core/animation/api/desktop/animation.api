@@ -1264,6 +1264,97 @@ public final class com/awakekt/awake/core/animation/SplineStretchMode : java/lan
 	public static fun values ()[Lcom/awakekt/awake/core/animation/SplineStretchMode;
 }
 
+public final class com/awakekt/awake/core/animation/SpringBoneSolver {
+	public static final field MAX_STEP_SECONDS F
+	public static final field OPPOSITE_HIGH F
+	public static final field OPPOSITE_LOW F
+	public static final field VEC_FLOATS I
+	public fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;Lcom/awakekt/awake/core/animation/SpringChainConfig;Ljava/util/List;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/animation/Skeleton;Ljava/util/List;Lcom/awakekt/awake/core/animation/SpringChainConfig;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getChain ()Ljava/util/List;
+	public final fun getConfig ()Lcom/awakekt/awake/core/animation/SpringChainConfig;
+	public final fun getSkeleton ()Lcom/awakekt/awake/core/animation/Skeleton;
+	public final fun reset (Lcom/awakekt/awake/core/animation/AnimationPose;)V
+	public final fun setConfig (Lcom/awakekt/awake/core/animation/SpringChainConfig;)V
+	public final fun step (Lcom/awakekt/awake/core/animation/AnimationPose;FFFF)V
+	public static synthetic fun step$default (Lcom/awakekt/awake/core/animation/SpringBoneSolver;Lcom/awakekt/awake/core/animation/AnimationPose;FFFFILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/core/animation/SpringChainConfig {
+	public fun <init> ()V
+	public fun <init> (FFFFFFF)V
+	public synthetic fun <init> (FFFFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun component7 ()F
+	public final fun copy (FFFFFFF)Lcom/awakekt/awake/core/animation/SpringChainConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/SpringChainConfig;FFFFFFFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/SpringChainConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDrag ()F
+	public final fun getGravityX ()F
+	public final fun getGravityY ()F
+	public final fun getGravityZ ()F
+	public final fun getHitRadius ()F
+	public final fun getMaxAngleRad ()F
+	public final fun getStiffness ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/awakekt/awake/core/animation/SpringCollider {
+	public abstract fun getBoneIndex ()I
+	public abstract fun getRadius ()F
+}
+
+public final class com/awakekt/awake/core/animation/SpringCollider$Capsule : com/awakekt/awake/core/animation/SpringCollider {
+	public fun <init> (IFFFFFFF)V
+	public final fun component1 ()I
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun component7 ()F
+	public final fun component8 ()F
+	public final fun copy (IFFFFFFF)Lcom/awakekt/awake/core/animation/SpringCollider$Capsule;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/SpringCollider$Capsule;IFFFFFFFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/SpringCollider$Capsule;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getBoneIndex ()I
+	public final fun getEndX ()F
+	public final fun getEndY ()F
+	public final fun getEndZ ()F
+	public fun getRadius ()F
+	public final fun getStartX ()F
+	public final fun getStartY ()F
+	public final fun getStartZ ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/SpringCollider$Sphere : com/awakekt/awake/core/animation/SpringCollider {
+	public fun <init> (IFFFF)V
+	public synthetic fun <init> (IFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun copy (IFFFF)Lcom/awakekt/awake/core/animation/SpringCollider$Sphere;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/SpringCollider$Sphere;IFFFFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/SpringCollider$Sphere;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getBoneIndex ()I
+	public final fun getOffsetX ()F
+	public final fun getOffsetY ()F
+	public final fun getOffsetZ ()F
+	public fun getRadius ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/awakekt/awake/core/animation/TwistBoneConfig {
 	public fun <init> (IILcom/awakekt/awake/core/math/Vec3f;F)V
 	public synthetic fun <init> (IILcom/awakekt/awake/core/math/Vec3f;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
