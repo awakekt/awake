@@ -1,3 +1,0 @@
-- Added `StrokeBrushRasterizer`, `RgbaCanvas`, `BrushSpec`, `DirtyRect`, and pure-KMP `PngEncoder` to `:awake:core:image` for interactive 2D/3D brush rasterization, mirror symmetry, flood fill, eyedropper sampling, and lossless PNG export.
-- Added `MeshUvRaycaster` and `MeshUvHit` to `:awake:core:geometry` for zero-allocation ray-to-UV triangle intersection on raw buffers and `MeshGeometry`.
-- Added `CpuMeshSkinner` to `:awake:core:animation` for zero-allocation 4-bone LBS vertex evaluation matching `AnimationPose.jointPalette`.

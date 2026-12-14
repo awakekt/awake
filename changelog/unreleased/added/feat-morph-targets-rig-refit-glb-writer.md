@@ -1,1 +1,0 @@
-- Add format-agnostic CPU morph-target baker (`MorphTarget`, `MorphTargetBaker`) in `:awake:core:geometry`, dynamic skeleton refitter and GPU skin compactor (`SkeletonRefitter`, `SkinCompactor`) in `:awake:core:animation`, and glTF 2.0 morph target reader + binary `.glb` writer (`GltfMorphTargetReader`, `GlbWriter`) in `:awake:asset:gltf`.
