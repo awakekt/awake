@@ -238,8 +238,8 @@ class UiRenderPipeline(
     )
 
     /**
-     * Every font drawn through this pipeline, by identity, built on its first draw and kept until
-     * [destroy]. A font no longer drawn keeps its slot; there is no eviction yet.
+     * Every font drawn through this pipeline, by identity, built on its first draw and evicted by
+     * [trimCaches] or [destroy].
      */
     private val fontSlots = HashMap<UiFont, FontSlot>()
     private val sizedFixedSlots = HashMap<Long, SizedFixedSlot>()
@@ -248,6 +248,10 @@ class UiRenderPipeline(
 
     /** How many fonts this pipeline holds a descriptor set for. */
     internal val fontSlotCount: Int get() = fontSlots.size
+
+    /** How many offscreen surface-size cache entries this pipeline holds. */
+    internal val sizedCacheEntryCount: Int
+        get() = sizedFixedSlots.size + sizedFontSlots.size + sizedUniformBuffers.size
 
     private var ownsRenderPass: Boolean = externalRenderPass == null
 
@@ -1341,13 +1345,38 @@ class UiRenderPipeline(
         }
     }
 
-    private fun destroyFontSlotMap(slots: MutableMap<*, FontSlot>) {
-        slots.values.forEach { slot ->
-            VulkanDescriptors.vkDestroyDescriptorPool(device, slot.descriptorPool)
-            VulkanBuffers.vkDestroyBuffer(device, slot.uniformBuffer)
-            VulkanBuffers.vkUnmapMemory(device, slot.uniformMemory)
-            VulkanBuffers.vkFreeMemory(device, slot.uniformMemory)
+    /**
+     * Releases cached font descriptor slots not in [keepFonts] and clears transient offscreen
+     * surface-size caches. Caller must ensure no in-flight command buffer references these slots.
+     */
+    internal fun trimCaches(keepFonts: Set<UiFont> = emptySet()) {
+        val iterator = fontSlots.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in keepFonts) {
+                destroyFontSlot(entry.value)
+                iterator.remove()
+            }
         }
+        destroyFontSlotMap(sizedFontSlots)
+        sizedFixedSlots.values.forEach { slot ->
+            VulkanDescriptors.vkDestroyDescriptorPool(device, slot.descriptorPool)
+            destroyUniformAllocation(slot.uniform)
+        }
+        sizedFixedSlots.clear()
+        sizedUniformBuffers.values.forEach(::destroyUniformAllocation)
+        sizedUniformBuffers.clear()
+    }
+
+    private fun destroyFontSlot(slot: FontSlot) {
+        VulkanDescriptors.vkDestroyDescriptorPool(device, slot.descriptorPool)
+        VulkanBuffers.vkDestroyBuffer(device, slot.uniformBuffer)
+        VulkanBuffers.vkUnmapMemory(device, slot.uniformMemory)
+        VulkanBuffers.vkFreeMemory(device, slot.uniformMemory)
+    }
+
+    private fun destroyFontSlotMap(slots: MutableMap<*, FontSlot>) {
+        slots.values.forEach(::destroyFontSlot)
         slots.clear()
     }
 

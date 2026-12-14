@@ -139,10 +139,16 @@ class UiRenderPipeline(
     }
 
     /**
-     * Every font drawn through this glyph pipeline, by identity: uploaded on its first draw and kept
-     * until [destroy]. A font no longer drawn keeps its atlas; there is no eviction yet.
+     * Every font drawn through this glyph pipeline, by identity: uploaded on its first draw and
+     * evicted by [trimFontBindings] or [destroy].
      */
     internal val fontBindings = HashMap<UiFont, FontBinding>()
+
+    /** How many fonts this pipeline currently holds bindings for. */
+    internal val fontBindingCount: Int get() = fontBindings.size
+
+    /** How many textured material bind groups this pipeline currently caches. */
+    internal val materialBindGroupCount: Int get() = materialBindGroups.size
 
     /**
      * The glyph pipeline whose uploaded atlases this one samples, so the decorated glyph pipeline (#1061) shares the
@@ -374,6 +380,35 @@ private fun UiRenderPipeline.closeBindGroups() {
         it.bindGroup = null
     }
     if (kind == UiPipelineKind.Quad || kind == UiPipelineKind.RoundedQuad) bindGroup.close()
+}
+
+/**
+ * Releases cached font bind groups, uniform buffers, and owned font atlas textures for every font
+ * not in [keepFonts]. A pipeline that borrows atlases via [UiRenderPipeline.atlasSource] must be
+ * trimmed before its source pipeline closes the underlying textures.
+ */
+internal fun UiRenderPipeline.trimFontBindings(keepFonts: Set<UiFont> = emptySet()) {
+    val iterator = fontBindings.entries.iterator()
+    while (iterator.hasNext()) {
+        val entry = iterator.next()
+        if (entry.key !in keepFonts) {
+            val binding = entry.value
+            binding.bindGroup?.close()
+            if (binding.ownsTexture) {
+                binding.view.close()
+                binding.sampler.close()
+                binding.texture.close()
+            }
+            binding.uniforms.close()
+            iterator.remove()
+        }
+    }
+}
+
+/** Closes and clears cached textured-UI material bind groups so stale entries are reclaimed. */
+internal fun UiRenderPipeline.trimMaterialBindGroups() {
+    materialBindGroups.values.forEach(GPUBindGroup::close)
+    materialBindGroups.clear()
 }
 
 /** The `fontInfo` lanes of a uniform block no glyph reads. */

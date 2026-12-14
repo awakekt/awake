@@ -77,6 +77,12 @@ class Composition(
     val causeOwner: Any? get() = reads.causeOwner
 
     /**
+     * Optional recomposition telemetry sink receiving pass metrics and [traceCompositionScope]
+     * samples. Null by default, incurring zero allocations in steady-state passes.
+     */
+    var telemetry: CompositionTelemetry? = null
+
+    /**
      * Runs one root pass of [content] against the retained tree: reuses what matches, creates what is
      * new, drops what this pass no longer declares, and returns the composer it ran with.
      *
@@ -86,6 +92,12 @@ class Composition(
      * stays invalid.
      */
     fun reconcile(content: context(Composer) () -> Unit): Composer {
+        val activeTelemetry = telemetry
+        val passCause = if (activeTelemetry != null) reads.cause else PhaseReadCause.None
+        val startEmitted = composer.emittedNodes
+        val startCreated = composer.createdNodes
+        val startMoved = composer.movedNodes
+        val previousTelemetry = composer.telemetry
         val enclosing = ReadTracking.current
         reads.beginPass()
         // A pass run while a host records what measure read ([PhaseReads]), such as a subcomposition,
@@ -94,6 +106,7 @@ class Composition(
         val ownTracking = reads.tracksChanges
         if (enclosing?.tracksChanges == true) reads.tracksChanges = true
         ReadTracking.current = reads
+        composer.telemetry = activeTelemetry
         var completed = false
         try {
             composer.beginRoot()
@@ -101,9 +114,19 @@ class Composition(
             composer.finishRoot()
             completed = true
         } finally {
+            composer.telemetry = previousTelemetry
             ReadTracking.current = enclosing
             reads.tracksChanges = ownTracking
-            if (!completed) reads.invalid = true
+            if (!completed) {
+                reads.invalid = true
+            } else if (activeTelemetry != null) {
+                activeTelemetry.recordPass(
+                    emittedNodes = composer.emittedNodes - startEmitted,
+                    createdNodes = composer.createdNodes - startCreated,
+                    movedNodes = composer.movedNodes - startMoved,
+                    cause = passCause,
+                )
+            }
         }
         return composer
     }

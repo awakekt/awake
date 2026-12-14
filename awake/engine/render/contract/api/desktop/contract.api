@@ -584,6 +584,41 @@ public final class com/awakekt/awake/render/command/GpuSubPass {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/render/command/GpuUploadBudget {
+	public static final field Companion Lcom/awakekt/awake/render/command/GpuUploadBudget$Companion;
+	public static final field DESKTOP_MAX_BYTES_PER_FRAME J
+	public static final field DESKTOP_MAX_MILLIS_PER_FRAME D
+	public static final field DESKTOP_MAX_UPLOADS_PER_FRAME I
+	public static final field MOBILE_MAX_BYTES_PER_FRAME J
+	public static final field MOBILE_MAX_MILLIS_PER_FRAME D
+	public static final field MOBILE_MAX_UPLOADS_PER_FRAME I
+	public fun <init> ()V
+	public fun <init> (JIDLkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (JIDLkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun beginFrame ()V
+	public final fun canUpload (JZ)Z
+	public static synthetic fun canUpload$default (Lcom/awakekt/awake/render/command/GpuUploadBudget;JZILjava/lang/Object;)Z
+	public final fun getElapsedMillis ()D
+	public final fun getFrameDeferredCount ()I
+	public final fun getFrameUploadCount ()I
+	public final fun getFrameUploadedBytes ()J
+	public final fun getMaxBytesPerFrame ()J
+	public final fun getMaxMillisPerFrame ()D
+	public final fun getMaxUploadsPerFrame ()I
+	public final fun getTotalDeferred ()J
+	public final fun getTotalUploadedBytes ()J
+	public final fun getTotalUploads ()J
+	public final fun recordDeferred ()V
+	public final fun recordUpload (J)V
+	public final fun resetStats ()V
+}
+
+public final class com/awakekt/awake/render/command/GpuUploadBudget$Companion {
+	public final fun desktop ()Lcom/awakekt/awake/render/command/GpuUploadBudget;
+	public final fun mobile ()Lcom/awakekt/awake/render/command/GpuUploadBudget;
+	public final fun unlimited ()Lcom/awakekt/awake/render/command/GpuUploadBudget;
+}
+
 public final class com/awakekt/awake/render/command/GpuUploadLease {
 	public fun <init> (Ljava/lang/Object;JLkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (Ljava/lang/Object;JLkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2225,6 +2260,8 @@ public final class com/awakekt/awake/render/renderer/DynamicResolution {
 
 public final class com/awakekt/awake/render/renderer/DynamicResolution$Companion {
 	public final fun getHandhelds ()Lcom/awakekt/awake/render/renderer/DynamicResolution;
+	public final fun getHandheldsAndIntegrated ()Lcom/awakekt/awake/render/renderer/DynamicResolution;
+	public final fun getIntegrated ()Lcom/awakekt/awake/render/renderer/DynamicResolution;
 }
 
 public final class com/awakekt/awake/render/renderer/DynamicResolutionController {

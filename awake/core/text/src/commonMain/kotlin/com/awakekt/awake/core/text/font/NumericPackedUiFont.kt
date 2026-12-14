@@ -211,11 +211,18 @@ private class NumericStripPage(
     }
     override val atlasWidth: Int get() = maxOf(layout.atlasWidth, effect?.width ?: 0)
     override val atlasHeight: Int get() = layout.atlasHeight + (effect?.height ?: 0)
-    override val atlasPixelsRgba: ByteArray by lazy {
+    private val stripPixels = ReleasableValue {
         val atlas = layout.bakeAtlas(glyphs, name)
-        val field = effect ?: return@lazy atlas
-        EffectFields.stack(atlas, layout.atlasWidth, layout.atlasHeight, field.bake(), field.width, field.height)
+        val field = effect
+        if (field == null) {
+            atlas
+        } else {
+            EffectFields.stack(atlas, layout.atlasWidth, layout.atlasHeight, field.bake(glyphs), field.width, field.height)
+        }
     }
+    override val atlasPixelsRgba: ByteArray get() = stripPixels.get()
+
+    override fun releaseAtlasPixels() = stripPixels.release()
     override val effectFieldRangePx: Float get() = if (effect != null) EffectFieldLayout.RANGE_TEXELS else 0f
     override val pixelGlyphs: PixelGlyphs? get() = null
     override val atlasPages: List<UiFont> = listOf(this)

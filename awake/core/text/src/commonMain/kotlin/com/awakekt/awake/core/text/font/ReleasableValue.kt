@@ -12,9 +12,16 @@ import kotlin.concurrent.Volatile
  * `lazy` that can let its value go. Two threads reading at once may each build it; [build] must give
  * equal values, as a font's atlas pixels are.
  */
-internal class ReleasableValue<T : Any>(private val build: () -> T) {
+internal class ReleasableValue<T : Any>(
+    initial: T?,
+    private val build: () -> T,
+) {
+    constructor(build: () -> T) : this(initial = null, build = build)
+
     @Volatile
-    private var value: T? = null
+    private var value: T? = initial
+
+    internal val isLoaded: Boolean get() = value != null
 
     fun get(): T = value ?: build().also { value = it }
 

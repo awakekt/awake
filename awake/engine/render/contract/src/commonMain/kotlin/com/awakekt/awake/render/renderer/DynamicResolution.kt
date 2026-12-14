@@ -54,6 +54,21 @@ data class DynamicResolution(
          * desktop under Auto keeps the fixed budget it had.
          */
         val Handhelds: DynamicResolution = DynamicResolution(onlyOn = setOf(GpuDeviceClass.Mobile))
+
+        /**
+         * On integrated laptop and desktop GPUs only ([GpuDeviceClass.Integrated]), scaling down
+         * from Auto's ceiling to 540 pixels when fill-rate limited while keeping crisp native UI.
+         */
+        val Integrated: DynamicResolution = DynamicResolution(onlyOn = setOf(GpuDeviceClass.Integrated))
+
+        /**
+         * On both mobile handhelds ([GpuDeviceClass.Mobile]) and integrated GPUs
+         * ([GpuDeviceClass.Integrated]), holding 60 fps while leaving discrete GPUs at full Auto
+         * resolution.
+         */
+        val HandheldsAndIntegrated: DynamicResolution = DynamicResolution(
+            onlyOn = setOf(GpuDeviceClass.Mobile, GpuDeviceClass.Integrated),
+        )
     }
 }
 

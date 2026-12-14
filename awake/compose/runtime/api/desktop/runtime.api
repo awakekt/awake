@@ -19,14 +19,18 @@ public final class com/awakekt/awake/compose/runtime/Composer {
 	public final fun endNode (Lkotlin/jvm/functions/Function0;)V
 	public final fun enterNode ()Ljava/lang/Object;
 	public final fun exitNode (Lcom/awakekt/awake/compose/runtime/Slot;Ljava/lang/Object;)V
+	public final fun getCreatedNodes ()I
 	public final fun getEmittedNodes ()I
 	public final fun getLocals ()Lcom/awakekt/awake/compose/runtime/ProvidedLocals;
 	public final fun getLocalsSnapshot ()Lcom/awakekt/awake/compose/runtime/ProvidedLocals;
+	public final fun getMovedNodes ()I
+	public final fun getTelemetry ()Lcom/awakekt/awake/compose/runtime/CompositionTelemetry;
 	public final fun key (Ljava/lang/Object;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 	public final fun node (Ljava/lang/Object;Lcom/awakekt/awake/compose/runtime/Slot;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)V
 	public static synthetic fun node$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/Object;Lcom/awakekt/awake/compose/runtime/Slot;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V
 	public final fun readRemember (ILjava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 	public final fun remember (Ljava/lang/Object;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
+	public final fun setTelemetry (Lcom/awakekt/awake/compose/runtime/CompositionTelemetry;)V
 	public final fun startGroup (Ljava/lang/Object;)V
 	public final fun startKey (Ljava/lang/Object;)Ljava/lang/Object;
 	public final fun startNode (Ljava/lang/Object;Lcom/awakekt/awake/compose/runtime/Slot;)Ljava/lang/Object;
@@ -49,11 +53,13 @@ public final class com/awakekt/awake/compose/runtime/Composition {
 	public final fun getCauseOwner ()Ljava/lang/Object;
 	public final fun getCauseSource ()Ljava/lang/Object;
 	public final fun getExplains ()Z
+	public final fun getTelemetry ()Lcom/awakekt/awake/compose/runtime/CompositionTelemetry;
 	public final fun getTracksChanges ()Z
 	public final fun invalidate ()V
 	public final fun isInvalid ()Z
 	public final fun reconcile (Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/runtime/Composer;
 	public final fun setExplains (Z)V
+	public final fun setTelemetry (Lcom/awakekt/awake/compose/runtime/CompositionTelemetry;)V
 	public final fun setTracksChanges (Z)V
 	public final fun updateParentLocals (Lcom/awakekt/awake/compose/runtime/ProvidedLocals;)V
 }
@@ -69,6 +75,49 @@ public final class com/awakekt/awake/compose/runtime/CompositionLocalKt {
 	public static final fun compositionLocalOf (Lkotlin/jvm/functions/Function0;)Lcom/awakekt/awake/compose/runtime/CompositionLocal;
 	public static final fun getCurrent (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/runtime/CompositionLocal;)Ljava/lang/Object;
 	public static final fun provides (Lcom/awakekt/awake/compose/runtime/CompositionLocal;Ljava/lang/Object;)Lcom/awakekt/awake/compose/runtime/ProvidedValue;
+}
+
+public final class com/awakekt/awake/compose/runtime/CompositionScopeStat {
+	public fun <init> (Ljava/lang/String;JJJ)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun copy (Ljava/lang/String;JJJ)Lcom/awakekt/awake/compose/runtime/CompositionScopeStat;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/compose/runtime/CompositionScopeStat;Ljava/lang/String;JJJILjava/lang/Object;)Lcom/awakekt/awake/compose/runtime/CompositionScopeStat;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCreatedNodes ()J
+	public final fun getEmittedNodes ()J
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPasses ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/compose/runtime/CompositionTelemetry {
+	public static final field Companion Lcom/awakekt/awake/compose/runtime/CompositionTelemetry$Companion;
+	public static final field DEFAULT_TOP_LIMIT I
+	public fun <init> ()V
+	public final fun getLastPassCreatedNodes ()I
+	public final fun getLastPassEmittedNodes ()I
+	public final fun getLastPassMovedNodes ()I
+	public final fun getPassCount ()J
+	public final fun getTotalCreatedNodes ()J
+	public final fun getTotalEmittedNodes ()J
+	public final fun getTotalMovedNodes ()J
+	public final fun invalidationCount (Lcom/awakekt/awake/compose/runtime/PhaseReadCause;)J
+	public final fun recordScope (Ljava/lang/String;II)V
+	public final fun reset ()V
+	public final fun scopeStat (Ljava/lang/String;)Lcom/awakekt/awake/compose/runtime/CompositionScopeStat;
+	public final fun topScopes (I)Ljava/util/List;
+	public static synthetic fun topScopes$default (Lcom/awakekt/awake/compose/runtime/CompositionTelemetry;IILjava/lang/Object;)Ljava/util/List;
+}
+
+public final class com/awakekt/awake/compose/runtime/CompositionTelemetry$Companion {
+}
+
+public final class com/awakekt/awake/compose/runtime/CompositionTelemetryKt {
+	public static final fun traceCompositionScope (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 }
 
 public final class com/awakekt/awake/compose/runtime/DerivedStateKt {

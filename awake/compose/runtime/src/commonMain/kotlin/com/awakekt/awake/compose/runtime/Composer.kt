@@ -27,6 +27,18 @@ class Composer internal constructor(
     var emittedNodes: Int = 0
         private set
 
+    /** Nodes newly created by every pass so far, excluding reused nodes. */
+    var createdNodes: Int = 0
+        private set
+
+    /** Keyed nodes moved to a new position across every pass so far. */
+    var movedNodes: Int = 0
+        private set
+
+    /** Optional telemetry sink bound by [Composition.reconcile] while active; null incurs no work. */
+    @PublishedApi
+    internal var telemetry: CompositionTelemetry? = null
+
     // One cursor per depth, per slot. Grown once and reused, so composing allocates nothing here.
     private var childCursors = IntArray(INITIAL_DEPTH)
     private var layerCursors = IntArray(INITIAL_DEPTH)
@@ -87,8 +99,14 @@ class Composer internal constructor(
         emittedNodes++
         val existing = findReusable(slot, index, type, key)
         when {
-            existing < 0 -> applier.createAt(slot, index, type, key)
-            existing != index -> applier.moveTo(slot, existing, index)
+            existing < 0 -> {
+                createdNodes++
+                applier.createAt(slot, index, type, key)
+            }
+            existing != index -> {
+                movedNodes++
+                applier.moveTo(slot, existing, index)
+            }
         }
         val instance = applier.nodeAt(slot, index)
         openSlot = slot

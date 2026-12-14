@@ -13,6 +13,7 @@ import com.awakekt.awake.core.math.Lens
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.math.Vec4
+import com.awakekt.awake.core.text.font.UiFonts
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.passes.ScenePassCompiler
 import com.awakekt.awake.render.passes.uniforms.DEFAULT_SCENE_LIGHT
@@ -389,6 +390,35 @@ class VulkanMemoryPoolsAndTrimTest {
             )
             renderer.presentWithoutScene()
             assertFalse(renderer.graphicsDevice.device == 0L)
+        }
+
+    @Test
+    fun trimMemoryEvictsUnusedFontAtlasesAndSlotsAndReuploadsCleanly() =
+        withPresentableUiRenderer(SIZE, FRAMES_IN_FLIGHT) { renderer ->
+            val fontA = UiFonts.bitmap()
+            val fontB = UiFonts.trueSans()
+            val textA = listOf(UiDrawPrimitive.Glyph(4f, 4f, 12f, 12f, 0f, 0f, 1f, 1f, Color.White, font = fontA))
+            val textB = listOf(UiDrawPrimitive.Glyph(4f, 20f, 12f, 12f, 0f, 0f, 1f, 1f, Color.White, font = fontB))
+
+            renderer.drawUi(textA + textB, fontA)
+            renderer.presentWithoutScene()
+
+            val glyphPipeline = requireNotNull(renderer.uiGlyphRenderPipeline)
+            assertEquals(2, renderer.fontAtlases.size, "both drawn fonts should have uploaded atlases")
+            assertEquals(2, glyphPipeline.fontSlotCount, "both drawn fonts should hold descriptor slots")
+
+            val contractRenderer: ContractRenderer = renderer
+            contractRenderer.trimMemory()
+
+            assertEquals(0, renderer.fontAtlases.size, "trimMemory() must evict unused font atlases")
+            assertEquals(0, glyphPipeline.fontSlotCount, "trimMemory() must evict unused font descriptor slots")
+            assertEquals(0, glyphPipeline.sizedCacheEntryCount)
+
+            // Drawing again after trimMemory() re-uploads the active font cleanly without validation errors.
+            renderer.drawUi(textA, fontA)
+            renderer.presentWithoutScene()
+            assertEquals(1, renderer.fontAtlases.size)
+            assertEquals(1, glyphPipeline.fontSlotCount)
         }
 
     @Test

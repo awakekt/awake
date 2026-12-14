@@ -107,6 +107,12 @@ internal interface PackedUiFontData {
     /** The effect field's bytes, one a texel; null when there is none. A font baked at run time hands them over. */
     fun effectFieldBytes(): ByteArray? =
         if (effectAtlasHeight > 0) EffectFields.decode(encodedEffectFieldBase64, effectAtlasWidth, effectAtlasHeight) else null
+
+    /**
+     * Releases any CPU pixel buffers retained by this backing data so they can be rebuilt on demand
+     * if [atlasBytes] or [effectFieldBytes] is requested again.
+     */
+    fun releaseAtlasPixels() {}
 }
 
 /**
@@ -133,8 +139,11 @@ class PackedUiFont internal constructor(
     private val atlasPixels = ReleasableValue(::decodeAtlasPixels)
     override val atlasPixelsRgba: ByteArray get() = atlasPixels.get()
 
-    /** Drops the decoded atlas; [atlasPixelsRgba] decodes it again from the font's data. */
-    override fun releaseAtlasPixels() = atlasPixels.release()
+    /** Drops the decoded atlas and any releasable backing pixel buffers; [atlasPixelsRgba] rebuilds them on demand. */
+    override fun releaseAtlasPixels() {
+        atlasPixels.release()
+        data.releaseAtlasPixels()
+    }
     override val distanceFieldRangePx: Float = data.distanceFieldRangePx
     override val effectFieldRangePx: Float = if (data.effectAtlasHeight > 0) data.effectFieldRangePx else 0f
     override val visibleTopEm: Float by lazy { computeVisibleBand().first }
