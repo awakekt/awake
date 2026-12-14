@@ -217,6 +217,13 @@ public final class com/awakekt/awake/core/image/LayeredImageCompositor {
 	public final fun compositeRgba8 (IILjava/util/List;)[B
 }
 
+public final class com/awakekt/awake/core/image/PngEncoder {
+	public static final field INSTANCE Lcom/awakekt/awake/core/image/PngEncoder;
+	public final fun encode (Lcom/awakekt/awake/core/image/DecodedImage;)[B
+	public final fun encodeRgba8 (II[BZ)[B
+	public static synthetic fun encodeRgba8$default (Lcom/awakekt/awake/core/image/PngEncoder;II[BZILjava/lang/Object;)[B
+}
+
 public final class com/awakekt/awake/core/image/RgbaCanvas {
 	public fun <init> (II[B)V
 	public synthetic fun <init> (II[BILkotlin/jvm/internal/DefaultConstructorMarker;)V
