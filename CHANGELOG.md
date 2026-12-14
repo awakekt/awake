@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.102.0] - 2026-12-14
+
+### Added
+
+- Add multiplatform CPU layered RGBA8 texture compositor (`LayeredImageCompositor`, `ImageLayer`, `BlendMode`) in `:awake:core:image`, parallel-transport procedural 3D spline ribbon builder (`SplineRibbonBuilder`, `RibbonCrossSection`, `RibbonStrandSpec`) in `:awake:core:geometry`, and zero-allocation Verlet spring-bone secondary motion solver with sphere/capsule colliders (`SpringBoneSolver`, `SpringChainConfig`, `SpringCollider`) in `:awake:core:animation`.
+- Add format-agnostic CPU morph-target baker (`MorphTarget`, `MorphTargetBaker`) in `:awake:core:geometry`, dynamic skeleton refitter and GPU skin compactor (`SkeletonRefitter`, `SkinCompactor`) in `:awake:core:animation`, and glTF 2.0 morph target reader + binary `.glb` writer (`GltfMorphTargetReader`, `GlbWriter`) in `:awake:asset:gltf`.
+- Added `StrokeBrushRasterizer`, `RgbaCanvas`, `BrushSpec`, `DirtyRect`, and pure-KMP `PngEncoder` to `:awake:core:image` for interactive 2D/3D brush rasterization, mirror symmetry, flood fill, eyedropper sampling, and lossless PNG export.
+- Added `MeshUvRaycaster` and `MeshUvHit` to `:awake:core:geometry` for zero-allocation ray-to-UV triangle intersection on raw buffers and `MeshGeometry`.
+- Added `CpuMeshSkinner` to `:awake:core:animation` for zero-allocation 4-bone LBS vertex evaluation matching `AnimationPose.jointPalette`.
+
+### Fixed
+
+- Fixed `ShadcnSlider` in `:awake:ui:shadcn` to seek immediately on track press and track absolute pointer position while dragging instead of drifting with relative deltas.
+- **Shader source text takes a tenth of the memory it did in the browser.** `shader-dsl`: WGSL emitted on wasm was kept as the tree of every piece `buildString` appended, about ten times the size of its characters, for as long as its pipeline lived; the emitter now hands back one flat copy. `shaders`: `aslShaderSet { clipSpace -> ... }` gives both backends the same `ShaderStages` when the two emitted sources match, instead of holding two copies of one text.
+
 ## [0.101.0] - 2026-12-13
 
 ### Added

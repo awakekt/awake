@@ -1,1 +1,0 @@
-- Fixed `ShadcnSlider` in `:awake:ui:shadcn` to seek immediately on track press and track absolute pointer position while dragging instead of drifting with relative deltas.
