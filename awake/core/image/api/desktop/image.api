@@ -19,6 +19,44 @@ public final class com/awakekt/awake/core/image/BitmapRgba8Kt {
 	public static final fun toRgba8Bytes (Lcom/awakekt/awake/core/image/Bitmap;)[B
 }
 
+public final class com/awakekt/awake/core/image/BlendMode : java/lang/Enum {
+	public static final field Additive Lcom/awakekt/awake/core/image/BlendMode;
+	public static final field Multiply Lcom/awakekt/awake/core/image/BlendMode;
+	public static final field Normal Lcom/awakekt/awake/core/image/BlendMode;
+	public static final field Overlay Lcom/awakekt/awake/core/image/BlendMode;
+	public static final field Screen Lcom/awakekt/awake/core/image/BlendMode;
+	public static final field SoftLight Lcom/awakekt/awake/core/image/BlendMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/image/BlendMode;
+	public static fun values ()[Lcom/awakekt/awake/core/image/BlendMode;
+}
+
+public final class com/awakekt/awake/core/image/DecalPlacement {
+	public fun <init> (FFFFFFFF)V
+	public synthetic fun <init> (FFFFFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun component7 ()F
+	public final fun component8 ()F
+	public final fun copy (FFFFFFFF)Lcom/awakekt/awake/core/image/DecalPlacement;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/image/DecalPlacement;FFFFFFFFILjava/lang/Object;)Lcom/awakekt/awake/core/image/DecalPlacement;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCenterU ()F
+	public final fun getCenterV ()F
+	public final fun getRotationRad ()F
+	public final fun getScaleU ()F
+	public final fun getScaleV ()F
+	public final fun getTintB ()F
+	public final fun getTintG ()F
+	public final fun getTintR ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class com/awakekt/awake/core/image/DecodedImage : java/lang/AutoCloseable {
 	public fun close ()V
 	public abstract fun getHeight ()I
@@ -43,5 +81,81 @@ public final class com/awakekt/awake/core/image/DefaultBitmap : com/awakekt/awak
 	public fun getHeight ()I
 	public fun getPixels ()[I
 	public fun getWidth ()I
+}
+
+public abstract interface class com/awakekt/awake/core/image/ImageLayer {
+	public abstract fun getBlendMode ()Lcom/awakekt/awake/core/image/BlendMode;
+	public abstract fun getOpacity ()F
+}
+
+public final class com/awakekt/awake/core/image/ImageLayer$BitmapLayer : com/awakekt/awake/core/image/ImageLayer {
+	public static final field Companion Lcom/awakekt/awake/core/image/ImageLayer$BitmapLayer$Companion;
+	public fun <init> (II[BFLcom/awakekt/awake/core/image/BlendMode;FFF)V
+	public synthetic fun <init> (II[BFLcom/awakekt/awake/core/image/BlendMode;FFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getBlendMode ()Lcom/awakekt/awake/core/image/BlendMode;
+	public final fun getHeight ()I
+	public fun getOpacity ()F
+	public final fun getRgba8 ()[B
+	public final fun getTintB ()F
+	public final fun getTintG ()F
+	public final fun getTintR ()F
+	public final fun getWidth ()I
+}
+
+public final class com/awakekt/awake/core/image/ImageLayer$BitmapLayer$Companion {
+	public final fun fromDecoded (Lcom/awakekt/awake/core/image/DecodedImage;FLcom/awakekt/awake/core/image/BlendMode;FFF)Lcom/awakekt/awake/core/image/ImageLayer$BitmapLayer;
+	public static synthetic fun fromDecoded$default (Lcom/awakekt/awake/core/image/ImageLayer$BitmapLayer$Companion;Lcom/awakekt/awake/core/image/DecodedImage;FLcom/awakekt/awake/core/image/BlendMode;FFFILjava/lang/Object;)Lcom/awakekt/awake/core/image/ImageLayer$BitmapLayer;
+}
+
+public final class com/awakekt/awake/core/image/ImageLayer$MaskTintLayer : com/awakekt/awake/core/image/ImageLayer {
+	public fun <init> (II[BFFFFLcom/awakekt/awake/core/image/BlendMode;)V
+	public synthetic fun <init> (II[BFFFFLcom/awakekt/awake/core/image/BlendMode;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getBlendMode ()Lcom/awakekt/awake/core/image/BlendMode;
+	public final fun getHeight ()I
+	public fun getOpacity ()F
+	public final fun getRgba8 ()[B
+	public final fun getTintB ()F
+	public final fun getTintG ()F
+	public final fun getTintR ()F
+	public final fun getWidth ()I
+}
+
+public final class com/awakekt/awake/core/image/ImageLayer$SolidFill : com/awakekt/awake/core/image/ImageLayer {
+	public fun <init> (FFFFFLcom/awakekt/awake/core/image/BlendMode;)V
+	public synthetic fun <init> (FFFFFLcom/awakekt/awake/core/image/BlendMode;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun component6 ()Lcom/awakekt/awake/core/image/BlendMode;
+	public final fun copy (FFFFFLcom/awakekt/awake/core/image/BlendMode;)Lcom/awakekt/awake/core/image/ImageLayer$SolidFill;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/image/ImageLayer$SolidFill;FFFFFLcom/awakekt/awake/core/image/BlendMode;ILjava/lang/Object;)Lcom/awakekt/awake/core/image/ImageLayer$SolidFill;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getA ()F
+	public final fun getB ()F
+	public fun getBlendMode ()Lcom/awakekt/awake/core/image/BlendMode;
+	public final fun getG ()F
+	public fun getOpacity ()F
+	public final fun getR ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/image/ImageLayer$UvDecalLayer : com/awakekt/awake/core/image/ImageLayer {
+	public fun <init> (II[BLcom/awakekt/awake/core/image/DecalPlacement;FLcom/awakekt/awake/core/image/BlendMode;)V
+	public synthetic fun <init> (II[BLcom/awakekt/awake/core/image/DecalPlacement;FLcom/awakekt/awake/core/image/BlendMode;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getBlendMode ()Lcom/awakekt/awake/core/image/BlendMode;
+	public final fun getHeight ()I
+	public fun getOpacity ()F
+	public final fun getPlacement ()Lcom/awakekt/awake/core/image/DecalPlacement;
+	public final fun getRgba8 ()[B
+	public final fun getWidth ()I
+}
+
+public final class com/awakekt/awake/core/image/LayeredImageCompositor {
+	public static final field INSTANCE Lcom/awakekt/awake/core/image/LayeredImageCompositor;
+	public final fun composite (IILjava/util/List;)Lcom/awakekt/awake/core/image/DecodedImage;
+	public final fun compositeRgba8 (IILjava/util/List;)[B
 }
 

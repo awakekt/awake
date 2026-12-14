@@ -4,6 +4,20 @@ public final class com/awakekt/awake/core/geometry/BakedMorphGeometry {
 	public final fun getPositions ()[F
 }
 
+public final class com/awakekt/awake/core/geometry/GeneratedRibbonMesh {
+	public static final field VEC3_STRIDE I
+	public fun <init> ([F[F[F[F[I[I[F)V
+	public final fun getColors ()[F
+	public final fun getIndices ()[I
+	public final fun getJointIndices ()[I
+	public final fun getJointWeights ()[F
+	public final fun getNormals ()[F
+	public final fun getPositions ()[F
+	public final fun getTriangleCount ()I
+	public final fun getUvs ()[F
+	public final fun getVertexCount ()I
+}
+
 public final class com/awakekt/awake/core/geometry/GpuDataShape : java/lang/Enum {
 	public static final field Float Lcom/awakekt/awake/core/geometry/GpuDataShape;
 	public static final field Mat4 Lcom/awakekt/awake/core/geometry/GpuDataShape;
@@ -370,6 +384,77 @@ public final class com/awakekt/awake/core/geometry/QuadSimplifierKt {
 	public static synthetic fun simplifyQuads$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FZLcom/awakekt/awake/core/geometry/MeshQuadrangulator$Config;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/QuadSimplifiedGeometry;
 }
 
+public final class com/awakekt/awake/core/geometry/RibbonColorGradient {
+	public fun <init> ()V
+	public fun <init> (FFFFFF)V
+	public synthetic fun <init> (FFFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun copy (FFFFFF)Lcom/awakekt/awake/core/geometry/RibbonColorGradient;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/RibbonColorGradient;FFFFFFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/RibbonColorGradient;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRootB ()F
+	public final fun getRootG ()F
+	public final fun getRootR ()F
+	public final fun getTipB ()F
+	public final fun getTipG ()F
+	public final fun getTipR ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/RibbonCrossSection : java/lang/Enum {
+	public static final field Diamond Lcom/awakekt/awake/core/geometry/RibbonCrossSection;
+	public static final field Flat Lcom/awakekt/awake/core/geometry/RibbonCrossSection;
+	public static final field Hexagonal Lcom/awakekt/awake/core/geometry/RibbonCrossSection;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/geometry/RibbonCrossSection;
+	public static fun values ()[Lcom/awakekt/awake/core/geometry/RibbonCrossSection;
+}
+
+public final class com/awakekt/awake/core/geometry/RibbonProfile {
+	public fun <init> ()V
+	public fun <init> (FFFFLcom/awakekt/awake/core/geometry/RibbonCrossSection;F)V
+	public synthetic fun <init> (FFFFLcom/awakekt/awake/core/geometry/RibbonCrossSection;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()Lcom/awakekt/awake/core/geometry/RibbonCrossSection;
+	public final fun component6 ()F
+	public final fun copy (FFFFLcom/awakekt/awake/core/geometry/RibbonCrossSection;F)Lcom/awakekt/awake/core/geometry/RibbonProfile;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/RibbonProfile;FFFFLcom/awakekt/awake/core/geometry/RibbonCrossSection;FILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/RibbonProfile;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArchCurve ()F
+	public final fun getCrossSection ()Lcom/awakekt/awake/core/geometry/RibbonCrossSection;
+	public final fun getRootThickness ()F
+	public final fun getRootWidth ()F
+	public final fun getTipThickness ()F
+	public final fun getTipWidth ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/RibbonStrandSpec {
+	public static final field MIN_POINTS I
+	public static final field MIN_SEGMENTS I
+	public static final field VEC3_STRIDE I
+	public fun <init> ([FILcom/awakekt/awake/core/geometry/RibbonProfile;FFLcom/awakekt/awake/core/geometry/RibbonColorGradient;[I)V
+	public synthetic fun <init> ([FILcom/awakekt/awake/core/geometry/RibbonProfile;FFLcom/awakekt/awake/core/geometry/RibbonColorGradient;[IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBoneChain ()[I
+	public final fun getColorGradient ()Lcom/awakekt/awake/core/geometry/RibbonColorGradient;
+	public final fun getControlPoints ()[F
+	public final fun getPointCount ()I
+	public final fun getProfile ()Lcom/awakekt/awake/core/geometry/RibbonProfile;
+	public final fun getRollRad ()F
+	public final fun getSegments ()I
+	public final fun getTwistRad ()F
+}
+
 public final class com/awakekt/awake/core/geometry/SkinWeightMirrorKt {
 	public static final fun auditSkinWeightSymmetry (Lcom/awakekt/awake/core/geometry/MeshGeometry;Ljava/util/Map;F)Lcom/awakekt/awake/core/geometry/SkinWeightSymmetryReport;
 	public static synthetic fun auditSkinWeightSymmetry$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;Ljava/util/Map;FILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/SkinWeightSymmetryReport;
@@ -420,6 +505,12 @@ public final class com/awakekt/awake/core/geometry/SkinWeightTransferKt {
 	public static synthetic fun smoothSkinWeights$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;IFFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
 	public static final fun transferSkinWeights (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/SkinWeightTransferConfig;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
 	public static synthetic fun transferSkinWeights$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/MeshGeometry;Lcom/awakekt/awake/core/geometry/SkinWeightTransferConfig;ILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshGeometry;
+}
+
+public final class com/awakekt/awake/core/geometry/SplineRibbonBuilder {
+	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/SplineRibbonBuilder;
+	public final fun buildCluster (Ljava/util/List;)Lcom/awakekt/awake/core/geometry/GeneratedRibbonMesh;
+	public final fun buildStrand (Lcom/awakekt/awake/core/geometry/RibbonStrandSpec;)Lcom/awakekt/awake/core/geometry/GeneratedRibbonMesh;
 }
 
 public final class com/awakekt/awake/core/geometry/VertexAttribute {
