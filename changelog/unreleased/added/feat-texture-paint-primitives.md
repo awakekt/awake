@@ -1,0 +1,2 @@
+- Added `StrokeBrushRasterizer`, `RgbaCanvas`, `BrushSpec`, and `DirtyRect` to `:awake:core:image` for pure-KMP interactive 2D/3D brush dab rasterization, mirror symmetry, flood fill, and eyedropper sampling.
+- Added `MeshUvRaycaster` and `MeshUvHit` to `:awake:core:geometry` for zero-allocation ray-to-UV triangle intersection on raw buffers and `MeshGeometry`.
