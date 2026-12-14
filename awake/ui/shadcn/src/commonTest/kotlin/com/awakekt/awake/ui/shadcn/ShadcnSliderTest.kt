@@ -9,6 +9,9 @@ import com.awakekt.awake.compose.foundation.layout.ColumnMeasurePolicy
 import com.awakekt.awake.compose.foundation.layout.size
 import com.awakekt.awake.compose.ui.Modifier
 import com.awakekt.awake.compose.ui.graphics.Painter
+import com.awakekt.awake.compose.ui.input.pointer.PointerEvent
+import com.awakekt.awake.compose.ui.input.pointer.PointerEventType
+import com.awakekt.awake.compose.ui.input.pointer.PointerInputDispatcher
 import com.awakekt.awake.compose.ui.layout.composeInto
 import com.awakekt.awake.compose.ui.layout.layoutTree
 import com.awakekt.awake.compose.ui.node.LayoutNode
@@ -201,5 +204,44 @@ class ShadcnSliderTest {
             "the filled range stayed at ${quarter}px when the value went 0.25 -> 0.75 " +
                 "(redrew ${threeQuarters}px), so the bar is frozen while the value moves",
         )
+    }
+
+    @Test
+    fun clickingTrackSeeksImmediatelyAndDraggingTracksAbsolutePointer() {
+        val root = LayoutNode(ColumnMeasurePolicy())
+        var current = 0f
+        var finishedCount = 0
+        fun composeFrame() {
+            composeInto(root) {
+                provideShadcnTheme(theme) {
+                    ShadcnSlider(
+                        value = current,
+                        modifier = Modifier.size(200.dp, 24.dp),
+                        onValueChange = { current = it },
+                        onValueChangeFinished = { finishedCount++ },
+                    )
+                }
+            }
+            root.layoutTree(Constraints.of(0, 400, 0, 400))
+            Painter().paint(root)
+        }
+
+        composeFrame()
+        val dispatcher = PointerInputDispatcher()
+
+        // Press at 75% of the inset 184px track (x = 8 + 184 * 0.75 = 146) seeks immediately on click.
+        dispatcher.dispatch(root, PointerEvent(PointerEventType.Press), 146, 12)
+        composeFrame()
+        assertEquals(0.75f, current, 0.02f, "clicking the track should immediately seek to the pointer position")
+
+        // Drag to 25% of the inset track (x = 8 + 184 * 0.25 = 54) tracks absolute cursor x.
+        dispatcher.dispatch(root, PointerEvent(PointerEventType.Move), 54, 12)
+        composeFrame()
+        assertEquals(0.25f, current, 0.02f, "dragging should track absolute pointer x without drift")
+
+        // Release invokes onValueChangeFinished once.
+        dispatcher.dispatch(root, PointerEvent(PointerEventType.Release), 54, 12)
+        composeFrame()
+        assertEquals(1, finishedCount, "releasing the slider should notify onValueChangeFinished")
     }
 }

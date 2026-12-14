@@ -9,13 +9,13 @@ package com.awakekt.awake.ui.shadcn.components
 
 import com.awakekt.awake.compose.foundation.animation.animateFloat
 import com.awakekt.awake.compose.foundation.focusable
-import com.awakekt.awake.compose.foundation.gestures.draggable
 import com.awakekt.awake.compose.foundation.interaction.InteractionSource
 import com.awakekt.awake.compose.foundation.layout.Spacer
 import com.awakekt.awake.compose.foundation.layout.fillMaxWidth
 import com.awakekt.awake.compose.foundation.layout.heightIn
 import com.awakekt.awake.compose.foundation.style.rememberStyleState
 import com.awakekt.awake.compose.runtime.Composer
+import com.awakekt.awake.compose.runtime.current
 import com.awakekt.awake.compose.runtime.remember
 import com.awakekt.awake.compose.runtime.rememberGroup
 import com.awakekt.awake.compose.ui.Modifier
@@ -30,6 +30,7 @@ import com.awakekt.awake.compose.ui.input.pointer.PointerEventPass
 import com.awakekt.awake.compose.ui.input.pointer.PointerEventType
 import com.awakekt.awake.compose.ui.layout.onSizeChanged
 import com.awakekt.awake.compose.ui.node.PointerInputNode
+import com.awakekt.awake.compose.ui.platform.LocalDensity
 import com.awakekt.awake.compose.ui.unit.Dp
 import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.color.Color
@@ -73,26 +74,30 @@ fun ShadcnSlider(
 ) {
     rememberGroup(ShadcnSliderGroup) {
         val theme = shadcnTheme
+        val density = LocalDensity.current
+        val thumbPx = SliderThumbSize.value * density
         val state = remember { SliderDragState() }
+        state.thumbPx = thumbPx
         state.onValueChangeFinished = onValueChangeFinished
         val interaction = remember { InteractionSource() }
         val styleState = rememberStyleState(interaction, enabled = enabled)
         val focusRingAlpha = animateFloat(if (styleState.isFocused) 1f else 0f)
 
-        // A pointer delta or an arrow-key step arrives during input dispatch, which is before this
-        // build runs, so one that happened is already waiting here. Consuming it now rather than on the
-        // next frame is what keeps the thumb under the pointer (or the keyboard) instead of one frame
-        // behind it.
+        // A pointer press/drag or an arrow-key step arrives during input dispatch, which is before
+        // this build runs, so one that happened is already waiting here. Resolving the absolute
+        // pointer x against the inset track keeps the thumb directly under the pointer on both
+        // click-to-seek presses and continuous drags.
         state.trackRead()
-        val next = if (enabled && state.pendingPx != 0f && state.trackWidthPx > 0f) {
-            val track = ShadcnSliderTrack(0f, state.trackWidthPx)
+        val pendingX = state.pendingXPx
+        val next = if (enabled && pendingX != null && state.slotWidthPx > 0f) {
+            val track = shadcnSliderTrack(0f, state.slotWidthPx, state.thumbPx)
             val moved = shadcnSliderValueAt(
-                pointerX = shadcnSliderFraction(value, min, max) * track.width + state.pendingPx,
+                pointerX = pendingX.toFloat(),
                 track = track,
                 min = min,
                 max = max,
             )
-            state.pendingPx = 0f
+            state.pendingXPx = null
             val snapped = shadcnSliderSnap(moved, min, max, steps)
             onValueChange(snapped)
             snapped
@@ -103,7 +108,7 @@ fun ShadcnSlider(
             onValueChange(snapped)
             snapped
         } else {
-            state.pendingPx = 0f
+            state.pendingXPx = null
             state.pendingKeyDelta = 0f
             value.coerceIn(min, max)
         }
@@ -120,16 +125,24 @@ fun ShadcnSlider(
                 .fillMaxWidth()
                 .heightIn(min = SliderThumbSize)
                 .onSizeChanged { width, _ ->
-                    state.trackWidthPx = shadcnSliderTrack(0f, width.toFloat(), state.thumbPx).width
+                    state.slotWidthPx = width.toFloat()
                 }
-                .draggable(
-                    onDrag = { dx, _ ->
+                .sliderPointerInput(
+                    onPress = { x ->
                         if (enabled) {
-                            state.pendingPx += dx.toFloat()
+                            state.pendingXPx = x
                             state.trackChange()
                         }
                     },
-                    onDragStopped = onValueChangeFinished,
+                    onDrag = { x ->
+                        if (enabled) {
+                            state.pendingXPx = x
+                            state.trackChange()
+                        }
+                    },
+                    onRelease = {
+                        if (enabled) state.onValueChangeFinished()
+                    },
                 )
                 .focusable(enabled = enabled, interactionSource = interaction)
                 .onKeyEvent { handleSliderKey(it, min, max, steps, state) }
@@ -246,7 +259,7 @@ fun ShadcnRangeSlider(
                 .fillMaxWidth()
                 .heightIn(min = SliderThumbSize)
                 .onSizeChanged { width, _ -> state.slotWidthPx = width.toFloat() }
-                .rangeDraggable(
+                .sliderPointerInput(
                     onPress = { x ->
                         if (enabled && state.slotWidthPx > 0f) {
                             val track = shadcnSliderTrack(0f, state.slotWidthPx, state.thumbPx)
@@ -263,6 +276,7 @@ fun ShadcnRangeSlider(
                             state.trackChange()
                         }
                     },
+                    onRelease = {},
                 )
                 // Same reason as ShadcnSlider: the captured fractions change on drag, the size does not.
                 .drawBehind {
@@ -364,9 +378,9 @@ private fun DrawScope.drawSliderThumb(
  * are positional, so four of them in a row is four chances to add a fifth in the wrong place.
  */
 private class SliderDragState : ChangeSource() {
-    var pendingPx: Float = 0f
+    var pendingXPx: Int? = null
     var pendingKeyDelta: Float = 0f
-    var trackWidthPx: Float = 0f
+    var slotWidthPx: Float = 0f
     var thumbPx: Float = 0f
     var onValueChangeFinished: () -> Unit = {}
 }
@@ -406,35 +420,39 @@ private const val DISABLED_ALPHA = 0.5f
 private val ThumbFill = Color.White
 
 /**
- * Reports the absolute local x of a press, then the absolute local x of every move while this node
- * holds the pointer.
- *
- * [Modifier.draggable] only reports deltas, which is right for a single thumb that always moves
- * from wherever it already is. A range slider's press has to pick a thumb first, which needs the
- * press position itself, not a delta from it.
+ * Reports the absolute local x of a press, every move while this node holds pointer capture, and
+ * release once the drag ends. Shared by both [ShadcnSlider] and [ShadcnRangeSlider] so clicking
+ * anywhere on the track immediately jumps the thumb under the pointer and dragging tracks cursor x
+ * without relative drift.
  */
-private fun Modifier.rangeDraggable(onPress: (x: Int) -> Unit, onDrag: (x: Int) -> Unit): Modifier =
-    this then RangeDraggableElement(onPress, onDrag)
+private fun Modifier.sliderPointerInput(
+    onPress: (x: Int) -> Unit,
+    onDrag: (x: Int) -> Unit,
+    onRelease: () -> Unit,
+): Modifier = this then SliderPointerElement(onPress, onDrag, onRelease)
 
-private class RangeDraggableElement(
+private class SliderPointerElement(
     private val onPress: (Int) -> Unit,
     private val onDrag: (Int) -> Unit,
-) : ModifierNodeElement<RangeDraggableNode>() {
-    override fun create(): RangeDraggableNode = RangeDraggableNode()
+    private val onRelease: () -> Unit,
+) : ModifierNodeElement<SliderPointerNode>() {
+    override fun create(): SliderPointerNode = SliderPointerNode()
 
-    override fun update(node: RangeDraggableNode) {
+    override fun update(node: SliderPointerNode) {
         node.onPress = onPress
         node.onDrag = onDrag
+        node.onRelease = onRelease
     }
 
-    override fun toString(): String = "rangeDraggable()"
+    override fun toString(): String = "sliderPointerInput()"
 }
 
-private class RangeDraggableNode :
+private class SliderPointerNode :
     Modifier.Node(),
     PointerInputNode {
     lateinit var onPress: (Int) -> Unit
     lateinit var onDrag: (Int) -> Unit
+    lateinit var onRelease: () -> Unit
 
     override fun onPointerEvent(event: PointerEvent, pass: PointerEventPass) {
         if (pass != PointerEventPass.Main) return
@@ -447,11 +465,15 @@ private class RangeDraggableNode :
                 onDrag(event.x)
                 event.consume()
             }
+            PointerEventType.Release -> if (event.isCaptureHolder) {
+                onRelease()
+                event.consume()
+            }
             else -> Unit
         }
     }
 
-    override fun toString(): String = "rangeDraggable()"
+    override fun toString(): String = "sliderPointerInput()"
 }
 
 /** Keys this component's `remember` slots as one group in its caller's node. */

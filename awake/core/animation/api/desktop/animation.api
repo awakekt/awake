@@ -328,6 +328,12 @@ public final class com/awakekt/awake/core/animation/ContactLocomotionMetrics {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/awakekt/awake/core/animation/CpuMeshSkinner {
+	public static final field INSTANCE Lcom/awakekt/awake/core/animation/CpuMeshSkinner;
+	public final fun skinPositions ([F[I[F[F)[F
+	public final fun skinPositions ([F[I[F[F[F)V
+}
+
 public final class com/awakekt/awake/core/animation/DualQuaternionSkinning {
 	public static final field FLOATS_PER_JOINT I
 	public static final field INSTANCE Lcom/awakekt/awake/core/animation/DualQuaternionSkinning;

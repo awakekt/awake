@@ -31,6 +31,38 @@ public final class com/awakekt/awake/core/image/BlendMode : java/lang/Enum {
 	public static fun values ()[Lcom/awakekt/awake/core/image/BlendMode;
 }
 
+public final class com/awakekt/awake/core/image/BrushMode : java/lang/Enum {
+	public static final field Erase Lcom/awakekt/awake/core/image/BrushMode;
+	public static final field Paint Lcom/awakekt/awake/core/image/BrushMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/core/image/BrushMode;
+	public static fun values ()[Lcom/awakekt/awake/core/image/BrushMode;
+}
+
+public final class com/awakekt/awake/core/image/BrushSpec {
+	public fun <init> (FIFFLcom/awakekt/awake/core/image/BrushMode;Lcom/awakekt/awake/core/image/BlendMode;Z)V
+	public synthetic fun <init> (FIFFLcom/awakekt/awake/core/image/BrushMode;Lcom/awakekt/awake/core/image/BlendMode;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()I
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()Lcom/awakekt/awake/core/image/BrushMode;
+	public final fun component6 ()Lcom/awakekt/awake/core/image/BlendMode;
+	public final fun component7 ()Z
+	public final fun copy (FIFFLcom/awakekt/awake/core/image/BrushMode;Lcom/awakekt/awake/core/image/BlendMode;Z)Lcom/awakekt/awake/core/image/BrushSpec;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/image/BrushSpec;FIFFLcom/awakekt/awake/core/image/BrushMode;Lcom/awakekt/awake/core/image/BlendMode;ZILjava/lang/Object;)Lcom/awakekt/awake/core/image/BrushSpec;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlendMode ()Lcom/awakekt/awake/core/image/BlendMode;
+	public final fun getColorRgb ()I
+	public final fun getHardness ()F
+	public final fun getMirrorX ()Z
+	public final fun getMode ()Lcom/awakekt/awake/core/image/BrushMode;
+	public final fun getOpacity ()F
+	public final fun getRadiusPx ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/awakekt/awake/core/image/DecalPlacement {
 	public fun <init> (FFFFFFFF)V
 	public synthetic fun <init> (FFFFFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -81,6 +113,32 @@ public final class com/awakekt/awake/core/image/DefaultBitmap : com/awakekt/awak
 	public fun getHeight ()I
 	public fun getPixels ()[I
 	public fun getWidth ()I
+}
+
+public final class com/awakekt/awake/core/image/DirtyRect {
+	public static final field Companion Lcom/awakekt/awake/core/image/DirtyRect$Companion;
+	public fun <init> (IIII)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy (IIII)Lcom/awakekt/awake/core/image/DirtyRect;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/image/DirtyRect;IIIIILjava/lang/Object;)Lcom/awakekt/awake/core/image/DirtyRect;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHeight ()I
+	public final fun getMaxX ()I
+	public final fun getMaxY ()I
+	public final fun getMinX ()I
+	public final fun getMinY ()I
+	public final fun getWidth ()I
+	public fun hashCode ()I
+	public final fun isEmpty ()Z
+	public fun toString ()Ljava/lang/String;
+	public final fun union (Lcom/awakekt/awake/core/image/DirtyRect;)Lcom/awakekt/awake/core/image/DirtyRect;
+}
+
+public final class com/awakekt/awake/core/image/DirtyRect$Companion {
+	public final fun getEmpty ()Lcom/awakekt/awake/core/image/DirtyRect;
 }
 
 public abstract interface class com/awakekt/awake/core/image/ImageLayer {
@@ -157,5 +215,37 @@ public final class com/awakekt/awake/core/image/LayeredImageCompositor {
 	public static final field INSTANCE Lcom/awakekt/awake/core/image/LayeredImageCompositor;
 	public final fun composite (IILjava/util/List;)Lcom/awakekt/awake/core/image/DecodedImage;
 	public final fun compositeRgba8 (IILjava/util/List;)[B
+}
+
+public final class com/awakekt/awake/core/image/PngEncoder {
+	public static final field INSTANCE Lcom/awakekt/awake/core/image/PngEncoder;
+	public final fun encode (Lcom/awakekt/awake/core/image/DecodedImage;)[B
+	public final fun encodeRgba8 (II[BZ)[B
+	public static synthetic fun encodeRgba8$default (Lcom/awakekt/awake/core/image/PngEncoder;II[BZILjava/lang/Object;)[B
+}
+
+public final class com/awakekt/awake/core/image/RgbaCanvas {
+	public fun <init> (II[B)V
+	public synthetic fun <init> (II[BILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun asBitmapLayer (FLcom/awakekt/awake/core/image/BlendMode;)Lcom/awakekt/awake/core/image/ImageLayer$BitmapLayer;
+	public static synthetic fun asBitmapLayer$default (Lcom/awakekt/awake/core/image/RgbaCanvas;FLcom/awakekt/awake/core/image/BlendMode;ILjava/lang/Object;)Lcom/awakekt/awake/core/image/ImageLayer$BitmapLayer;
+	public final fun clear ()V
+	public final fun copy ()Lcom/awakekt/awake/core/image/RgbaCanvas;
+	public final fun getHeight ()I
+	public final fun getRgba8 ()[B
+	public final fun getWidth ()I
+	public final fun toDecodedImage ()Lcom/awakekt/awake/core/image/DecodedImage;
+}
+
+public final class com/awakekt/awake/core/image/StrokeBrushRasterizer {
+	public static final field INSTANCE Lcom/awakekt/awake/core/image/StrokeBrushRasterizer;
+	public final fun dab (Lcom/awakekt/awake/core/image/RgbaCanvas;FFLcom/awakekt/awake/core/image/BrushSpec;)Lcom/awakekt/awake/core/image/DirtyRect;
+	public final fun floodFill (Lcom/awakekt/awake/core/image/RgbaCanvas;IIIFF)Lcom/awakekt/awake/core/image/DirtyRect;
+	public static synthetic fun floodFill$default (Lcom/awakekt/awake/core/image/StrokeBrushRasterizer;Lcom/awakekt/awake/core/image/RgbaCanvas;IIIFFILjava/lang/Object;)Lcom/awakekt/awake/core/image/DirtyRect;
+	public final fun sampleArgb (Lcom/awakekt/awake/core/image/RgbaCanvas;II)I
+	public final fun stroke (Lcom/awakekt/awake/core/image/RgbaCanvas;FFFFLcom/awakekt/awake/core/image/BrushSpec;F)Lcom/awakekt/awake/core/image/DirtyRect;
+	public static synthetic fun stroke$default (Lcom/awakekt/awake/core/image/StrokeBrushRasterizer;Lcom/awakekt/awake/core/image/RgbaCanvas;FFFFLcom/awakekt/awake/core/image/BrushSpec;FILjava/lang/Object;)Lcom/awakekt/awake/core/image/DirtyRect;
+	public final fun strokeUv (Lcom/awakekt/awake/core/image/RgbaCanvas;FFFFLcom/awakekt/awake/core/image/BrushSpec;F)Lcom/awakekt/awake/core/image/DirtyRect;
+	public static synthetic fun strokeUv$default (Lcom/awakekt/awake/core/image/StrokeBrushRasterizer;Lcom/awakekt/awake/core/image/RgbaCanvas;FFFFLcom/awakekt/awake/core/image/BrushSpec;FILjava/lang/Object;)Lcom/awakekt/awake/core/image/DirtyRect;
 }
 

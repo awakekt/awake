@@ -300,6 +300,39 @@ public final class com/awakekt/awake/core/geometry/MeshTopologyReportKt {
 	public static synthetic fun auditTopology$default (Lcom/awakekt/awake/core/geometry/MeshGeometry;FILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshTopologyReport;
 }
 
+public final class com/awakekt/awake/core/geometry/MeshUvHit {
+	public fun <init> (IFLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FFFF)V
+	public final fun component1 ()I
+	public final fun component2 ()F
+	public final fun component3 ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun component4 ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun component7 ()F
+	public final fun component8 ()F
+	public final fun copy (IFLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FFFF)Lcom/awakekt/awake/core/geometry/MeshUvHit;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/geometry/MeshUvHit;IFLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FFFFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshUvHit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBaryU ()F
+	public final fun getBaryV ()F
+	public final fun getDistance ()F
+	public final fun getNormal ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getPoint ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getTriangleIndex ()I
+	public final fun getU ()F
+	public final fun getV ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/geometry/MeshUvRaycaster {
+	public static final field INSTANCE Lcom/awakekt/awake/core/geometry/MeshUvRaycaster;
+	public final fun raycast (Lcom/awakekt/awake/core/math/Ray;Lcom/awakekt/awake/core/geometry/MeshGeometry;ZF)Lcom/awakekt/awake/core/geometry/MeshUvHit;
+	public final fun raycast (Lcom/awakekt/awake/core/math/Ray;[F[F[IZF)Lcom/awakekt/awake/core/geometry/MeshUvHit;
+	public static synthetic fun raycast$default (Lcom/awakekt/awake/core/geometry/MeshUvRaycaster;Lcom/awakekt/awake/core/math/Ray;Lcom/awakekt/awake/core/geometry/MeshGeometry;ZFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshUvHit;
+	public static synthetic fun raycast$default (Lcom/awakekt/awake/core/geometry/MeshUvRaycaster;Lcom/awakekt/awake/core/math/Ray;[F[F[IZFILjava/lang/Object;)Lcom/awakekt/awake/core/geometry/MeshUvHit;
+}
+
 public final class com/awakekt/awake/core/geometry/MirrorAxis : java/lang/Enum {
 	public static final field X Lcom/awakekt/awake/core/geometry/MirrorAxis;
 	public static final field Y Lcom/awakekt/awake/core/geometry/MirrorAxis;
