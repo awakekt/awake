@@ -292,6 +292,105 @@ class FocusFromPointerTest {
         assertSame(root.children[2], dispatcher.focusOwner.focused)
         assertEquals(3, root.children.size)
     }
+
+    @Test
+    fun aSecondaryPressOutsideTheFocusedNodeClearsFocusWithoutFocusingTarget() {
+        val first = InteractionSource()
+        val second = InteractionSource()
+        val root = laidOut {
+            Spacer(Modifier.size(20.dp).focusable(interactionSource = first))
+            Spacer(Modifier.size(20.dp).focusable(interactionSource = second))
+        }
+        val dispatcher = PointerInputDispatcher()
+        dispatcher.focusOwner.requestFocus(root, root.children[0])
+
+        dispatcher.dispatch(root, PointerEvent(PointerEventType.SecondaryPress), 5, 25)
+
+        assertFalse(first.isFocused)
+        assertFalse(second.isFocused, "a right-click must not move focus onto the clicked target")
+        assertNull(dispatcher.focusOwner.focused)
+    }
+
+    @Test
+    fun aSecondaryPressInsideTheFocusedNodeKeepsFocus() {
+        val source = InteractionSource()
+        val root = laidOut {
+            Spacer(Modifier.size(40.dp).focusable(interactionSource = source))
+        }
+        val dispatcher = PointerInputDispatcher()
+        dispatcher.focusOwner.requestFocus(root, root.children[0])
+
+        dispatcher.dispatch(root, PointerEvent(PointerEventType.SecondaryPress), 10, 10)
+
+        assertTrue(source.isFocused)
+        assertSame(root.children[0], dispatcher.focusOwner.focused)
+    }
+
+    @Test
+    fun aPressOutsideTheRootBoundsClearsFocus() {
+        val source = InteractionSource()
+        val root = laidOut {
+            Spacer(Modifier.size(20.dp).focusable(interactionSource = source))
+        }
+        val dispatcher = PointerInputDispatcher()
+
+        dispatcher.focusOwner.requestFocus(root, root.children[0])
+        assertFalse(dispatcher.dispatch(root, PointerEvent(PointerEventType.Press), 500, 500))
+        assertFalse(source.isFocused)
+        assertNull(dispatcher.focusOwner.focused)
+
+        dispatcher.focusOwner.requestFocus(root, root.children[0])
+        assertFalse(dispatcher.dispatch(root, PointerEvent(PointerEventType.SecondaryPress), 500, 500))
+        assertFalse(source.isFocused)
+        assertNull(dispatcher.focusOwner.focused)
+    }
+
+    @Test
+    fun aPressOutsideADismissableLayerClearsFocus() {
+        val source = InteractionSource()
+        var dismissals = 0
+        val root = LayoutNode(ColumnMeasurePolicy())
+        composeInto(root) {
+            Spacer(Modifier.size(20.dp).focusable(interactionSource = source))
+            Layer(
+                LayerKind.Popup,
+                modifier = Modifier.size(50.dp),
+                dismissOnOutsideClick = true,
+                onDismissRequest = { dismissals++ },
+                measurePolicy = ColumnMeasurePolicy(),
+            )
+        }
+        root.layoutTree(Constraints.of(0, 300, 0, 300))
+        val dispatcher = PointerInputDispatcher()
+        assertTrue(dispatcher.focusOwner.requestFocus(root, root.children[0]))
+
+        val consumed = dispatcher.dispatch(root, PointerEvent(PointerEventType.Press), 150, 150)
+
+        assertTrue(consumed)
+        assertEquals(1, dismissals)
+        assertFalse(source.isFocused)
+        assertNull(dispatcher.focusOwner.focused)
+    }
+
+    @Test
+    fun aPressOnTheBackdropOutsideAModalClearsFocus() {
+        val source = InteractionSource()
+        val root = LayoutNode(ColumnMeasurePolicy())
+        composeInto(root) {
+            Spacer(Modifier.size(200.dp))
+            Layer(LayerKind.Dialog, modal = true, modifier = Modifier.size(50.dp), measurePolicy = ColumnMeasurePolicy()) {
+                Spacer(Modifier.size(20.dp).focusable(interactionSource = source))
+            }
+        }
+        root.layoutTree(Constraints.of(0, 300, 0, 300))
+        val dispatcher = PointerInputDispatcher()
+        assertTrue(dispatcher.focusOwner.requestFocus(root, root.layers[0].children[0]))
+
+        dispatcher.dispatch(root, PointerEvent(PointerEventType.Press), 150, 150)
+
+        assertFalse(source.isFocused)
+        assertNull(dispatcher.focusOwner.focused)
+    }
 }
 
 class FocusObservationTest {

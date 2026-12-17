@@ -179,6 +179,9 @@ class PointerInputDispatcher(
         val dismissable = root.activeDismissableLayer()
         if (dismissable != null && !dismissable.contains(x, y)) {
             if (event.type == PointerEventType.Press) {
+                // Drop stale focus before invoking onDismissRequest so a handler that explicitly
+                // requests focus for a replacement target is not immediately cleared.
+                focusOwner.clearFocus()
                 dismissable.onDismissRequest?.invoke()
                 event.consume()
                 if (event.pointerId == MOUSE_POINTER) {
@@ -210,7 +213,10 @@ class PointerInputDispatcher(
         // Before the empty-path return: a pointer leaving everything must still un-hover what it left.
         // Only the mouse hovers: a finger has no hover, and one would stay "over" whatever it lifted from.
         if (event.pointerId == MOUSE_POINTER) updateHover(hitRoot, x, y)
-        if (path.isEmpty()) return false
+        if (path.isEmpty()) {
+            updateFocus(root, event, x, y)
+            return false
+        }
 
         deliver(event, x, y, PointerEventPass.Initial, rootFirst = true)
         deliver(event, x, y, PointerEventPass.Main, rootFirst = false)
@@ -247,19 +253,33 @@ class PointerInputDispatcher(
     }
 
     /**
-     * A press moves focus to the innermost focusable under it, or clears focus if there is none.
+     * A primary press moves focus to the innermost focusable under it, or clears focus if there is
+     * none. A secondary press outside the currently focused node clears focus without moving it, so
+     * right-clicking a scene or another panel drops stale focus while right-clicking inside a
+     * focused field (for a context menu) keeps it.
      *
      * Clearing matters as much as setting: clicking away from a text field is how a caret is
-     * dismissed, and a focus that only ever moved forward would leave the field editable from the
-     * keyboard after the user visibly left it.
+     * dismissed, and a focus that only ever moved forward would leave the control receiving keys
+     * after the user visibly left it.
      */
     private fun updateFocus(root: LayoutNode, event: PointerEvent, x: Int, y: Int) {
-        if (event.type != PointerEventType.Press) return
-        for (i in path.indices.reversed()) {
-            // A node on the path may only be held by its box, with its focus target offset away.
-            if (path[i].holdsFocusTarget(x, y)) {
-                if (focusOwner.requestFocus(root, path[i])) return
+        when (event.type) {
+            PointerEventType.Press -> {
+                for (i in path.indices.reversed()) {
+                    // A node on the path may only be held by its box, with its focus target offset away.
+                    if (path[i].holdsFocusTarget(x, y) && focusOwner.requestFocus(root, path[i])) return
+                }
+                focusOwner.clearFocus()
             }
+            PointerEventType.SecondaryPress -> clearFocusIfOutside(x, y)
+            else -> Unit
+        }
+    }
+
+    private fun clearFocusIfOutside(x: Int, y: Int) {
+        val focused = focusOwner.focused ?: return
+        for (i in path.indices) {
+            if (path[i] === focused && focused.holdsFocusTarget(x, y)) return
         }
         focusOwner.clearFocus()
     }
