@@ -14,6 +14,8 @@ import com.awakekt.awake.compose.ui.focus.focusRequester
 import com.awakekt.awake.compose.ui.focus.focusTarget
 import com.awakekt.awake.compose.ui.input.key.KeyEvent
 import com.awakekt.awake.compose.ui.input.key.KeyEventType
+import com.awakekt.awake.compose.ui.layout.Layer
+import com.awakekt.awake.compose.ui.layout.LayerKind
 import com.awakekt.awake.compose.ui.layout.Layout
 import com.awakekt.awake.compose.ui.layout.MeasurePolicy
 import com.awakekt.awake.compose.ui.platform.ComposeHost
@@ -22,6 +24,8 @@ import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.input.Key
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SpatialFocusTest {
@@ -114,6 +118,59 @@ class SpatialFocusTest {
         host.frame(FrameInput(viewportWidth = 200, viewportHeight = 200, keyEvents = listOf(downEvent)), content)
 
         assertEquals(b2, host.focusOwner.focused)
+        assertTrue(downEvent.isConsumed)
+    }
+
+    @Test
+    fun arrowKeysDoNotGrabFocusWhenNothingIsFocusedAndNoModalIsOpen() {
+        val host = ComposeHost(density = 1f)
+        val content: context(Composer)
+        () -> Unit = {
+            Layout(
+                nodeType = "grid",
+                modifier = Modifier,
+                measurePolicy = gridPolicy,
+                content = {
+                    Layout(nodeType = "b0", modifier = Modifier.size(50.dp).focusTarget(), measurePolicy = gridPolicy)
+                    Layout(nodeType = "b1", modifier = Modifier.size(50.dp).focusTarget(), measurePolicy = gridPolicy)
+                },
+            )
+        }
+
+        host.frame(FrameInput(viewportWidth = 200, viewportHeight = 200), content)
+        val b0 = host.root.children[0].children[0]
+
+        for (key in listOf(Key.ArrowUp, Key.ArrowDown, Key.ArrowLeft, Key.ArrowRight)) {
+            val event = KeyEvent(key, KeyEventType.Down)
+            host.frame(FrameInput(viewportWidth = 200, viewportHeight = 200, keyEvents = listOf(event)), content)
+            assertNull(host.focusOwner.focused, "$key must not grab focus when nothing is focused")
+            assertFalse(event.isConsumed, "$key must remain unconsumed when nothing is focused")
+        }
+
+        val tabEvent = KeyEvent(Key.Tab, KeyEventType.Down)
+        host.frame(FrameInput(viewportWidth = 200, viewportHeight = 200, keyEvents = listOf(tabEvent)), content)
+        assertEquals(b0, host.focusOwner.focused, "Tab still enters the focus ring")
+        assertTrue(tabEvent.isConsumed)
+    }
+
+    @Test
+    fun arrowKeysEnterFocusRingWhenAModalLayerIsOpen() {
+        val host = ComposeHost(density = 1f)
+        val content: context(Composer)
+        () -> Unit = {
+            Layout(nodeType = "bg", modifier = Modifier.size(50.dp).focusTarget(), measurePolicy = gridPolicy)
+            Layer(LayerKind.Dialog, modal = true, measurePolicy = gridPolicy) {
+                Layout(nodeType = "ok", modifier = Modifier.size(50.dp).focusTarget(), measurePolicy = gridPolicy)
+            }
+        }
+
+        host.frame(FrameInput(viewportWidth = 200, viewportHeight = 200), content)
+        val modalButton = host.root.layers[0].children[0]
+
+        val downEvent = KeyEvent(Key.ArrowDown, KeyEventType.Down)
+        host.frame(FrameInput(viewportWidth = 200, viewportHeight = 200, keyEvents = listOf(downEvent)), content)
+
+        assertEquals(modalButton, host.focusOwner.focused)
         assertTrue(downEvent.isConsumed)
     }
 

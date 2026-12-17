@@ -8,6 +8,7 @@ package com.awakekt.awake.compose.ui.input.key
 import com.awakekt.awake.compose.ui.focus.FocusDirection
 import com.awakekt.awake.compose.ui.focus.FocusOwner
 import com.awakekt.awake.compose.ui.node.LayoutNode
+import com.awakekt.awake.compose.ui.node.activeModalLayer
 import com.awakekt.awake.core.input.Key
 
 /**
@@ -50,20 +51,28 @@ class KeyInputDispatcher(private val focusOwner: FocusOwner) {
      * Lives here rather than in a modifier because there is nothing sensible for a widget to declare
      * it on: the ring belongs to the frame, not to any node in it. Runs only after dispatch, so a
      * node that wants Tab or arrows for itself -- a text editor moving a caret -- consumes it and wins.
+     *
+     * Tab and Shift+Tab always enter the focus ring; arrow keys only traverse when a node is already
+     * focused or a modal layer is open, so idle arrow presses do not pull focus onto an overlay control.
+     * Callers driving directional focus from nothing focused (such as a gamepad) can call
+     * [FocusOwner.moveFocus] directly.
      */
     fun handleFocusTraversal(root: LayoutNode, event: KeyEvent): Boolean {
         if (event.isConsumed || event.type != KeyEventType.Down) return false
-        val direction = when (event.key) {
-            Key.Tab -> if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next
-            Key.ArrowUp -> FocusDirection.Up
-            Key.ArrowDown -> FocusDirection.Down
-            Key.ArrowLeft -> FocusDirection.Left
-            Key.ArrowRight -> FocusDirection.Right
-            else -> return false
-        }
+        val allowSpatial = focusOwner.focused != null || root.activeModalLayer() != null
+        val direction = traversalDirection(event, allowSpatial) ?: return false
         val moved = focusOwner.moveFocus(root, direction)
         if (moved) event.consume()
         return moved
+    }
+
+    private fun traversalDirection(event: KeyEvent, allowSpatial: Boolean): FocusDirection? = when (event.key) {
+        Key.Tab -> if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next
+        Key.ArrowUp -> FocusDirection.Up.takeIf { allowSpatial }
+        Key.ArrowDown -> FocusDirection.Down.takeIf { allowSpatial }
+        Key.ArrowLeft -> FocusDirection.Left.takeIf { allowSpatial }
+        Key.ArrowRight -> FocusDirection.Right.takeIf { allowSpatial }
+        else -> null
     }
 
     private fun deliver(node: LayoutNode, event: KeyEvent, pass: KeyEventPass) {
