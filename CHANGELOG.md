@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.103.1] - 2026-12-17
+
+### Fixed
+
+- **Clear stale Compose UI focus on outside presses and stop idle arrow keys from grabbing focus.** `PointerInputDispatcher` now clears focus on primary and secondary presses outside the hit root (such as outside viewport or modal bounds), on secondary presses outside the currently focused node (while preserving focus when right-clicking inside it), and on primary presses that dismiss a `dismissOnOutsideClick` layer. `KeyInputDispatcher.handleFocusTraversal` now moves focus on arrow keys only when a node is already focused or a modal layer is open, leaving `Tab` / `Shift+Tab` and explicit `FocusOwner.moveFocus` entry unchanged.
+
 ## [0.103.0] - 2026-12-14
 
 ### Added
