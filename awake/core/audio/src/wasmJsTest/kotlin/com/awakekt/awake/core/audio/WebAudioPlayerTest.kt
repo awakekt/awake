@@ -172,6 +172,43 @@ class WebAudioPlayerTest {
         assertFalse(player.playMusicStream(MusicStreamSource.FilePath("bgm/town.mp3", "bgm/town.mp3")))
     }
 
+    @Test
+    fun stereoCenterSkipsPannerUntilPannedAndCachesBuffersWithoutHashingDuplicates() = runTest {
+        val context = offlineContext()
+        val player = WebAudioPlayer(context)
+        val stereo = pcm(16384, -8192, 16384, -8192).copy(channels = 2)
+        val handle = assertNotNull(player.playSound(stereo, volume = 1f, pan = 0f, loop = true))
+        assertEquals(1, player.cachedBufferCount)
+        // Playing the exact same AudioClip reuses the single cached buffer.
+        player.playSound(stereo, volume = 0.5f, pan = 0f)
+        assertEquals(1, player.cachedBufferCount)
+        // A distinct AudioClip instance with the same id and identical PCM also hits the cache.
+        val sameBytes = stereo.copy(pcmBytes = stereo.pcmBytes.copyOf())
+        player.playSound(sameBytes, volume = 0.5f, pan = 0f)
+        assertEquals(1, player.cachedBufferCount)
+        // A distinct payload under the same id keeps its own buffer.
+        player.playSound(pcm(-16384, 8192).copy(channels = 2), volume = 0f, pan = 0f)
+        assertEquals(2, player.cachedBufferCount)
+        // Panning an initially center-panned stereo loop attaches the panner cleanly.
+        handle.update(volume = 0.5f, pan = -1f)
+        val output = renderAudio(context).await<JsAny>()
+        assertTrue(sampleAt(output, 0, 100) > 0.0, "left channel should render after panning left")
+        assertEquals(0.0, sampleAt(output, 1, 100), 0.00001, "right channel should be silent when panned hard left")
+        player.dispose()
+        assertEquals(0, player.cachedBufferCount)
+    }
+
+    @Test
+    fun bufferCacheEvictsLeastRecentlyUsedEntriesPastLimit() {
+        val player = WebAudioPlayer(offlineContext())
+        repeat(160) { index ->
+            val clip = pcm(index - 80).copy(id = "sfx-$index")
+            assertNotNull(player.playSound(clip, volume = 0f))
+        }
+        assertEquals(128, player.cachedBufferCount, "WebAudioPlayer must bound retained decoded AudioBuffers")
+        player.dispose()
+    }
+
     private fun pcm(vararg samples: Int): AudioClip = AudioClip(
         id = "browser-pcm",
         name = "Browser PCM",

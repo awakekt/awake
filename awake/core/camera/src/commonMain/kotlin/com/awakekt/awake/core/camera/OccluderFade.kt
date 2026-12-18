@@ -63,6 +63,10 @@ class OccluderFader<K : Any>(private val onReleased: (K) -> Unit = {}) {
      * the last step, toward `1` otherwise. Forgets, and releases, any that reached `1` unreported.
      */
     fun step(settings: OccluderFade, delta: Float) {
+        if (opacities.isEmpty()) {
+            blockingNow.clear()
+            return
+        }
         for (entry in opacities.entries) {
             val target = if (entry.key in blockingNow) settings.opacity else 1f
             val eased = damp(entry.value, target, settings.fadeSeconds, delta)
@@ -87,6 +91,10 @@ class OccluderFader<K : Any>(private val onReleased: (K) -> Unit = {}) {
 
     /** Releases every occluder at once, as when fading is turned off. */
     fun clear() {
+        if (opacities.isEmpty()) {
+            blockingNow.clear()
+            return
+        }
         val all = opacities.keys.toList()
         opacities.clear()
         blockingNow.clear()
