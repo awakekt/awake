@@ -3,11 +3,16 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+@file:OptIn(UnsafeWasmMemoryApi::class, ExperimentalWasmJsInterop::class, ExperimentalWasmInterop::class)
 
 package com.awakekt.awake.core.audio
 
+import kotlin.js.ExperimentalWasmJsInterop
 import kotlin.js.JsAny
+import kotlin.wasm.ExperimentalWasmInterop
+import kotlin.wasm.unsafe.UnsafeWasmMemoryApi
+import kotlin.wasm.unsafe.wasmMemory
+import kotlin.wasm.unsafe.withScopedMemoryAllocator
 
 /**
  * Browser audio playback through Web Audio (mono/stereo signed 16-bit little-endian PCM) and a
@@ -35,7 +40,7 @@ class WebAudioPlayer internal constructor(
     private val graph = createAudioGraph(context, output)
     private val musicController = getOrCreateSharedMusicController(env)
     private val unlock = if (ownsContext) installAudioUnlock(context, env, musicController) else null
-    private val buffers = mutableMapOf<AudioClip, JsAny>()
+    private val buffers = WebAudioBufferCache(MAX_CACHED_BUFFERS)
     private val sounds = mutableSetOf<WebSoundHandle>()
     private var music: WebSoundHandle? = null
     private var musicStream: WebMusicStreamHandle? = null
@@ -44,20 +49,26 @@ class WebAudioPlayer internal constructor(
 
     override var masterVolume: Float = 1f
         set(value) {
-            field = value.coerceIn(0f, 1f)
+            val clamped = value.coerceIn(0f, 1f)
+            if (clamped == field) return
+            field = clamped
             setAudioGain(graph.master, field)
             updateMusicStreamVolume()
         }
 
     override var sfxVolume: Float = 1f
         set(value) {
-            field = value.coerceIn(0f, 1f)
+            val clamped = value.coerceIn(0f, 1f)
+            if (clamped == field) return
+            field = clamped
             setAudioGain(graph.sfx, field)
         }
 
     override var musicVolume: Float = 0.6f
         set(value) {
-            field = value.coerceIn(0f, 1f)
+            val clamped = value.coerceIn(0f, 1f)
+            if (clamped == field) return
+            field = clamped
             setAudioGain(graph.music, field)
             updateMusicStreamVolume()
         }
@@ -121,6 +132,9 @@ class WebAudioPlayer internal constructor(
         return sound
     }
 
+    /** Number of decoded Web Audio buffers currently retained (for tests). */
+    internal val cachedBufferCount: Int get() = buffers.size
+
     private inner class WebSoundHandle(buffer: JsAny, bus: JsAny, volume: Float, pan: Float, loop: Boolean) : SoundHandle {
         private val voice = startAudioVoice(context, buffer, bus, volume.coerceIn(0f, 1f), pan.coerceIn(-1f, 1f), loop) {
             sounds.remove(this)
@@ -143,9 +157,95 @@ private fun AudioClip.supportsWebAudio(): Boolean =
         pcmBytes.isNotEmpty() &&
         pcmBytes.size % (channels * 2) == 0
 
-private fun createPcmBuffer(context: JsAny, clip: AudioClip): JsAny =
-    createAudioBuffer(context, clip.channels, clip.pcmBytes.size / (clip.channels * 2), clip.sampleRate) { frame, channel ->
-        val offset = (frame * clip.channels + channel) * 2
-        val sample = (clip.pcmBytes[offset].toInt() and 0xFF) or (clip.pcmBytes[offset + 1].toInt() shl 8)
-        sample.toShort().toDouble() / 32768.0
+private fun createPcmBuffer(context: JsAny, clip: AudioClip): JsAny = withScopedMemoryAllocator { allocator ->
+    val bytes = clip.pcmBytes
+    val base = allocator.allocate(bytes.size)
+    storeBytesToLinearMemory(base, bytes)
+    createPcm16AudioBuffer(
+        wasmMemory,
+        base.address.toInt(),
+        context,
+        clip.channels,
+        bytes.size / (clip.channels * 2),
+        clip.sampleRate,
+    )
+}
+
+/**
+ * Bounded LRU cache mapping [AudioClip] to decoded Web Audio `AudioBuffer` handles keyed by
+ * `clip.id` with an `O(1)` reference-identity fast path, avoiding `AudioClip.hashCode()` (which
+ * hashes the entire uncompressed `pcmBytes` array) on every repeated [WebAudioPlayer.playSound].
+ */
+private class WebAudioBufferCache(private val maxEntries: Int) {
+    private class Entry(var clip: AudioClip, val buffer: JsAny)
+
+    private val byId = HashMap<String, ArrayList<Entry>>()
+    private val lru = LinkedHashSet<Entry>()
+
+    val size: Int get() = lru.size
+
+    inline fun getOrPut(clip: AudioClip, create: () -> JsAny): JsAny {
+        find(clip)?.let { return it }
+        val buffer = create()
+        insert(clip, buffer)
+        return buffer
     }
+
+    fun find(clip: AudioClip): JsAny? {
+        val bucket = byId[clip.id] ?: return null
+        var hit: Entry? = null
+        for (i in bucket.indices) {
+            val entry = bucket[i]
+            if (entry.clip === clip) {
+                hit = entry
+                break
+            }
+        }
+        if (hit == null) {
+            for (i in bucket.indices) {
+                val entry = bucket[i]
+                if (samePcm(entry.clip, clip)) {
+                    entry.clip = clip
+                    hit = entry
+                    break
+                }
+            }
+        }
+        if (hit != null) touch(hit)
+        return hit?.buffer
+    }
+
+    fun insert(clip: AudioClip, buffer: JsAny) {
+        val entry = Entry(clip, buffer)
+        val bucket = byId.getOrPut(clip.id) { ArrayList(1) }
+        bucket.add(entry)
+        lru.add(entry)
+        while (lru.size > maxEntries) evictOldest()
+    }
+
+    fun clear() {
+        byId.clear()
+        lru.clear()
+    }
+
+    private fun touch(entry: Entry) {
+        lru.remove(entry)
+        lru.add(entry)
+    }
+
+    private fun evictOldest() {
+        val oldest = lru.iterator().next()
+        lru.remove(oldest)
+        val id = oldest.clip.id
+        val bucket = byId[id] ?: return
+        bucket.remove(oldest)
+        if (bucket.isEmpty()) byId.remove(id)
+    }
+
+    private fun samePcm(a: AudioClip, b: AudioClip): Boolean {
+        val sameFormat = a.sampleRate == b.sampleRate && a.channels == b.channels && a.bitsPerSample == b.bitsPerSample
+        return sameFormat && a.pcmBytes.size == b.pcmBytes.size && a.pcmBytes.contentEquals(b.pcmBytes)
+    }
+}
+
+private const val MAX_CACHED_BUFFERS = 128

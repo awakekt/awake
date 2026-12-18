@@ -40,29 +40,69 @@ internal external fun disconnectAudioGraph(graph: WebAudioGraph)
 
 @JsFun(
     """
-(context, channels, frames, rate, sample) => {
+(memory, byteOffset, context, channels, frames, rate) => {
     const buffer = context.createBuffer(channels, frames, rate);
-    for (let channel = 0; channel < channels; channel++) {
-        const data = buffer.getChannelData(channel);
-        for (let frame = 0; frame < frames; frame++) data[frame] = sample(frame, channel);
+    const totalSamples = frames * channels;
+    const inv = 1 / 32768;
+    if ((byteOffset & 1) === 0) {
+        const pcm = new Int16Array(memory.buffer, byteOffset, totalSamples);
+        if (channels === 1) {
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < frames; i++) data[i] = pcm[i] * inv;
+        } else {
+            const left = buffer.getChannelData(0);
+            const right = buffer.getChannelData(1);
+            for (let i = 0, s = 0; i < frames; i++, s += 2) {
+                left[i] = pcm[s] * inv;
+                right[i] = pcm[s + 1] * inv;
+            }
+        }
+    } else {
+        const view = new DataView(memory.buffer, byteOffset, totalSamples * 2);
+        for (let channel = 0; channel < channels; channel++) {
+            const data = buffer.getChannelData(channel);
+            for (let frame = 0; frame < frames; frame++) {
+                data[frame] = view.getInt16((frame * channels + channel) * 2, true) * inv;
+            }
+        }
     }
     return buffer;
 }
 """,
 )
-internal external fun createAudioBuffer(context: JsAny, channels: Int, frames: Int, rate: Int, sample: (Int, Int) -> Double): JsAny
+// Transfers a linear-memory PCM16 slice directly into one AudioBuffer without per-sample interop.
+@Suppress("LongParameterList")
+internal external fun createPcm16AudioBuffer(
+    memory: JsAny,
+    byteOffset: Int,
+    context: JsAny,
+    channels: Int,
+    frames: Int,
+    rate: Int,
+): JsAny
 
 @JsFun(
     """
 (context, buffer, bus, volume, pan, loop, onEnded) => {
-    const source = context.createBufferSource(), gain = context.createGain(), panner = context.createStereoPanner();
-    source.buffer = buffer; source.loop = loop; gain.gain.value = volume; panner.pan.value = pan;
-    source.connect(gain); gain.connect(panner); panner.connect(bus);
-    const voice = { source, gain, panner, playing: true };
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = buffer; source.loop = loop; gain.gain.value = volume;
+    source.connect(gain);
+    // Stereo input at center pan (0) is unity through StereoPannerNode;
+    // mono input still applies equal-power 1/sqrt(2) gain, so keep the panner.
+    const needPanner = pan !== 0 || buffer.numberOfChannels !== 2;
+    const panner = needPanner ? context.createStereoPanner() : null;
+    if (panner) {
+        panner.pan.value = pan;
+        gain.connect(panner); panner.connect(bus);
+    } else {
+        gain.connect(bus);
+    }
+    const voice = { context, bus, source, gain, panner, playing: true };
     voice.finish = () => {
         if (!voice.playing) return;
         voice.playing = false;
-        source.disconnect(); gain.disconnect(); panner.disconnect();
+        source.disconnect(); gain.disconnect();
+        if (voice.panner) voice.panner.disconnect();
         onEnded();
     };
     source.onended = voice.finish;
@@ -86,7 +126,16 @@ internal external fun startAudioVoice(
     """
 (voice, volume, pan) => {
     if (!voice.playing) return;
-    voice.gain.gain.value = volume; voice.panner.pan.value = pan;
+    voice.gain.gain.value = volume;
+    if (!voice.panner) {
+        if (pan === 0) return;
+        const panner = voice.context.createStereoPanner();
+        voice.gain.disconnect(voice.bus);
+        voice.gain.connect(panner);
+        panner.connect(voice.bus);
+        voice.panner = panner;
+    }
+    voice.panner.pan.value = pan;
 }
 """,
 )

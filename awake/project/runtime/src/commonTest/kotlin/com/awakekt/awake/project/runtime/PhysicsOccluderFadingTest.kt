@@ -12,8 +12,10 @@ import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.ecs.Entity
 import com.awakekt.awake.ecs.World
 import com.awakekt.awake.physics.BoxShape
+import com.awakekt.awake.physics.CollisionLayer
 import com.awakekt.awake.physics.MotionType
 import com.awakekt.awake.physics.PhysicsWorld
+import com.awakekt.awake.physics.RaycastHit
 import com.awakekt.awake.physics.jolt.createJoltPhysicsWorld
 import com.awakekt.awake.render.material.Material
 import com.awakekt.awake.render.mesh.Mesh
@@ -97,6 +99,49 @@ class PhysicsOccluderFadingTest {
             assertEquals(0, fading.occluders)
         } finally {
             physics.destroy()
+        }
+    }
+
+    @Test
+    fun stationaryCameraSkipsRedundantRaycastsAndStillReactsImmediatelyToMovement() = runTest {
+        val realPhysics = createJoltPhysicsWorld()
+        var raycasts = 0
+        val countingPhysics = object : PhysicsWorld by realPhysics {
+            override fun raycast(
+                origin: Vec3f,
+                direction: Vec3f,
+                maxDistance: Float,
+                onlyLayer: CollisionLayer?,
+            ): RaycastHit? {
+                raycasts++
+                return realPhysics.raycast(origin, direction, maxDistance, onlyLayer)
+            }
+        }
+        try {
+            val bodies = PhysicsSystem(realPhysics)
+            val scene = scene(realPhysics, bodies)
+            val fading = PhysicsOccluderFading(countingPhysics, bodies)
+
+            fading.update(scene.world, frame)
+            val afterFirst = raycasts
+            assertTrue(afterFirst >= 3, "first frame must cast all target-height rays, got $afterFirst")
+            repeat(10) { fading.update(scene.world, frame) }
+            assertEquals(
+                afterFirst,
+                raycasts,
+                "stationary camera must reuse cached occluder hits between refresh ticks",
+            )
+            assertTrue(
+                scene.world.get<DitherFade>(scene.wallMesh)!!.opacity < 1f,
+                "cached wall keeps fading while stationary",
+            )
+
+            // Moving the eye immediately triggers a fresh cast and starts easing the wall back.
+            scene.camera.lens.eye.set(0f, 1.5f, -8f)
+            fading.update(scene.world, frame)
+            assertTrue(raycasts > afterFirst, "camera movement must trigger an immediate raycast")
+        } finally {
+            realPhysics.destroy()
         }
     }
 

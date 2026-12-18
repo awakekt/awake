@@ -52,11 +52,11 @@ internal fun startWebMusicStream(
 
 private fun audioBlobOf(bytes: ByteArray, mimeType: String): JsAny = withScopedMemoryAllocator { allocator ->
     val base = allocator.allocate(maxOf(bytes.size, 1))
-    storeStreamBytes(base, bytes)
+    storeBytesToLinearMemory(base, bytes)
     audioBlobFromLinearMemory(wasmMemory, base.address.toInt(), bytes.size, mimeType)
 }
 
-private fun storeStreamBytes(base: Pointer, bytes: ByteArray) {
+internal fun storeBytesToLinearMemory(base: Pointer, bytes: ByteArray) {
     val words = bytes.size / Int.SIZE_BYTES
     for (word in 0 until words) {
         val at = word * Int.SIZE_BYTES
