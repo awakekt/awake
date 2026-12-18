@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-18
+
+### Changed
+
+- **Bulk PCM upload, bounded zero-hash buffer cache, and stationary occluder caching.** Replaced `WebAudioPlayer`'s per-sample JS-to-Wasm PCM callback with a single bulk `wasmMemory` `Int16Array`/`DataView` transfer reusing `WebMusicStream`'s linear-memory writer, replaced its unbounded `HashMap<AudioClip, JsAny>` (which called `pcmBytes.contentHashCode()` on every `playSound`) with a 128-entry LRU cache keyed by `clip.id` with an `O(1)` reference-identity fast path, short-circuited unchanged volume setters, and lazily attached `StereoPannerNode` for center-panned stereo voices. Cached single-camera raycast hits and faded descendant meshes in `PhysicsOccluderFading` (with periodic refresh and immediate invalidation on camera/target movement or occluder changes) and added empty-map fast paths in `OccluderFader.step`/`clear`.
+
 ## [0.103.1] - 2026-12-17
 
 ### Fixed
