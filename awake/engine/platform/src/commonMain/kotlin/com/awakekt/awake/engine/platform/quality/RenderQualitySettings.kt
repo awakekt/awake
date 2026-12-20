@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlin.concurrent.Volatile
 
 /**
  * Where an app keeps the chosen [RenderQuality] between runs. Core stores nothing itself: the app
@@ -121,6 +122,15 @@ class RenderQualitySettings(
     var dynamicResolution: DynamicResolution? = DynamicResolution.Handhelds
 
     /**
+     * Pauses [dynamicResolution] sampling while the app is background-throttled (such as an
+     * unfocused desktop window capped to a low frame rate or a hidden browser tab). While paused,
+     * [applyTo] keeps the controller's current scale without feeding throttled frame times into
+     * its window, and skips the first resume frame so the transition gap does not trigger a drop.
+     */
+    @Volatile
+    var dynamicResolutionPaused: Boolean = false
+
+    /**
      * Where dynamic resolution stood after the last frame: the short edge it asked for and the signal
      * it read. Null while it does not run: another preset, a device class it is off for, or no frame yet.
      */
@@ -135,6 +145,7 @@ class RenderQualitySettings(
     private var controller: DynamicResolutionController? = null
     private var controllerConfig: DynamicResolution? = null
     private var controllerCeiling = 0
+    private var wasDynamicResolutionPaused = false
 
     /** Selects [quality], saving it through the persistence callback when it changed. */
     fun select(quality: RenderQuality) {
@@ -162,7 +173,10 @@ class RenderQualitySettings(
         val current = state.value
         val device = renderer.deviceClass
         val dynamic = dynamicResolution?.takeIf { current == RenderQuality.Auto && it.runsOn(device) }
-        if (dynamic == null || !applyScale) controller = null
+        if (dynamic == null || !applyScale) {
+            controller = null
+            wasDynamicResolutionPaused = false
+        }
         if (applyScale) {
             renderer.renderScale = if (dynamic != null) {
                 dynamicScale(renderer, dynamic, frameSeconds)
@@ -191,9 +205,12 @@ class RenderQualitySettings(
             controllerConfig = config
             controllerCeiling = ceiling
         }
+        val paused = dynamicResolutionPaused
+        val resumedFromPause = !paused && wasDynamicResolutionPaused
+        wasDynamicResolutionPaused = paused
         return when {
             outputShortEdge <= 0 -> RenderScale.FULL
-            frameSeconds.isNaN() -> active.scaleFor(outputShortEdge)
+            paused || resumedFromPause || frameSeconds.isNaN() -> active.scaleFor(outputShortEdge)
             else -> active.update(frameSeconds, renderer.frameStats?.gpuTimeMs, outputShortEdge)
         }
     }

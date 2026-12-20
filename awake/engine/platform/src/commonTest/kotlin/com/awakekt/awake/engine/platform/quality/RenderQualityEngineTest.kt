@@ -122,6 +122,28 @@ class RenderQualityEngineTest {
     }
 
     @Test
+    fun pausingDynamicResolutionHoldsScaleAcrossThrottledAndFirstResumeFrames() {
+        val settings = RenderQualitySettings().apply { dynamicResolution = DynamicResolution() }
+        val desktop = SurfaceRenderer(3840, 2160, GpuDeviceClass.Discrete)
+        val engine = engineFor(app(settings), desktop)
+        engine.update(0.016f)
+        val initialScale = desktop.renderScale
+
+        settings.dynamicResolutionPaused = true
+        repeat(120) { engine.update(0.067f) }
+        assertEquals(initialScale, desktop.renderScale, "background-throttled frames must not lower render scale")
+
+        // First frame back from pause often still carries the throttled sleep delta; skip it too.
+        settings.dynamicResolutionPaused = false
+        engine.update(0.100f)
+        assertEquals(initialScale, desktop.renderScale, "first resume frame must not drop render scale")
+
+        // Subsequent sustained GPU-bound slow foreground frames still lower resolution normally.
+        repeat(120) { engine.update(0.04f * (desktop.renderScale / initialScale) * (desktop.renderScale / initialScale)) }
+        assertTrue(desktop.renderScale < initialScale, "sustained foreground slowness still lowers scale: ${desktop.renderScale}")
+    }
+
+    @Test
     fun withoutDynamicResolutionAutoKeepsItsBudget() {
         val settings = RenderQualitySettings().apply { dynamicResolution = null }
         val phone = SurfaceRenderer(2400, 1080, GpuDeviceClass.Mobile)

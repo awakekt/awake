@@ -7,7 +7,6 @@ package com.awakekt.awake.scene.rendering
 
 import com.awakekt.awake.core.math.ClipSpace
 import com.awakekt.awake.ecs.World
-import com.awakekt.awake.render.passes.DEFAULT_SHADOW_CASCADES
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.passes.uniforms.EnvironmentUniforms
 import com.awakekt.awake.render.passes.uniforms.SceneLight
@@ -22,6 +21,7 @@ internal class SceneFeatureCollector3D(
 ) {
     private val lightingFeature = SceneLightingFeature3D(SceneLightingCompiler(clipSpace, shadowBudget))
     private val particleFeature = SceneParticleFeature3D(ParticleDrawAdapter())
+    private val authoredDraws = ArrayList<RenderDrawCommand>()
 
     /** Each feature's name for [TransparentDrawSources], built once: its class's, or its place in the list. */
     val featureNames: List<String> = features.mapIndexed { index, feature -> feature::class.simpleName ?: "feature $index" }
@@ -36,16 +36,25 @@ internal class SceneFeatureCollector3D(
         val context = RenderFeatureContext3D(camera, elapsedTimeSeconds, viewportAspect)
         val particle = particleFeature.collect(world, context)
         val lighting = lightingFeature.collect(world, context)
-        val authored = features.map { it.collect(world, context) }
-        if (sources != null) {
-            sources.addParticles(particle.draws)
-            authored.forEachIndexed { index, contribution -> sources.addFeature(index, contribution.draws) }
+        authoredDraws.clear()
+        var light: SceneLight? = null
+        var environment: EnvironmentUniforms? = null
+        for (index in features.indices) {
+            val contribution = features[index].collect(world, context)
+            val draws = contribution.draws
+            for (drawIndex in draws.indices) {
+                authoredDraws.add(draws[drawIndex])
+            }
+            sources?.addFeature(index, draws)
+            if (light == null && contribution.light != null) light = contribution.light
+            if (environment == null && contribution.environment != null) environment = contribution.environment
         }
+        sources?.addParticles(particle.draws)
         return Contributions(
             particleDraws = particle.draws,
-            authoredDraws = authored.flatMap { it.draws },
-            light = authored.firstNotNullOfOrNull { it.light } ?: lighting.light,
-            environment = authored.firstNotNullOfOrNull { it.environment }
+            authoredDraws = authoredDraws,
+            light = light ?: lighting.light,
+            environment = environment
                 ?: lighting.environment
                 ?: EnvironmentUniforms.Default,
         )

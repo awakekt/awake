@@ -30,6 +30,10 @@ import io.ygdrasil.webgpu.beginRenderPass
 internal class RendererGpuPassExecutor(
     internal val renderer: Renderer,
 ) : GpuPassExecutor {
+    /** Count of scaled frames whose upscale and UI overlay were recorded in a single swapchain pass. */
+    internal var mergedUpscaleUiPasses: Long = 0L
+        private set
+
     override fun draw(input: GpuPassInput) {
         if (renderer.graphicsDevice.isDeviceLost) {
             renderer.uiRuns = emptyList()
@@ -83,6 +87,7 @@ internal class RendererGpuPassExecutor(
                 isOffscreen = false,
                 sampleable = true,
             )
+            var uiRecorded = false
             if (scaled == null) {
                 val sceneAttachment = SceneAttachment(
                     swapchainManager.multisampleColorView,
@@ -102,18 +107,28 @@ internal class RendererGpuPassExecutor(
                 } else {
                     recordScene(encoder, scaledAttachment, sceneInput, sorted, primary)
                 }
-                recordUpscale(encoder, output, sceneScale.upscale(scaled, outputWidth, outputHeight, sceneUpscaling), input)
+                val upscale = sceneScale.upscale(scaled, outputWidth, outputHeight, sceneUpscaling)
+                uiRecorded = recordScaledOutput(
+                    encoder = encoder,
+                    output = output,
+                    upscale = upscale,
+                    input = input,
+                    opaqueDraws = sorted,
+                    primaryPipeline = primary.pipeline,
+                )
             }
             recordPostPasses(encoder, input.postPasses)
-            recordUiOverlay(
-                encoder,
-                colorTexture,
-                colorView,
-                sorted,
-                primary.pipeline,
-                input.viewProjection,
-                input.cameraEye,
-            )
+            if (!uiRecorded) {
+                recordUiOverlay(
+                    encoder,
+                    colorTexture,
+                    colorView,
+                    sorted,
+                    primary.pipeline,
+                    input.viewProjection,
+                    input.cameraEye,
+                )
+            }
             // Staged UI is one frame's: a frame that stages none draws none, not the last one again.
             uiRuns = emptyList()
             stages.next(RenderDrawStage.Record, RenderDrawStage.Submit)
@@ -355,13 +370,25 @@ internal class RendererGpuPassExecutor(
         }
     }
 
-    /** Copies the scaled scene over [output], replacing every pixel, before the UI draws on it. */
-    private fun recordUpscale(
+    /**
+     * Records a scaled frame's [upscale] onto [output], merging the UI overlay into the same
+     * native-resolution swapchain render pass whenever [upscale] draws directly onto [output]
+     * with no transient targets or snapshots. Returns whether the UI overlay was already recorded.
+     */
+    @Suppress("LongParameterList")
+    private fun recordScaledOutput(
         encoder: io.ygdrasil.webgpu.GPUCommandEncoder,
         output: com.awakekt.awake.webgpu.pipeline.WebGpuImagePassParentTarget,
         upscale: com.awakekt.awake.render.imagepass.ImagePassChain,
         input: GpuPassInput,
-    ) {
+        opaqueDraws: com.awakekt.awake.render.command.SortedDraws<out PreparedDraw>,
+        primaryPipeline: com.awakekt.awake.render.command.PipelineHandle,
+    ): Boolean {
+        val merges = input.postPasses.isEmpty() && renderer.imagePassExecutor.drawsOnlyOnActiveTarget(upscale)
+        val hasUiDraws = merges && renderer.uiRenderPipeline != null && renderer.uiRuns.isNotEmpty()
+        if (hasUiDraws) {
+            renderer.syncUiScreenSizes(output.width.toFloat(), output.height.toFloat())
+        }
         val pass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(
@@ -374,7 +401,33 @@ internal class RendererGpuPassExecutor(
                 ),
             ),
         )
-        renderer.imagePassExecutor.executeImagePass(encoder, pass, output, upscale, renderer.statsCounter).end()
+        if (!merges) {
+            renderer.imagePassExecutor.executeImagePass(encoder, pass, output, upscale, renderer.statsCounter).end()
+            return false
+        }
+        renderer.imagePassExecutor.recordInOpenPass(pass, output, upscale, renderer.statsCounter)
+        if (hasUiDraws) {
+            val context = renderer.sceneContext(
+                encoder = pass,
+                opaqueDraws = opaqueDraws,
+                primaryPipeline = primaryPipeline,
+                viewProjection = input.viewProjection,
+                cameraEye = input.cameraEye,
+                surface = SurfaceSize(output.width, output.height),
+                commandEncoder = encoder,
+                parentTarget = output,
+            )
+            recordPassFeatures(
+                renderer.renderFeatures,
+                RenderPassSlot.Ui,
+                context,
+            )
+            context.encoder.end()
+        } else {
+            pass.end()
+        }
+        mergedUpscaleUiPasses += 1L
+        return true
     }
 
     /** Records the UI overlay owned by this executor after the scene pass. */
@@ -390,18 +443,11 @@ internal class RendererGpuPassExecutor(
     ) {
         val renderer = this.renderer
         val renderingContext = renderer.graphicsDevice.wgpuContext.renderingContext
-        val quadPipeline = renderer.uiRenderPipeline
-        if (quadPipeline == null || renderer.uiRuns.isEmpty()) return
+        if (renderer.uiRenderPipeline == null || renderer.uiRuns.isEmpty()) return
 
         val width = renderingContext.width.toInt()
         val height = renderingContext.height.toInt()
-        quadPipeline.writeScreenSize(width.toFloat(), height.toFloat())
-        renderer.uiGlyphRenderPipeline?.writeScreenSize(width.toFloat(), height.toFloat())
-        renderer.uiDecoratedGlyphRenderPipeline?.writeScreenSize(width.toFloat(), height.toFloat())
-        renderer.uiTextureRenderPipelines.values.forEach {
-            it.writeScreenSize(width.toFloat(), height.toFloat())
-        }
-        renderer.uiRoundedQuadRenderPipeline?.writeScreenSize(width.toFloat(), height.toFloat())
+        renderer.syncUiScreenSizes(width.toFloat(), height.toFloat())
         val initialPass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(
@@ -438,6 +484,17 @@ internal class RendererGpuPassExecutor(
         )
         context.encoder.end()
     }
+}
+
+/** Updates every built UI pipeline's screen-size uniform when the target dimensions changed. */
+internal fun Renderer.syncUiScreenSizes(width: Float, height: Float) {
+    uiRenderPipeline?.writeScreenSize(width, height)
+    uiGlyphRenderPipeline?.writeScreenSize(width, height)
+    uiDecoratedGlyphRenderPipeline?.writeScreenSize(width, height)
+    for (pipeline in uiTextureRenderPipelines.values) {
+        pipeline.writeScreenSize(width, height)
+    }
+    uiRoundedQuadRenderPipeline?.writeScreenSize(width, height)
 }
 
 internal class PresentedColor(

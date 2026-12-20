@@ -127,6 +127,10 @@ internal class WebGpuImagePassExecutor(
     internal var totalTargetReuses: Int = 0
         private set
 
+    /** Total number of step uniform buffer uploads submitted to the GPU queue. */
+    internal var uniformUploadCount: Long = 0L
+        private set
+
     /** Returns `(width, height)` for the pooled target [id], or `null` if not allocated. */
     internal fun pooledTargetDimensions(id: String): Pair<Int, Int>? =
         transientTargets[id]?.let { it.width to it.height }
@@ -141,6 +145,51 @@ internal class WebGpuImagePassExecutor(
     private fun closeStepBindGroups() {
         stepBindGroups.forEach(GPUBindGroup::close)
         stepBindGroups.clear()
+    }
+
+    /**
+     * Whether [chain] draws only onto its active target, reading no destination snapshot and using
+     * no transient target, so [recordInOpenPass] can record it inside a render pass already open.
+     */
+    fun drawsOnlyOnActiveTarget(chain: ImagePassChain): Boolean =
+        !chain.isEmpty && chain.transientTargets.isEmpty() && chain.steps.all { step ->
+            step.destination is ImagePassDestination.ActiveTarget &&
+                step.inputs.none { it.source == ImagePassSource.DestinationSnapshot }
+        }
+
+    /**
+     * Records [chain]'s steps into [passEncoder], already open on [parentTarget], and leaves it
+     * open, avoiding the end/reopen passes [executeImagePass] requires for multi-target chains.
+     * Leaves the viewport and scissor covering the whole target.
+     */
+    fun recordInOpenPass(
+        passEncoder: GPURenderPassEncoder,
+        parentTarget: WebGpuImagePassParentTarget,
+        chain: ImagePassChain,
+        stats: RenderStatsCounter,
+    ) {
+        require(drawsOnlyOnActiveTarget(chain)) {
+            "recordInOpenPass takes a chain that draws only onto its active target."
+        }
+        passEncoder.setViewport(0f, 0f, parentTarget.width.toFloat(), parentTarget.height.toFloat(), 0f, 1f)
+        for (stepIndex in chain.steps.indices) {
+            val step = chain.steps[stepIndex]
+            val destination = step.destination as ImagePassDestination.ActiveTarget
+            applyScissor(passEncoder, destination.scissorRect, parentTarget.width, parentTarget.height)
+            recordStepDraw(
+                passEncoder = passEncoder,
+                step = step,
+                targetFormat = parentTarget.colorFormat,
+                blendEnabled = destination.blendEnabled,
+                blendMode = destination.blendMode,
+                isPremultiplied = destination.isPremultiplied,
+                snapshotView = parentTarget.colorView,
+                activeTransients = emptyMap(),
+                stats = stats,
+            )
+        }
+        passEncoder.setViewport(0f, 0f, parentTarget.width.toFloat(), parentTarget.height.toFloat(), 0f, 1f)
+        passEncoder.setScissorRect(0u, 0u, parentTarget.width.toUInt(), parentTarget.height.toUInt())
     }
 
     /**
@@ -355,8 +404,10 @@ internal class WebGpuImagePassExecutor(
             isPremultiplied = isPremultiplied,
         )
         val slot = acquireStepSlot(compiled)
-        if (slot.uniformBuffer != null && step.uniformData.isNotEmpty()) {
+        if (slot.uniformBuffer != null && step.uniformData.isNotEmpty() && slot.needsUniformUpload(step.uniformData)) {
             device.queue.writeBufferFloats(slot.uniformBuffer, 0uL, step.uniformData)
+            slot.recordUniformData(step.uniformData)
+            uniformUploadCount += 1L
         }
         val bindGroup = createStepBindGroup(
             pipeline = pipeline,
@@ -405,7 +456,7 @@ internal class WebGpuImagePassExecutor(
                         ),
                     )
                 }
-                val samplerEntries = compiled.spec.groupBindings.entries.filter { it.kind == ResourceKind.Sampler }
+                val samplerBindings = compiled.samplerBindings
                 for (index in inputs.indices) {
                     val input = inputs[index]
                     val view = when (val source = input.source) {
@@ -420,9 +471,8 @@ internal class WebGpuImagePassExecutor(
                             textureProvider(source.texture).view
                     }
                     add(BindGroupEntry(binding = input.binding.toUInt(), resource = view))
-                    val samplerBinding = samplerEntries.firstOrNull { it.binding == input.binding + 1 }?.binding
-                        ?: samplerEntries.getOrNull(index)?.binding
-                    if (samplerBinding != null) {
+                    val samplerBinding = resolveSamplerBinding(samplerBindings, input.binding, index)
+                    if (samplerBinding >= 0) {
                         add(
                             BindGroupEntry(
                                 binding = samplerBinding.toUInt(),
@@ -434,6 +484,14 @@ internal class WebGpuImagePassExecutor(
             },
         ),
     )
+
+    private fun resolveSamplerBinding(samplerBindings: IntArray, textureBinding: Int, inputIndex: Int): Int {
+        val paired = textureBinding + 1
+        for (i in samplerBindings.indices) {
+            if (samplerBindings[i] == paired) return paired
+        }
+        return if (inputIndex < samplerBindings.size) samplerBindings[inputIndex] else -1
+    }
 
     private fun acquireTransientTarget(
         spec: ImagePassTargetSpec,
@@ -532,11 +590,16 @@ internal class WebGpuImagePassExecutor(
             val uniformBinding = spec.groupBindings.entries
                 .firstOrNull { it.kind == ResourceKind.UniformBuffer }
                 ?.binding
+            val samplerBindings = spec.groupBindings.entries
+                .filter { it.kind == ResourceKind.Sampler }
+                .map { it.binding }
+                .toIntArray()
             CompiledShader(
                 spec = spec,
                 shaderModule = module,
                 uniformByteSize = uniformByteSize,
                 uniformBinding = uniformBinding,
+                samplerBindings = samplerBindings,
             )
         }
 
@@ -676,6 +739,7 @@ internal class WebGpuImagePassExecutor(
         val shaderModule: GPUShaderModule,
         val uniformByteSize: Long,
         val uniformBinding: Int?,
+        val samplerBindings: IntArray,
     ) {
         fun destroy() {
             shaderModule.close()
@@ -693,6 +757,26 @@ internal class WebGpuImagePassExecutor(
     private class StepUniformSlot(
         val uniformBuffer: GPUBuffer?,
     ) {
+        private var lastUniformFloats: FloatArray? = null
+        private var lastUniformCount: Int = -1
+
+        fun needsUniformUpload(uniformData: FloatArray): Boolean {
+            val cached = lastUniformFloats
+            return cached == null || lastUniformCount != uniformData.size || !cached.sameBitsAs(uniformData, uniformData.size)
+        }
+
+        fun recordUniformData(uniformData: FloatArray) {
+            val count = uniformData.size
+            val existing = lastUniformFloats
+            val target = if (existing != null && existing.size >= count) {
+                existing
+            } else {
+                FloatArray(count).also { lastUniformFloats = it }
+            }
+            uniformData.copyInto(target, 0, 0, count)
+            lastUniformCount = count
+        }
+
         fun destroy() {
             uniformBuffer?.close()
         }
@@ -711,4 +795,13 @@ internal class WebGpuImagePassExecutor(
         )
         val DEFAULT_FULLSCREEN_QUAD_INDICES = intArrayOf(0, 1, 2, 0, 2, 3)
     }
+}
+
+private fun FloatArray.sameBitsAs(other: FloatArray, count: Int): Boolean {
+    var index = 0
+    while (index < count) {
+        if (this[index].toRawBits() != other[index].toRawBits()) return false
+        index += 1
+    }
+    return true
 }
