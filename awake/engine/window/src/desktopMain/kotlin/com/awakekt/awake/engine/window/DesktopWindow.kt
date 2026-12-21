@@ -79,7 +79,6 @@ fun runDesktopWindow(
     frames: Int? = null,
     onDpi: (dpi: Float) -> Unit = {},
     onDensity: (density: Float) -> Unit = {},
-    onFocusChanged: (focused: Boolean, throttled: Boolean) -> Unit = { _, _ -> },
 ) {
     require(frames == null || frames > 0) { "A run lasts at least one frame; was $frames." }
     check(GlfwWindow.glfwInit()) { "glfwInit failed" }
@@ -102,17 +101,7 @@ fun runDesktopWindow(
             val dpi = MonitorDpi(window, onDpi)
             val density = DisplayDensity(options.displayScale, glfwDisplayScaleReader(window), onDensity)
             val checkDisplay = { dpi.check(); density.check() }
-            runFrames(
-                window = window,
-                game = game,
-                onFrame = onFrame,
-                pollInput = pollInput,
-                beforeFrame = { checkDisplay(); beforeFrame() },
-                cursor = cursor,
-                cursorImage = cursorImage,
-                frames = frames,
-                onFocusChanged = onFocusChanged,
-            )
+            runFrames(window, game, onFrame, pollInput, beforeFrame = { checkDisplay(); beforeFrame() }, cursor, cursorImage, frames)
         } finally {
             afterLoop()
             onDispose()
@@ -122,28 +111,6 @@ fun runDesktopWindow(
         GlfwWindow.glfwTerminate()
     }
 }
-
-/** The options [runDesktopWindow] as it was before `onFocusChanged`: hidden, and kept so a consumer compiled against it still links. */
-@Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
-@Suppress("LongParameterList")
-fun runDesktopWindow(
-    game: AwakeAppLifecycle,
-    options: DesktopWindowOptions,
-    onCreate: (window: Long) -> Unit,
-    onFrame: (deltaSeconds: Float) -> Unit,
-    onDispose: () -> Unit,
-    pollInput: (window: Long, input: Input) -> Unit = ::pollGlfwInput,
-    beforeFrame: () -> Unit = {},
-    afterLoop: () -> Unit = {},
-    cursor: (() -> PointerCursor)? = null,
-    cursorImage: (() -> CursorImage?)? = null,
-    frames: Int? = null,
-    onDpi: (dpi: Float) -> Unit = {},
-    onDensity: (density: Float) -> Unit = {},
-) = runDesktopWindow(
-    game, options, onCreate, onFrame, onDispose, pollInput, beforeFrame, afterLoop, cursor, cursorImage, frames,
-    onDpi, onDensity, onFocusChanged = { _, _ -> },
-)
 
 /** The options [runDesktopWindow] as it was before `onDensity`: hidden, and kept so a consumer compiled against it still links. */
 @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -206,21 +173,12 @@ private fun runFrames(
     cursor: (() -> PointerCursor)?,
     cursorImage: (() -> CursorImage?)?,
     frames: Int?,
-    onFocusChanged: (focused: Boolean, throttled: Boolean) -> Unit,
 ) {
     var played = 0
-    var lastFocused: Boolean? = null
-    var lastThrottled: Boolean? = null
     while (!GlfwWindow.glfwWindowShouldClose(window) && (frames == null || played < frames)) {
         GlfwWindow.glfwPollEvents()
         val isFocused = GlfwWindow.glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0
-        val isThrottled = !isFocused && game.windowConfig.throttleCpuWhenNotForeground
         DesktopFrameLoop.isWindowFocused = isFocused
-        if (isFocused != lastFocused || isThrottled != lastThrottled) {
-            lastFocused = isFocused
-            lastThrottled = isThrottled
-            onFocusChanged(isFocused, isThrottled)
-        }
         pollInput(window, game.input)
         pollGlfwTextInput(window, game.input)
         pollGlfwGamepad(game.input, focused = isFocused)
