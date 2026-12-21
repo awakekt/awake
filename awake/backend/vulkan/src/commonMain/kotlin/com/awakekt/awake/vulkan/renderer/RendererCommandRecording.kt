@@ -61,7 +61,7 @@ internal fun Renderer.recordResolvedCommandBuffer(
         sceneDepthPassFeature?.initializeLayers(commandBuffer, renderPipeline.vertexFormat, clearDirty = true)
         false
     } else {
-        recordSceneDepthPass(commandBuffer, frameIndex, depthDraws, cameraDepthPass(viewProjection), environment)
+        recordSceneDepthPass(commandBuffer, frameIndex, depthDraws, cameraDepthPass(viewProjection), environment, passInput)
     }
     timer?.mark(commandBuffer, frameIndex, GpuFramePart.SceneDepth, active = sceneDepthRan)
     val maskRan = recordMaskPass(commandBuffer, frameIndex, passInput?.maskPasses.orEmpty(), environment)

@@ -69,7 +69,27 @@ class StylizedWaterLook(
     var ambientOverride: Float? = null,
     /** World-space translation offset added to the uploaded mesh's vertex positions. */
     val origin: Vec3f = Vec3f(0f, 0f, 0f),
-)
+) {
+    /**
+     * Distance from the camera eye to the nearest point on this water surface's bounding box (metres)
+     * beyond which [StylizedWaterRenderFeature] automatically switches from [StylizedWaterQuality.Standard]
+     * to the zero-texture `Fast` pipeline and skips `SceneDepth`. Values `<= 0f` disable distance LOD.
+     */
+    var fastLodDistance: Float = DEFAULT_FAST_LOD_DISTANCE
+
+    /**
+     * Maximum draw distance (metres) from the camera eye to this water surface's bounding box; water
+     * fades smoothly to transparent over `[0.75 * maxDrawDistance, maxDrawDistance]` and is CPU-culled
+     * beyond it. When `<= 0f` (the default), linear `fogEnd` is used automatically when active.
+     */
+    var maxDrawDistance: Float = 0f
+
+    /** Default distance LOD thresholds for [StylizedWaterLook]. */
+    companion object {
+        /** Default distance (metres) beyond which a water surface automatically drops to `Fast` LOD. */
+        const val DEFAULT_FAST_LOD_DISTANCE: Float = 120f
+    }
+}
 
 /** Uniform fields of [StylizedWaterShader]. */
 object StylizedWaterFields {
@@ -97,7 +117,7 @@ object StylizedWaterFields {
     /** `rgb` = fog colour, `a` = exponential fog density. */
     val FogColor = UniformField("fogColor", GpuDataShape.Vec4)
 
-    /** `x` = linear fog start, `y` = linear fog end, `z` = origin.y, `w` = unused. */
+    /** `x` = linear fog start, `y` = linear fog end, `z` = origin.y, `w` = effective max draw distance (0 = uncapped). */
     val FogRange = UniformField("fogRange", GpuDataShape.Vec4)
 
     /** `rgb` = shallow tint colour, `a` = world-space wave spatial frequency. */

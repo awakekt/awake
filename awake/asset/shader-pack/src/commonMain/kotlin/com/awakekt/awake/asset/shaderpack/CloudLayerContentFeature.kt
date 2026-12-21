@@ -11,6 +11,7 @@ import com.awakekt.awake.asset.shaders.spec
 import com.awakekt.awake.asset.shaders.stagesFor
 import com.awakekt.awake.core.geometry.MeshGeometry
 import com.awakekt.awake.core.geometry.VertexFormat
+import com.awakekt.awake.core.math.Aabb
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.render.command.GpuDebugView
 import com.awakekt.awake.render.command.PipelineHandle
@@ -40,6 +41,7 @@ fun cloudLayerContentFeature(
     name: String = "cloud_layer",
     shaders: ShaderSet = PackShaderSets.CloudLayer,
 ): ContentFeatureSource = ContentFeatureSource { backend ->
+    val localBounds = geometry.bounds
     val fastSpec = shaders.solidOpaque?.stagesFor(backend)?.spec(
         vertexFormat = VertexFormat.PositionNormalColorUv,
         variant = PipelineVariant.AlphaBlended,
@@ -63,6 +65,7 @@ fun cloudLayerContentFeature(
                 geometry = requireNotNull(uploaded) { "Cloud layer declares geometry, so the engine must have uploaded it." },
                 look = look,
                 fastPipeline = fastPipeline,
+                bounds = localBounds,
             )
         },
     ) { pipeline, uniforms, uploaded ->
@@ -71,6 +74,8 @@ fun cloudLayerContentFeature(
             uniforms = uniforms,
             geometry = requireNotNull(uploaded) { "Cloud layer declares geometry, so the engine must have uploaded it." },
             look = look,
+            fastPipeline = null,
+            bounds = localBounds,
         )
     }
 }
@@ -82,6 +87,7 @@ class CloudLayerRenderFeature(
     private val geometry: ContentGeometry,
     private val look: CloudLayerLook,
     private val fastPipeline: PipelineHandle? = null,
+    bounds: Aabb? = null,
 ) : RenderFeature<RenderFrameContext> {
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
@@ -89,11 +95,25 @@ class CloudLayerRenderFeature(
         uniforms: UniformBlock,
         geometry: ContentGeometry,
         look: CloudLayerLook,
-    ) : this(pipeline, uniforms, geometry, look, fastPipeline = null)
+    ) : this(pipeline, uniforms, geometry, look, fastPipeline = null, bounds = null)
+
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        pipeline: PipelineHandle,
+        uniforms: UniformBlock,
+        geometry: ContentGeometry,
+        look: CloudLayerLook,
+        fastPipeline: PipelineHandle? = null,
+    ) : this(pipeline, uniforms, geometry, look, fastPipeline, bounds = null)
 
     override val pass = RenderPassSlot.Scene
 
+    private val culler = SurfaceBoundsCuller(bounds)
     private val sun = Vec3f()
+    internal var drawnFrames: Long = 0L
+        private set
+    internal var culledFrames: Long = 0L
+        private set
     private var activeContext: RenderFrameContext? = null
     private var activeLightR = 0f
     private var activeLightG = 0f
@@ -117,6 +137,29 @@ class CloudLayerRenderFeature(
 
     override fun recordCommands(context: RenderFrameContext): Unit = with(context) {
         if (!look.enabled || environment.debugView != GpuDebugView.Off) return
+        if (!culler.isVisible(viewProjection, look.origin, cameraEye, effectiveMaxDistance())) {
+            culledFrames += 1L
+            return
+        }
+        writeCloudUniforms(context)
+        val activePipeline = if (look.quality == CloudLayerQuality.Fast && fastPipeline != null) fastPipeline else pipeline
+        recorder.bindPipeline(activePipeline)
+        recorder.bindMaterial(BindingSemantic.Material, uniforms.binding(frameIndex))
+        recorder.bindVertexBuffer(VERTEX_BINDING, geometry.vertexBuffer)
+        val indices = geometry.indexBuffer
+        if (indices != null) {
+            recorder.bindIndexBuffer(indices)
+            recorder.drawIndexed(geometry.elementCount)
+        } else {
+            recorder.draw(geometry.elementCount, 1)
+        }
+        drawnFrames += 1L
+    }
+
+    private fun effectiveMaxDistance(): Float =
+        if (look.fadeEnd > look.fadeStart && look.fadeEnd > 0f) look.fadeEnd else 0f
+
+    private fun writeCloudUniforms(context: RenderFrameContext) = with(context) {
         writeSunDirection(sun)
         val lightOverride = look.lightColorOverride
         activeLightR = lightOverride?.r ?: light.color.x
@@ -128,18 +171,6 @@ class CloudLayerRenderFeature(
             uniforms.write(frameIndex, fillUniforms)
         } finally {
             activeContext = null
-        }
-
-        val activePipeline = if (look.quality == CloudLayerQuality.Fast && fastPipeline != null) fastPipeline else pipeline
-        recorder.bindPipeline(activePipeline)
-        recorder.bindMaterial(BindingSemantic.Material, uniforms.binding(frameIndex))
-        recorder.bindVertexBuffer(VERTEX_BINDING, geometry.vertexBuffer)
-        val indices = geometry.indexBuffer
-        if (indices != null) {
-            recorder.bindIndexBuffer(indices)
-            recorder.drawIndexed(geometry.elementCount)
-        } else {
-            recorder.draw(geometry.elementCount, 1)
         }
     }
 

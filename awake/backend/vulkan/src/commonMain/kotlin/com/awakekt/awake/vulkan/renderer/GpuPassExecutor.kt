@@ -86,7 +86,7 @@ private fun Renderer.recordToTexture(target: RenderTarget, input: GpuPassInput):
         if (reuseMainDepth) {
             sceneDepthPassFeature?.initializeLayers(commandBuffer, renderPipeline.vertexFormat, clearDirty = true)
         } else {
-            recordSceneDepthPass(commandBuffer, offscreenSlot, depthDraws, cameraDepthPass(input.viewProjection), input.environment)
+            recordSceneDepthPass(commandBuffer, offscreenSlot, depthDraws, cameraDepthPass(input.viewProjection), input.environment, input)
         }
         recordMaskPass(commandBuffer, offscreenSlot, input.maskPasses, input.environment)
         offscreen.prepareForColorAttachment(commandBuffer)
@@ -185,7 +185,7 @@ private fun Renderer.prepareDepthDraws(
     reuseMainDepth: Boolean = canReuseMainDepthForSceneDepth(input, frameIndex),
 ): List<PreparedDraw> {
     val shadowActive = input.environment.shadowsEnabled && input.prePasses.isNotEmpty()
-    val sceneDepthActive = sceneDepthTarget != null && needsSceneDepth(input.environment) && !reuseMainDepth
+    val sceneDepthActive = sceneDepthTarget != null && needsSceneDepth(input) && !reuseMainDepth
     if (!shadowActive && !sceneDepthActive) return emptyList()
     // Transparent draws write no depth in the main pass and must never populate SceneDepth or shadows.
     return input.resolvedOpaqueDraws

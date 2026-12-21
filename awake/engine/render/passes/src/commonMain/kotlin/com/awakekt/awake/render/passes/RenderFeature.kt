@@ -180,6 +180,13 @@ interface RenderFeature<in C : RenderFrameContext> {
     fun needsSceneDepth(environment: GpuEnvironmentState): Boolean = false
 
     /**
+     * Camera-aware overload of [needsSceneDepth] receiving this frame's full [input] (`viewProjection`,
+     * `cameraEye`, and `environment`) so spatially bounded features (such as water surfaces) skip the
+     * scene-depth pass when off-screen or beyond depth-sampling LOD distance.
+     */
+    fun needsSceneDepth(input: GpuPassInput): Boolean = needsSceneDepth(input.environment)
+
+    /**
      * Whether this feature writes to the scene depth attachment during [environment]'s frame.
      * Post-opaque features must leave depth read-only so backends can sample the main pass's depth
      * directly without a separate camera-space depth pre-pass.
