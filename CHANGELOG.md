@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-21
+
+### Changed
+
+- **Spatial water/cloud tile chunking, terrain shadow/depth clipmap culling, per-instance mesh culling, IK/socket cull skips, and zero-allocation Core hot paths.** `StylizedWaterRenderFeature` and `CloudLayerRenderFeature` now partition large meshes into spatial `(X, Z)` index chunks (`64 m` water, `128 m` cloud) at load time so standing inside a region-wide sheet culls off-screen and out-of-range tiles and splits near `Standard` vs far `Fast` water tiles per cell; `TerrainRenderFeature` implements `ContentDepthSource.depthDrawRanges` so both Vulkan and WebGPU cull off-frustum clipmap blocks per shadow cascade and standalone `SceneDepth` pass; `SceneDrawCollector` and `SceneCullingCompiler` add per-instance frustum, occlusion, and shadow-caster culling for `InstancedMeshRenderer` and `InstancedSkinnedMeshRenderer` using flat `FloatArray` frustum planes; `IkSystem` and `SocketAttachmentSystem` skip characters culled from camera view; `ParticleDrawBuilder` pools draw commands, adds optional `maxDrawDistance` culling, and eliminates per-frame frustum/vector allocations alongside dormant leaf skips in `ParticleSystem`; `CelestialRenderFeature` skips full-screen draws when both bodies are hidden or outside the frustum, `SunFlareRenderFeature` adds camera-aware `needsSceneDepth(GpuPassInput)`, and `DepthFogRenderFeature`, `SkyboxCubemapRenderFeature`, `SkyboxRenderFeature`, `SunFlareRenderFeature`, `CelestialRenderFeature`, and `WorldTextRenderFeature` eliminate per-frame matrix/frustum/lambda allocations via `Mat4.invertInto` and `Frustum.writePlanes`.
+- **Water and cloud frustum culling, distance LOD, and camera-aware `SceneDepth` demand.** `StylizedWaterRenderFeature` and `CloudLayerRenderFeature` now cull off-screen and beyond-range surfaces against camera frustum bounds with zero per-frame allocations, automatically switch distant water past `StylizedWaterLook.fastLodDistance` (default `120 m`) to the zero-texture `Fast` pipeline, cap/fade water smoothly at `StylizedWaterLook.maxDrawDistance` (auto-following linear `fogEnd` when `0f`), guard distant wave octaves (`> 140 m`) and `SceneDepth` fetches (`> 110 m`) in `AslStylizedWaterShader`, and skip the entire `SceneDepth` split/pre-pass via `RenderFeature.needsSceneDepth(GpuPassInput)` whenever water is off-screen or on `Fast` LOD.
+
+### Fixed
+
+- **Vulkan split main-depth pass preserves read-only depth on NVIDIA GPUs.** `createScenePostOpaqueRenderPass` now uses `VK_ATTACHMENT_STORE_OP_STORE` instead of `DONT_CARE` on its `DEPTH_STENCIL_READ_ONLY_OPTIMAL` depth attachment so drivers do not discard or skip Z-plane depth decompression during post-opaque `SceneDepth` sampling (eliminating blocky depth tiles on NVIDIA RTX hardware).
+
 ## [0.104.0] - 2026-12-18
 
 ### Changed
