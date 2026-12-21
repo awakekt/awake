@@ -33,7 +33,7 @@ import io.ygdrasil.webgpu.GPURenderPipeline
  */
 internal fun Renderer.settleMaskTarget(input: GpuPassInput) {
     sceneDepthPass?.let { pass ->
-        val standaloneNeeded = needsSceneDepth(input.environment) &&
+        val standaloneNeeded = needsSceneDepth(input) &&
             !canReuseMainDepthForSceneDepth(input, swapchainManager.sampleCount)
         val needed = if (standaloneNeeded) 1 else 0
         val hold = sceneDepthResidency.frame(needed, if (pass.depthTarget.resident) 1 else 0)
@@ -69,7 +69,7 @@ internal fun Renderer.ensureMaskTarget(
     sampleCount: Int = renderPipeline.multisample.count,
 ) {
     sceneDepthPass?.let { pass ->
-        val standaloneNeeded = needsSceneDepth(input.environment) &&
+        val standaloneNeeded = needsSceneDepth(input) &&
             !canReuseMainDepthForSceneDepth(input, sampleCount, width, height)
         val needed = if (standaloneNeeded) 1 else 0
         val hold = sceneDepthResidency.layersFor(needed, if (pass.depthTarget.resident) 1 else 0)
@@ -105,7 +105,7 @@ internal fun Renderer.recordSceneDepthPass(
     reuseMainDepth: Boolean = false,
 ) {
     val pass = sceneDepthPass ?: return
-    if (reuseMainDepth || !needsSceneDepth(input.environment)) {
+    if (reuseMainDepth || !needsSceneDepth(input)) {
         pass.clearLayers(encoder, onlyDirty = true)
     } else {
         // Transparent draws write no depth in the main pass and must never populate SceneDepth.
@@ -161,7 +161,7 @@ internal fun Renderer.canReuseMainDepthForSceneDepth(
         sampleCount == 1 &&
         !anyScenePipelineSamplesSceneDepth &&
         fullViewport &&
-        canSplitSceneForMainDepthReuse(renderFeatures, input.environment)
+        canSplitSceneForMainDepthReuse(renderFeatures, input)
     val transparentDraws = input.resolvedTransparentDraws
     var i = 0
     while (reusable && i < transparentDraws.size) {
@@ -173,11 +173,11 @@ internal fun Renderer.canReuseMainDepthForSceneDepth(
     return reusable
 }
 
-internal fun Renderer.needsSceneDepth(environment: GpuEnvironmentState): Boolean {
+internal fun Renderer.needsSceneDepth(input: GpuPassInput): Boolean {
     var needed = anyScenePipelineSamplesSceneDepth
     var i = 0
     while (!needed && i < renderFeatures.size) {
-        needed = renderFeatures[i].needsSceneDepth(environment)
+        needed = renderFeatures[i].needsSceneDepth(input)
         i += 1
     }
     return needed

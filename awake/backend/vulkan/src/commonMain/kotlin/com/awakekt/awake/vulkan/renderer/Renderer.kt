@@ -821,9 +821,11 @@ class Renderer internal constructor(
         drawCalls: List<PreparedDraw>,
         camera: GpuShadowCascadeData,
         environment: GpuEnvironmentState? = null,
+        passInput: com.awakekt.awake.render.command.GpuPassInput? = null,
     ): Boolean {
         val feature = sceneDepthPass ?: return false
-        return if (!needsSceneDepth(environment)) {
+        val needed = if (passInput != null) needsSceneDepth(passInput) else needsSceneDepth(environment)
+        return if (!needed) {
             feature.initializeLayers(commandBuffer, renderPipeline.vertexFormat, clearDirty = true)
             false
         } else {

@@ -132,7 +132,9 @@ internal fun createScenePostOpaqueRenderPass(
         format = VkFormat.VK_FORMAT_D32_SFLOAT,
         samples = 1.toVkSampleCount(),
         loadOp = VkAttachmentLoadOp.LOAD,
-        storeOp = VkAttachmentStoreOp.DONT_CARE,
+        // Vulkan 1.0 treats STORE_OP_DONT_CARE as a write/discard that can corrupt Z-plane
+        // decompression on NVIDIA GPUs when paired with DEPTH_STENCIL_READ_ONLY_OPTIMAL.
+        storeOp = VkAttachmentStoreOp.STORE,
         initialLayout = VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
         finalLayout = VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
     ),

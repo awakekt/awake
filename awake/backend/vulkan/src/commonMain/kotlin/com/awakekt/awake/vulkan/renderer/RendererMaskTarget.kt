@@ -29,7 +29,7 @@ internal fun Renderer.settleMaskTarget(input: GpuPassInput) {
     val mask = maskPass
     if (scenePass == null && mask == null) return
     val scenePlan = scenePass?.let { pass ->
-        val standaloneNeeded = needsSceneDepth(input.environment) &&
+        val standaloneNeeded = needsSceneDepth(input) &&
             !canReuseMainDepthForSceneDepth(input, swapchainManager.currentFrame)
         val needed = if (standaloneNeeded) 1 else 0
         val resident = if (pass.depthTarget.resident) 1 else 0
@@ -70,7 +70,7 @@ internal fun Renderer.ensureMaskTarget(width: Int, height: Int, input: GpuPassIn
     val mask = maskPass
     if (scenePass == null && mask == null) return
     val scenePlan = scenePass?.let { pass ->
-        val standaloneNeeded = needsSceneDepth(input.environment) &&
+        val standaloneNeeded = needsSceneDepth(input) &&
             !canReuseMainDepthForSceneDepth(input, commandBuffers.size, width, height)
         val needed = if (standaloneNeeded) 1 else 0
         val resident = if (pass.depthTarget.resident) 1 else 0
@@ -157,7 +157,7 @@ internal fun Renderer.canReuseMainDepthForSceneDepth(
         !anyScenePipelineSamplesSceneDepth &&
         isFullTargetViewport(input.viewport, targetWidth, targetHeight) &&
         lineMesh.vertexCount(frameIndex) == 0 &&
-        canSplitSceneForMainDepthReuse(renderFeatures, input.environment)
+        canSplitSceneForMainDepthReuse(renderFeatures, input)
     val transparentDraws = input.resolvedTransparentDraws
     var i = 0
     while (reusable && i < transparentDraws.size) {
@@ -186,6 +186,16 @@ internal fun Renderer.needsSceneDepth(environment: GpuEnvironmentState?): Boolea
     var i = 0
     while (!needed && i < renderFeatures.size) {
         needed = renderFeatures[i].needsSceneDepth(env)
+        i += 1
+    }
+    return needed
+}
+
+internal fun Renderer.needsSceneDepth(input: GpuPassInput): Boolean {
+    var needed = anyScenePipelineSamplesSceneDepth
+    var i = 0
+    while (!needed && i < renderFeatures.size) {
+        needed = renderFeatures[i].needsSceneDepth(input)
         i += 1
     }
     return needed

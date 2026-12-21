@@ -347,12 +347,15 @@ public final class com/awakekt/awake/asset/shaderpack/CloudLayerQuality : java/l
 
 public final class com/awakekt/awake/asset/shaderpack/CloudLayerRenderFeature : com/awakekt/awake/render/passes/RenderFeature {
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;)V
-	public fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;)V
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun destroy ()V
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
+	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuPassInput;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
 	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
@@ -399,6 +402,7 @@ public final class com/awakekt/awake/asset/shaderpack/DepthFogRenderFeature : co
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
+	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuPassInput;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
 	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
@@ -439,6 +443,7 @@ public final class com/awakekt/awake/asset/shaderpack/OutlineRenderFeature : com
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
+	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuPassInput;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
 	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
@@ -556,6 +561,7 @@ public final class com/awakekt/awake/asset/shaderpack/ShadowMapViewRenderFeature
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
+	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuPassInput;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
 	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
@@ -681,6 +687,8 @@ public final class com/awakekt/awake/asset/shaderpack/StylizedWaterFieldsKt {
 }
 
 public final class com/awakekt/awake/asset/shaderpack/StylizedWaterLook {
+	public static final field Companion Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook$Companion;
+	public static final field DEFAULT_FAST_LOD_DISTANCE F
 	public fun <init> ()V
 	public fun <init> (ZLcom/awakekt/awake/asset/shaderpack/StylizedWaterQuality;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFFFFFFFFFLcom/awakekt/awake/core/color/Color;Ljava/lang/Float;Lcom/awakekt/awake/core/math/Vec3f;)V
 	public synthetic fun <init> (ZLcom/awakekt/awake/asset/shaderpack/StylizedWaterQuality;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFFFFFFFFFLcom/awakekt/awake/core/color/Color;Ljava/lang/Float;Lcom/awakekt/awake/core/math/Vec3f;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -690,10 +698,12 @@ public final class com/awakekt/awake/asset/shaderpack/StylizedWaterLook {
 	public final fun getCrestHighlightStrength ()F
 	public final fun getDeepColor ()Lcom/awakekt/awake/core/color/Color;
 	public final fun getEnabled ()Z
+	public final fun getFastLodDistance ()F
 	public final fun getFlowDirectionX ()F
 	public final fun getFlowDirectionZ ()F
 	public final fun getFoamColor ()Lcom/awakekt/awake/core/color/Color;
 	public final fun getLightColorOverride ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getMaxDrawDistance ()F
 	public final fun getOpacity ()F
 	public final fun getOrigin ()Lcom/awakekt/awake/core/math/Vec3f;
 	public final fun getQuality ()Lcom/awakekt/awake/asset/shaderpack/StylizedWaterQuality;
@@ -709,10 +719,12 @@ public final class com/awakekt/awake/asset/shaderpack/StylizedWaterLook {
 	public final fun setCrestHighlightStrength (F)V
 	public final fun setDeepColor (Lcom/awakekt/awake/core/color/Color;)V
 	public final fun setEnabled (Z)V
+	public final fun setFastLodDistance (F)V
 	public final fun setFlowDirectionX (F)V
 	public final fun setFlowDirectionZ (F)V
 	public final fun setFoamColor (Lcom/awakekt/awake/core/color/Color;)V
 	public final fun setLightColorOverride (Lcom/awakekt/awake/core/color/Color;)V
+	public final fun setMaxDrawDistance (F)V
 	public final fun setOpacity (F)V
 	public final fun setQuality (Lcom/awakekt/awake/asset/shaderpack/StylizedWaterQuality;)V
 	public final fun setShallowColor (Lcom/awakekt/awake/core/color/Color;)V
@@ -721,6 +733,9 @@ public final class com/awakekt/awake/asset/shaderpack/StylizedWaterLook {
 	public final fun setWaveScale (F)V
 	public final fun setWaveSpeed (F)V
 	public final fun setWaveStrength (F)V
+}
+
+public final class com/awakekt/awake/asset/shaderpack/StylizedWaterLook$Companion {
 }
 
 public final class com/awakekt/awake/asset/shaderpack/StylizedWaterQuality : java/lang/Enum {
@@ -735,12 +750,15 @@ public final class com/awakekt/awake/asset/shaderpack/StylizedWaterQuality : jav
 public final class com/awakekt/awake/asset/shaderpack/StylizedWaterRenderFeature : com/awakekt/awake/render/passes/RenderFeature {
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;Z)V
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;)V
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun destroy ()V
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
+	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuPassInput;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
 	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
@@ -815,6 +833,7 @@ public final class com/awakekt/awake/asset/shaderpack/SunFlareRenderFeature : co
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
+	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuPassInput;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
 	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
@@ -885,6 +904,7 @@ public final class com/awakekt/awake/asset/shaderpack/TerrainRenderFeature : com
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
 	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
+	public fun needsSceneDepth (Lcom/awakekt/awake/render/command/GpuPassInput;)Z
 	public fun prepareFrame (ILcom/awakekt/awake/render/texture/TextureUploadRecorder;)V
 	public fun recordCommands (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V
 	public fun recordOpaquePhase (Lcom/awakekt/awake/render/passes/RenderFrameContext;)V

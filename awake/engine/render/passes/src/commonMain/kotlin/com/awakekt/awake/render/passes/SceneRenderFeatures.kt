@@ -8,6 +8,7 @@ package com.awakekt.awake.render.passes
 import com.awakekt.awake.core.color.Color
 import com.awakekt.awake.core.math.inverse
 import com.awakekt.awake.render.command.GpuEnvironmentState
+import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.PipelineHandle
 import com.awakekt.awake.render.command.PreparedDraw
 import com.awakekt.awake.render.command.UniformBlock
@@ -112,6 +113,9 @@ class OpaqueRenderFeature<C : RenderFrameContext>(
     private val opaqueGeometry: List<RenderFeature<C>> = emptyList(),
     private val afterOpaque: List<RenderFeature<C>> = emptyList(),
 ) : RenderFeature<C> {
+    internal val preSplitOpaqueFeatures: List<RenderFeature<C>> get() = opaqueGeometry
+    internal val preSplitAfterOpaqueFeatures: List<RenderFeature<C>> get() = afterOpaque
+    internal val postSplitFeatures: List<RenderFeature<C>> get() = beforeTransparent
     constructor(lines: LinePass<C>) : this(lines, emptyList(), emptyList(), emptyList())
 
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -138,6 +142,11 @@ class OpaqueRenderFeature<C : RenderFrameContext>(
 
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean =
         needsSceneDepthBeforeSplit(environment) || needsSceneDepthAfterSplit(environment)
+
+    override fun needsSceneDepth(input: GpuPassInput): Boolean =
+        anyNeedsSceneDepth(opaqueGeometry, input.environment, input) ||
+            anyNeedsSceneDepth(afterOpaque, input.environment, input) ||
+            anyNeedsSceneDepth(beforeTransparent, input.environment, input)
 
     /** Whether any feature drawn before the post-opaque split (`opaqueGeometry` or `afterOpaque`) samples scene depth. */
     fun needsSceneDepthBeforeSplit(environment: GpuEnvironmentState): Boolean =
@@ -222,9 +231,15 @@ private fun <C : RenderFrameContext> anyNeedsCoveringExemptMask(
 private fun <C : RenderFrameContext> anyNeedsSceneDepth(
     features: List<RenderFeature<C>>,
     environment: GpuEnvironmentState,
+    input: GpuPassInput? = null,
 ): Boolean {
     for (i in features.indices) {
-        if (features[i].needsSceneDepth(environment)) return true
+        val needed = if (input != null) {
+            features[i].needsSceneDepth(input)
+        } else {
+            features[i].needsSceneDepth(environment)
+        }
+        if (needed) return true
     }
     return false
 }
@@ -250,13 +265,25 @@ private fun <C : RenderFrameContext> anyWritesSceneDepth(
 fun <C : RenderFrameContext> canSplitSceneForMainDepthReuse(
     features: List<RenderFeature<C>>,
     environment: GpuEnvironmentState,
+): Boolean = canSplitSceneForMainDepthReuse(features, environment, input = null)
+
+/** Camera-aware overload of [canSplitSceneForMainDepthReuse] forwarding [input] to `needsSceneDepth`. */
+fun <C : RenderFrameContext> canSplitSceneForMainDepthReuse(
+    features: List<RenderFeature<C>>,
+    input: GpuPassInput,
+): Boolean = canSplitSceneForMainDepthReuse(features, input.environment, input = input)
+
+private fun <C : RenderFrameContext> canSplitSceneForMainDepthReuse(
+    features: List<RenderFeature<C>>,
+    environment: GpuEnvironmentState,
+    input: GpuPassInput?,
 ): Boolean {
     var state = SPLIT_STATE_INITIAL
     var index = 0
     while (index < features.size && (state and SPLIT_BLOCKED) == 0) {
         val feature = features[index]
         if (feature.pass == RenderPassSlot.Scene) {
-            state = updateMainDepthSplitState(state, feature, environment)
+            state = updateMainDepthSplitState(state, feature, environment, input)
         }
         index += 1
     }
@@ -274,20 +301,27 @@ private fun <C : RenderFrameContext> updateMainDepthSplitState(
     state: Int,
     feature: RenderFeature<C>,
     environment: GpuEnvironmentState,
+    input: GpuPassInput?,
 ): Int = when {
     feature is OpaqueRenderFeature<*> -> {
         var next = state or SPLIT_SEEN_OPAQUE
-        if (feature.needsSceneDepthBeforeSplit(environment) || feature.writesSceneDepthAfterSplit(environment)) {
+        val beforeNeeds = anyNeedsSceneDepth(feature.preSplitOpaqueFeatures, environment, input) ||
+            anyNeedsSceneDepth(feature.preSplitAfterOpaqueFeatures, environment, input)
+        val afterNeeds = anyNeedsSceneDepth(feature.postSplitFeatures, environment, input)
+        if (beforeNeeds || feature.writesSceneDepthAfterSplit(environment)) {
             next = next or SPLIT_BLOCKED
-        } else if (feature.needsSceneDepthAfterSplit(environment)) {
+        } else if (afterNeeds) {
             next = next or SPLIT_POST_NEEDS_DEPTH
         }
         next
     }
-    (state and SPLIT_SEEN_OPAQUE) == 0 ->
-        if (feature.needsSceneDepth(environment)) state or SPLIT_BLOCKED else state
+    (state and SPLIT_SEEN_OPAQUE) == 0 -> {
+        val needed = if (input != null) feature.needsSceneDepth(input) else feature.needsSceneDepth(environment)
+        if (needed) state or SPLIT_BLOCKED else state
+    }
     feature.writesSceneDepth(environment) -> state or SPLIT_BLOCKED
-    feature.needsSceneDepth(environment) -> state or SPLIT_POST_NEEDS_DEPTH
+    (if (input != null) feature.needsSceneDepth(input) else feature.needsSceneDepth(environment)) ->
+        state or SPLIT_POST_NEEDS_DEPTH
     else -> state
 }
 

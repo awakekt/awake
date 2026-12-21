@@ -7,6 +7,7 @@ package com.awakekt.awake.asset.shaders
 
 import com.awakekt.awake.core.geometry.MeshGeometry
 import com.awakekt.awake.render.command.GpuEnvironmentState
+import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.PipelineHandle
 import com.awakekt.awake.render.command.PreparedDraw
 import com.awakekt.awake.render.command.UniformBlock
@@ -286,6 +287,9 @@ private class ContentFeaturePassGate(
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean =
         environment.contentFeatures && feature.needsSceneDepth(environment)
 
+    override fun needsSceneDepth(input: GpuPassInput): Boolean =
+        input.environment.contentFeatures && feature.needsSceneDepth(input)
+
     override fun writesSceneDepth(environment: GpuEnvironmentState): Boolean =
         environment.contentFeatures && (writesDepth || feature.writesSceneDepth(environment))
 
@@ -330,6 +334,13 @@ class AttachedContentSlot : RenderFeature<RenderFrameContext> {
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean {
         for (index in features.indices) {
             if (features[index].needsSceneDepth(environment)) return true
+        }
+        return false
+    }
+
+    override fun needsSceneDepth(input: GpuPassInput): Boolean {
+        for (index in features.indices) {
+            if (features[index].needsSceneDepth(input)) return true
         }
         return false
     }
