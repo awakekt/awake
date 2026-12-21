@@ -19,6 +19,7 @@ import com.awakekt.awake.compose.ui.node.DrawModifierNode
 import com.awakekt.awake.compose.ui.node.LayoutModifierNode
 import com.awakekt.awake.compose.ui.node.PointerInputNode
 import com.awakekt.awake.compose.ui.node.ScrollableNode
+import com.awakekt.awake.compose.ui.relocation.BringIntoViewModifierNode
 import com.awakekt.awake.compose.ui.unit.Constraints
 import com.awakekt.awake.compose.ui.unit.Density
 import com.awakekt.awake.compose.ui.unit.dp
@@ -82,7 +83,8 @@ private class ScrollNode :
     LayoutModifierNode,
     DrawModifierNode,
     PointerInputNode,
-    ScrollableNode {
+    ScrollableNode,
+    BringIntoViewModifierNode {
 
     lateinit var state: ScrollState
     lateinit var orientation: Orientation
@@ -188,5 +190,47 @@ private class ScrollNode :
         }
     }
 
+    override fun bringChildIntoView(
+        childBounds: IntArray,
+        viewportBounds: IntArray,
+        shift: IntArray,
+    ) {
+        val vertical = orientation == Orientation.Vertical
+        val childStart = if (vertical) childBounds[IDX_TOP] else childBounds[IDX_LEFT]
+        val childEnd = if (vertical) childBounds[IDX_BOTTOM] else childBounds[IDX_RIGHT]
+        val vpStart = if (vertical) viewportBounds[IDX_TOP] else viewportBounds[IDX_LEFT]
+        val vpEnd = if (vertical) viewportBounds[IDX_BOTTOM] else viewportBounds[IDX_RIGHT]
+        val delta = relocationDelta(childStart, childEnd, vpStart, vpEnd)
+        if (delta == 0) return
+        val consumed = state.scrollBy(delta)
+        if (consumed != 0) {
+            if (vertical) shift[IDX_SHIFT_Y] = -consumed else shift[IDX_SHIFT_X] = -consumed
+        }
+    }
+
     override fun toString(): String = "scroll($orientation, ${state.value}/${state.maxValue})"
+}
+
+private const val IDX_LEFT = 0
+private const val IDX_TOP = 1
+private const val IDX_RIGHT = 2
+private const val IDX_BOTTOM = 3
+private const val IDX_SHIFT_X = 0
+private const val IDX_SHIFT_Y = 1
+
+/**
+ * Minimum scroll delta along one axis to bring `[childStart, childEnd]` inside
+ * `[viewportStart, viewportEnd]`, or `0` when the child is already visible or spans the viewport.
+ */
+internal fun relocationDelta(childStart: Int, childEnd: Int, viewportStart: Int, viewportEnd: Int): Int {
+    if (viewportEnd <= viewportStart) return 0
+    val childSize = childEnd - childStart
+    val viewportSize = viewportEnd - viewportStart
+    return when {
+        childStart >= viewportStart && childEnd <= viewportEnd -> 0
+        childStart <= viewportStart && childEnd >= viewportEnd -> 0
+        childSize >= viewportSize -> childStart - viewportStart
+        childStart < viewportStart -> childStart - viewportStart
+        else -> childEnd - viewportEnd
+    }
 }

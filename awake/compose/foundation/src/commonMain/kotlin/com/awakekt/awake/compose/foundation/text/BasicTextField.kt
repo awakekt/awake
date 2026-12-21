@@ -23,6 +23,9 @@ import com.awakekt.awake.compose.ui.input.pointer.PointerEventPass
 import com.awakekt.awake.compose.ui.input.pointer.PointerEventType
 import com.awakekt.awake.compose.ui.layout.Layout
 import com.awakekt.awake.compose.ui.node.DrawModifierNode
+import com.awakekt.awake.compose.ui.node.LayoutNode
+import com.awakekt.awake.compose.ui.node.NodeAttachedModifierNode
+import com.awakekt.awake.compose.ui.node.OnPlacedModifierNode
 import com.awakekt.awake.compose.ui.node.PointerInputNode
 import com.awakekt.awake.compose.ui.node.TextInputNode
 import com.awakekt.awake.compose.ui.platform.FrameClock
@@ -30,8 +33,11 @@ import com.awakekt.awake.compose.ui.platform.LocalDensity
 import com.awakekt.awake.compose.ui.platform.LocalFont
 import com.awakekt.awake.compose.ui.platform.LocalFrameClock
 import com.awakekt.awake.compose.ui.platform.LocalTextStyle
+import com.awakekt.awake.compose.ui.relocation.bringIntoView
+import com.awakekt.awake.compose.ui.relocation.bringIntoViewViewportHash
 import com.awakekt.awake.compose.ui.semantics.SemanticsProperties
 import com.awakekt.awake.compose.ui.semantics.semantics
+import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.color.Color
 import com.awakekt.awake.core.input.ImeComposition
 import com.awakekt.awake.core.input.Key
@@ -50,6 +56,7 @@ private const val CARET_WIDTH = 1f
 private const val CARET_BLINK_PERIOD_SECONDS = 1f
 private const val DOUBLE_CLICK_MAX_SECONDS = 0.4f
 private const val DOUBLE_CLICK_SLOP_PX = 8
+private val FocusBringIntoViewMargin = 8.dp
 
 /**
  * The mask a password field should pass to `BasicTextField(mask = ...)`, so every field in an app
@@ -376,6 +383,7 @@ private class BasicTextFieldNodeState {
     var onClick: (() -> Unit)? = null
     var onSubmit: (() -> Unit)? = null
     var passThroughKeys: Set<Key> = emptySet()
+    var pendingBringIntoView: Boolean = false
 
     private var resolvedForFont: TextStyle? = null
     private var ambientFont: UiFont? = null
@@ -511,8 +519,13 @@ private class BasicTextFieldDrawElement(
 private class BasicTextFieldDrawNode(
     var fieldState: BasicTextFieldNodeState,
 ) : Modifier.Node(),
-    DrawModifierNode {
+    DrawModifierNode,
+    NodeAttachedModifierNode,
+    OnPlacedModifierNode {
     // Reused across draw passes so clippedWithMargin allocates no capturing lambda per frame.
+    private var owner: LayoutNode? = null
+    private var wasFocused: Boolean = false
+    private var lastViewportHash: Int = 0
     private var activeScope: DrawScope? = null
     private var activeRun: TextRun? = null
     private var activeColor: Color = DefaultTextColor
@@ -561,6 +574,36 @@ private class BasicTextFieldDrawNode(
         activeScope = null
         activeRun = null
         drawContent()
+    }
+
+    override fun onAttachedTo(node: LayoutNode) {
+        owner = node
+    }
+
+    override fun onDetach() {
+        owner = null
+        wasFocused = false
+        lastViewportHash = 0
+        fieldState.pendingBringIntoView = false
+    }
+
+    override fun onPlaced(x: Int, y: Int, width: Int, height: Int) {
+        val focused = fieldState.enabled && fieldState.source.isFocused
+        val node = owner
+        if (!focused || node == null) {
+            wasFocused = false
+            fieldState.pendingBringIntoView = false
+        } else {
+            val viewportHash = node.bringIntoViewViewportHash()
+            val shouldBring = !wasFocused || viewportHash != lastViewportHash || fieldState.pendingBringIntoView
+            wasFocused = true
+            lastViewportHash = viewportHash
+            if (shouldBring) {
+                fieldState.pendingBringIntoView = false
+                val margin = (FocusBringIntoViewMargin.value * fieldState.density).roundToInt()
+                node.bringIntoView(x, y, x + width, y + height, margin = margin)
+            }
+        }
     }
 
     override fun toString(): String = "basicTextFieldDraw()"
@@ -716,6 +759,7 @@ private class TextFieldInputNode(
         val inserted = if (singleLine) text.replace('\n', ' ') else text
         state.insert(inserted)
         reveal?.record(state, inserted, clock.totalSeconds)
+        fieldState.pendingBringIntoView = true
     }
 
     override fun onImeComposition(composition: ImeComposition) {
@@ -728,6 +772,7 @@ private class TextFieldInputNode(
         val committed = if (singleLine) text.replace('\n', ' ') else text
         state.commitComposition(committed)
         reveal?.record(state, committed, clock.totalSeconds)
+        fieldState.pendingBringIntoView = true
     }
 
     override fun onEditAction(action: TextEditAction) {
@@ -737,6 +782,7 @@ private class TextFieldInputNode(
             mask != null && action == TextEditAction.WordRight -> state.apply(TextEditAction.End)
             else -> state.apply(action)
         }
+        fieldState.pendingBringIntoView = true
     }
 
     override fun onPointerEvent(event: PointerEvent, pass: PointerEventPass) {

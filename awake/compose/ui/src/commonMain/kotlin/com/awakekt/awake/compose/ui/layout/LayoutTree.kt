@@ -8,6 +8,7 @@ package com.awakekt.awake.compose.ui.layout
 import com.awakekt.awake.compose.runtime.PhaseReads
 import com.awakekt.awake.compose.runtime.recording
 import com.awakekt.awake.compose.ui.node.LayoutNode
+import com.awakekt.awake.compose.ui.relocation.RelocationTracker
 import com.awakekt.awake.compose.ui.unit.Constraints
 
 /**
@@ -40,7 +41,16 @@ internal fun LayoutNode.layoutTree(viewport: Constraints, measure: Boolean, read
         if (reads == null) measure(viewport) else reads.recording { measure(viewport) }
     }
     placeAt(0, 0)
+    RelocationTracker.clearScrolled()
     resolveAbsolutePositions(0, 0, includeLayers = false)
+    if (RelocationTracker.consumeScrolled()) {
+        // A focused control or pending BringIntoViewRequester scrolled an ancestor during
+        // placement: re-place once so layers, semantics and paint see the scrolled position
+        // on the same frame instead of a frame late.
+        placeAt(0, 0)
+        resolveAbsolutePositions(0, 0, includeLayers = false)
+        RelocationTracker.clearScrolled()
+    }
     layoutLayers(viewport.loosened(), measure, reads)
 }
 
@@ -66,7 +76,13 @@ private fun LayoutNode.layoutLayers(viewport: Constraints, measure: Boolean, rea
             viewportHeight = viewport.maxHeight,
         ) ?: LayerPosition(0, 0)
         layer.placeAt(position.x, position.y)
+        RelocationTracker.clearScrolled()
         layer.resolveAbsolutePositions(absoluteX, absoluteY, includeLayers = false)
+        if (RelocationTracker.consumeScrolled()) {
+            layer.placeAt(position.x, position.y)
+            layer.resolveAbsolutePositions(absoluteX, absoluteY, includeLayers = false)
+            RelocationTracker.clearScrolled()
+        }
         layer.layoutLayers(viewport, measure, reads)
     }
     for (i in 0 until children.size) {

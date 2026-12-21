@@ -28,6 +28,11 @@ Added 2026-08-23: `offset` · `aspectRatio` · `widthIn` · `heightIn` · `sizeI
 Added 2026-11-15: `offset { }`, the offset read while placing (#1512), so a node that moves every
 frame need not compose or measure for it.
 
+Added 2026-12-21: `bringIntoViewRequester` (backed by `BringIntoViewModifierNode` in `:ui` and
+implemented by `verticalScroll`/`horizontalScroll`), plus automatic bring-into-view on focused
+`BasicTextField`s when focus arrives or an enclosing scroll viewport shrinks (e.g. under
+`imePadding`).
+
 The core `Modifier` chain also provides Compose's `foldIn`, `foldOut`, `any`, and `all` operations.
 
 Awake-only: `styleable` — see `04-styling-theme.md`. Convergent with Compose's own experimental
@@ -102,8 +107,7 @@ window concept with no analogue in a game surface. Text-field internals (`textFi
 `trackInteropPlacement`), Android/iOS-specific (`pointerInteropFilter`, `cupertino*`, `stylus*`,
 `*RotaryScrollEvent`, `*IndirectTouchEvent`, `keepScreenOn`, `sensitiveContent`,
 `preferredFrameRate`, `interceptDPadAndMoveFocus`), drag-and-drop (`dragAndDrop*`), and
-`bringIntoView*`/`overscroll`/`anchoredDraggable` which want scroll infrastructure this engine has
-not designed.
+`overscroll`/`anchoredDraggable` which want scroll infrastructure this engine has not designed.
 
 ## Rules
 
