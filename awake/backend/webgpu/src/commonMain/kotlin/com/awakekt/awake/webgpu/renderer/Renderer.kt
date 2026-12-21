@@ -245,6 +245,9 @@ class Renderer internal constructor(
     override val frameStats: RenderFrameStats?
         get() = statsCounter.latest
 
+    override val frameRenderPasses: Int
+        get() = statsCounter.latestRenderPasses
+
     override val frameUiUploads: UiUploadStats?
         get() = statsCounter.latestUiUploads
 

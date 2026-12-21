@@ -146,6 +146,10 @@ fun runVulkanDesktopGame(
         frames = limits.frames,
         onDpi = application::setDpi,
         onDensity = application::setDensity,
+        onFocusChanged = { focused, throttled ->
+            application.setWindowFocused(focused)
+            application.setBackgroundThrottled(throttled)
+        },
     )
     // A limited run is a check: frames played by an engine that never started prove nothing.
     if (limits.frames != null) check(started) { notStarted(application) }

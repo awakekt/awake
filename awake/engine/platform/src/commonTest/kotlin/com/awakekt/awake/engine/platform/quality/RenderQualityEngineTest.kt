@@ -144,6 +144,32 @@ class RenderQualityEngineTest {
     }
 
     @Test
+    fun hostBackgroundThrottlingPropagatesToAppFrameAndPausesDynamicResolution() {
+        val settings = RenderQualitySettings().apply { dynamicResolution = DynamicResolution() }
+        val desktop = SurfaceRenderer(3840, 2160, GpuDeviceClass.Discrete)
+        val seenFocus = mutableListOf<Pair<Boolean, Boolean>>()
+        val lifecycle = AppSpecBuilder().apply {
+            service(RenderQualitySettings::class, settings)
+            render { frame -> seenFocus += frame.isFocused to frame.isBackgroundThrottled }
+        }.build().createLifecycle()
+        val engine = engineFor(lifecycle, desktop)
+        engine.update(0.016f)
+        val initialScale = desktop.renderScale
+
+        engine.setWindowFocused(false)
+        engine.setBackgroundThrottled(true)
+        repeat(120) { engine.update(0.067f) }
+        assertEquals(initialScale, desktop.renderScale, "host background throttle holds render scale automatically")
+        assertEquals(false to true, seenFocus.last(), "AppFrame receives host focus and background-throttled flags")
+
+        engine.setWindowFocused(true)
+        engine.setBackgroundThrottled(false)
+        engine.update(0.100f)
+        assertEquals(initialScale, desktop.renderScale, "first resume frame skips throttled transition delta")
+        assertEquals(true to false, seenFocus.last(), "AppFrame restores active foreground flags")
+    }
+
+    @Test
     fun withoutDynamicResolutionAutoKeepsItsBudget() {
         val settings = RenderQualitySettings().apply { dynamicResolution = null }
         val phone = SurfaceRenderer(2400, 1080, GpuDeviceClass.Mobile)

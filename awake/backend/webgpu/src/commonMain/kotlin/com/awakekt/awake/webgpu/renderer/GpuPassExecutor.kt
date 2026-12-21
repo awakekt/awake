@@ -204,6 +204,7 @@ internal class RendererGpuPassExecutor(
         val target = attachment.resolved
         val sceneRect = input.viewport?.clampedTo(target.width.toFloat(), target.height.toFloat())
         val resolveTarget = target.colorView.takeIf { attachment.multisampleColor != null }
+        renderer.statsCounter.recordPass()
         val scenePass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(
@@ -273,6 +274,7 @@ internal class RendererGpuPassExecutor(
         primary: PrimaryPipelineBinding,
     ) {
         val target = attachment.resolved
+        renderer.statsCounter.recordPass()
         val opaquePass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(
@@ -319,6 +321,7 @@ internal class RendererGpuPassExecutor(
         primary: PrimaryPipelineBinding,
     ) {
         val target = attachment.resolved
+        renderer.statsCounter.recordPass()
         val postPass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(
@@ -389,6 +392,7 @@ internal class RendererGpuPassExecutor(
         if (hasUiDraws) {
             renderer.syncUiScreenSizes(output.width.toFloat(), output.height.toFloat())
         }
+        renderer.statsCounter.recordPass()
         val pass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(
@@ -448,6 +452,7 @@ internal class RendererGpuPassExecutor(
         val width = renderingContext.width.toInt()
         val height = renderingContext.height.toInt()
         renderer.syncUiScreenSizes(width.toFloat(), height.toFloat())
+        renderer.statsCounter.recordPass()
         val initialPass = encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(

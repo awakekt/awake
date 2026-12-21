@@ -262,6 +262,7 @@ internal class WebGpuImagePassExecutor(
                         "ImagePassStep references undeclared transient target '${destination.id}'."
                     }
                     val useClear = step.clearDestination || !target.initialized
+                    stats.recordPass()
                     val transientPass = commandEncoder.beginRenderPass(
                         RenderPassDescriptor(
                             colorAttachments = listOf(
@@ -292,7 +293,7 @@ internal class WebGpuImagePassExecutor(
                 }
 
                 is ImagePassDestination.ActiveTarget -> {
-                    val parentPass = activeParentPass ?: beginParentResumePass(commandEncoder, parentTarget).also {
+                    val parentPass = activeParentPass ?: beginParentResumePass(commandEncoder, parentTarget, stats).also {
                         activeParentPass = it
                     }
                     applyScissor(parentPass, destination.scissorRect, parentTarget.width, parentTarget.height)
@@ -313,7 +314,7 @@ internal class WebGpuImagePassExecutor(
 
         val resumedPass = activeParentPass
         if (resumedPass == null) {
-            return beginParentResumePass(commandEncoder, parentTarget)
+            return beginParentResumePass(commandEncoder, parentTarget, stats)
         }
         resumedPass.setViewport(0f, 0f, parentTarget.width.toFloat(), parentTarget.height.toFloat(), 0f, 1f)
         resumedPass.setScissorRect(0u, 0u, parentTarget.width.toUInt(), parentTarget.height.toUInt())
@@ -348,7 +349,9 @@ internal class WebGpuImagePassExecutor(
     private fun beginParentResumePass(
         commandEncoder: GPUCommandEncoder,
         parentTarget: WebGpuImagePassParentTarget,
+        stats: RenderStatsCounter,
     ): GPURenderPassEncoder {
+        stats.recordPass()
         val pass = commandEncoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = listOf(

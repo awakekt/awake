@@ -117,6 +117,20 @@ interface WindowLifecycle {
      * @param dpi The screen's physical pixels per inch.
      */
     fun setDpi(dpi: Float) = Unit
+
+    /**
+     * Reports whether the host window or browser document currently holds input focus. Each frame
+     * after carries it as [com.awakekt.awake.engine.platform.lifecycle.AppFrame.isFocused].
+     */
+    fun setWindowFocused(focused: Boolean) = Unit
+
+    /**
+     * Reports whether the host is intentionally throttling frames in the background (such as an
+     * unfocused desktop window under `backgroundFrameRate` or a hidden browser tab). Each frame
+     * after carries it as [com.awakekt.awake.engine.platform.lifecycle.AppFrame.isBackgroundThrottled],
+     * and [GraphicsEngine] pauses dynamic resolution automatically while true.
+     */
+    fun setBackgroundThrottled(throttled: Boolean) = Unit
 }
 
 /** The services of a lifecycle that belongs to no app: none. */

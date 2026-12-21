@@ -21,6 +21,17 @@ data class CompositionScopeStat(
 )
 
 /**
+ * Aggregated recomposition blame count for one invalidation source recorded by [CompositionTelemetry].
+ *
+ * @property source Diagnostic label of the state or host input that invalidated composition.
+ * @property passes Number of reconciled passes attributed to [source].
+ */
+data class CompositionInvalidatorStat(
+    val source: String,
+    val passes: Long,
+)
+
+/**
  * Opt-in recomposition telemetry sink attached to [Composition.telemetry].
  *
  * Off by default (`Composition.telemetry == null`), adding zero allocations to steady-state passes.
@@ -41,8 +52,18 @@ class CompositionTelemetry {
         )
     }
 
+    private class MutableInvalidatorStat(val source: String) {
+        var passes: Long = 0L
+
+        fun toSnapshot(): CompositionInvalidatorStat = CompositionInvalidatorStat(
+            source = source,
+            passes = passes,
+        )
+    }
+
     private val invalidationCounts = LongArray(PhaseReadCause.entries.size)
     private val scopes = LinkedHashMap<String, MutableScopeStat>()
+    private val invalidators = LinkedHashMap<String, MutableInvalidatorStat>()
 
     /** Total completed [Composition.reconcile] passes observed. */
     var passCount: Long = 0L
@@ -98,6 +119,31 @@ class CompositionTelemetry {
             .take(limit)
     }
 
+    /**
+     * Records one composition pass attributed to diagnostic [source] (for example, a
+     * [SnapshotMutableState.label] or `"HostInputs"`). Allocation-free once [source] has been seen.
+     */
+    fun recordInvalidator(source: String) {
+        val stat = invalidators.getOrPut(source) { MutableInvalidatorStat(source) }
+        stat.passes += 1L
+    }
+
+    /**
+     * Returns up to [limit] recorded invalidation sources ordered by descending
+     * [CompositionInvalidatorStat.passes], breaking ties by ascending [CompositionInvalidatorStat.source].
+     */
+    fun topInvalidators(limit: Int = DEFAULT_TOP_LIMIT): List<CompositionInvalidatorStat> {
+        require(limit >= 0) { "limit must be non-negative, was $limit" }
+        if (limit == 0 || invalidators.isEmpty()) return emptyList()
+        return invalidators.values
+            .map(MutableInvalidatorStat::toSnapshot)
+            .sortedWith(
+                compareByDescending<CompositionInvalidatorStat> { it.passes }
+                    .thenBy { it.source },
+            )
+            .take(limit)
+    }
+
     /** Clears all accumulated pass, invalidation, and scope counters. */
     fun reset() {
         passCount = 0L
@@ -109,6 +155,7 @@ class CompositionTelemetry {
         lastPassMovedNodes = 0
         invalidationCounts.fill(0L)
         scopes.clear()
+        invalidators.clear()
     }
 
     internal fun recordPass(emittedNodes: Int, createdNodes: Int, movedNodes: Int, cause: PhaseReadCause) {

@@ -130,6 +130,10 @@ class RenderQualitySettings(
     @Volatile
     var dynamicResolutionPaused: Boolean = false
 
+    /** Set automatically by [com.awakekt.awake.engine.platform.GraphicsEngine] while the host is background-throttled. */
+    @Volatile
+    internal var hostDynamicResolutionPaused: Boolean = false
+
     /**
      * Where dynamic resolution stood after the last frame: the short edge it asked for and the signal
      * it read. Null while it does not run: another preset, a device class it is off for, or no frame yet.
@@ -205,7 +209,7 @@ class RenderQualitySettings(
             controllerConfig = config
             controllerCeiling = ceiling
         }
-        val paused = dynamicResolutionPaused
+        val paused = dynamicResolutionPaused || hostDynamicResolutionPaused
         val resumedFromPause = !paused && wasDynamicResolutionPaused
         wasDynamicResolutionPaused = paused
         return when {

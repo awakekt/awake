@@ -9,6 +9,7 @@ package com.awakekt.awake.compose.ui.layout
 
 import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.runtime.Composition
+import com.awakekt.awake.compose.runtime.CompositionTelemetry
 import com.awakekt.awake.compose.runtime.PhaseReadCause
 import com.awakekt.awake.compose.runtime.Slot
 import com.awakekt.awake.compose.runtime.current
@@ -204,6 +205,13 @@ class LayoutComposition(root: LayoutNode) {
 
     /** See [Composition.causeOwner]. */
     val causeOwner: Any? get() = composition.causeOwner
+
+    /** See [Composition.telemetry]. */
+    var telemetry: CompositionTelemetry?
+        get() = composition.telemetry
+        set(value) {
+            composition.telemetry = value
+        }
 
     /** See [Composition.tracksChanges]. */
     var tracksChanges: Boolean

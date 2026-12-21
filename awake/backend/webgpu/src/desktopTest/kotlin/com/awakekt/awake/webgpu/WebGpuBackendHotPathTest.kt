@@ -350,22 +350,19 @@ class WebGpuBackendHotPathTest {
             }
             renderer.renderScale = 0.5f
             renderer.sceneUpscaling = SceneUpscaling.upscaleAndSharpen()
-            val camera = Lens(eye = Vec3f(0f, 2f, 4f), center = Vec3f.ZERO, fovYRadians = 1f, near = 0.1f, far = 20f)
-            val light = SceneLight(direction = Vec3f(0.4f, 1f, 0.3f), color = Vec3f(1f, 1f, 1f))
-            val passInput = ScenePassCompiler.compile(
-                lens = camera,
-                drawCalls = emptyList(),
-                light = light,
-                environment = EnvironmentUniforms.Default,
-                clipSpace = renderer.clipSpace,
-                aspect = 1f,
-                drawPreparer = renderer.gpuDrawPreparer,
-            )
+            val passInput = compileEmptyPassInput(renderer)
             val uiPrimitives = listOf(
                 UiDrawPrimitive.Quad(4f, 4f, 20f, 20f, Color(1f, 0f, 0f, 1f)),
                 UiDrawPrimitive.Texture(28f, 4f, 20f, 20f, material = liveMat),
             )
             val executor = renderer.gpuPassExecutor as RendererGpuPassExecutor
+            renderer.draw(passInput)
+            engine.present()
+            renderer.draw(passInput)
+            engine.present()
+            val passesWithoutUi = renderer.frameRenderPasses
+            assertTrue(passesWithoutUi > 0, "WebGPU must report frameRenderPasses for steady frames")
+
             renderer.drawUi(uiPrimitives)
             renderer.draw(passInput)
             engine.present()
@@ -374,6 +371,7 @@ class WebGpuBackendHotPathTest {
             val screenWritesAfterFirst = quadPipeline.screenSizeWrites
             val upscaleUploadsAfterFirst = renderer.imagePassExecutor.uniformUploadCount
             assertTrue(mergedAfterFirst >= 1L, "scaled frame with UI must use the merged single-pass upscale+UI path")
+            assertEquals(passesWithoutUi, renderer.frameRenderPasses, "UI overlay on scaled frame adds zero extra render passes")
 
             repeat(4) { step ->
                 renderer.drawUi(uiPrimitives)
@@ -381,26 +379,40 @@ class WebGpuBackendHotPathTest {
                 if (step < 3) engine.present()
             }
             assertEquals(mergedAfterFirst + 4L, executor.mergedUpscaleUiPasses, "steady scaled frames use merged pass")
+            assertEquals(passesWithoutUi, renderer.frameRenderPasses, "steady scaled frames with UI add zero extra passes")
             assertEquals(screenWritesAfterFirst, quadPipeline.screenSizeWrites, "steady frames skip screen-size writes")
             assertEquals(upscaleUploadsAfterFirst, renderer.imagePassExecutor.uniformUploadCount, "steady frames skip upscale UBO writes")
 
-            val pixels = renderer.readPresentedPixels()
+            assertMergedUiPixels(renderer.readPresentedPixels())
             engine.present()
-            val redIdx = (12 * pixels.width + 12) * 4
-            val greenIdx = (12 * pixels.width + 36) * 4
-            val r = pixels.data[redIdx].toInt() and 0xFF
-            val g = pixels.data[redIdx + 1].toInt() and 0xFF
-            val b = pixels.data[redIdx + 2].toInt() and 0xFF
-            val a = pixels.data[redIdx + 3].toInt() and 0xFF
-            val tg = pixels.data[greenIdx + 1].toInt() and 0xFF
-            assertTrue(r > 180, "merged pass must draw UI quad (size=${pixels.width}x${pixels.height} rgba=$r,$g,$b,$a)")
-            assertTrue(tg > 180, "merged pass must draw textured UI quad (size=${pixels.width}x${pixels.height} g=$tg)")
         } finally {
             renderer.waitIdle()
             scaledTarget.destroy()
             liveMat.destroy()
             engine.destroy()
         }
+    }
+
+    private fun compileEmptyPassInput(renderer: Renderer) = ScenePassCompiler.compile(
+        lens = Lens(eye = Vec3f(0f, 2f, 4f), center = Vec3f.ZERO, fovYRadians = 1f, near = 0.1f, far = 20f),
+        drawCalls = emptyList(),
+        light = SceneLight(direction = Vec3f(0.4f, 1f, 0.3f), color = Vec3f(1f, 1f, 1f)),
+        environment = EnvironmentUniforms.Default,
+        clipSpace = renderer.clipSpace,
+        aspect = 1f,
+        drawPreparer = renderer.gpuDrawPreparer,
+    )
+
+    private fun assertMergedUiPixels(pixels: TextureAsset) {
+        val redIdx = (12 * pixels.width + 12) * 4
+        val greenIdx = (12 * pixels.width + 36) * 4
+        val r = pixels.data[redIdx].toInt() and 0xFF
+        val g = pixels.data[redIdx + 1].toInt() and 0xFF
+        val b = pixels.data[redIdx + 2].toInt() and 0xFF
+        val a = pixels.data[redIdx + 3].toInt() and 0xFF
+        val tg = pixels.data[greenIdx + 1].toInt() and 0xFF
+        assertTrue(r > 180, "merged pass must draw UI quad (size=${pixels.width}x${pixels.height} rgba=$r,$g,$b,$a)")
+        assertTrue(tg > 180, "merged pass must draw textured UI quad (size=${pixels.width}x${pixels.height} g=$tg)")
     }
 
     @Test
