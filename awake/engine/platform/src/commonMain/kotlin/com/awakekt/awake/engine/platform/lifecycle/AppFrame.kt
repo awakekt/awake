@@ -33,6 +33,10 @@ import com.awakekt.awake.core.input.InputSnapshot
  *   the bottom edge while it is shown. [DisplayInsets.None] where it is hidden, or the host
  *   (a desktop window) has no on-screen keyboard or cannot tell. Separate from [safeArea], which
  *   stays put as the keyboard comes and goes.
+ * @property isFocused Whether the host window or browser document currently holds user focus.
+ * @property isBackgroundThrottled Whether the host is intentionally capping or throttling frames
+ *   because the window is unfocused or hidden (e.g., Desktop `backgroundFrameRate` or a hidden
+ *   browser tab). Performance guards and dynamic resolution pause automatically while true.
  */
 data class AppFrame(
     val delta: Float,
@@ -44,6 +48,8 @@ data class AppFrame(
     val dpi: Float = 0f,
     val systemGestureInsets: DisplayInsets = DisplayInsets.None,
     val ime: DisplayInsets = DisplayInsets.None,
+    val isFocused: Boolean = true,
+    val isBackgroundThrottled: Boolean = false,
 ) {
     /** The constructor as released before [ime], kept for callers compiled against it. */
     @Deprecated("Use the constructor that takes ime.", level = DeprecationLevel.HIDDEN)
@@ -56,9 +62,24 @@ data class AppFrame(
         safeArea: DisplayInsets = DisplayInsets.None,
         dpi: Float = 0f,
         systemGestureInsets: DisplayInsets = DisplayInsets.None,
-    ) : this(delta, viewportWidth, viewportHeight, input, density, safeArea, dpi, systemGestureInsets, DisplayInsets.None)
+    ) : this(delta, viewportWidth, viewportHeight, input, density, safeArea, dpi, systemGestureInsets, DisplayInsets.None, true, false)
 
-    /** `copy` as released before [ime]; the copy keeps this frame's [ime]. */
+    /** The constructor as released before [isFocused] and [isBackgroundThrottled], kept for callers compiled against it. */
+    @Deprecated("Use the constructor that takes isFocused and isBackgroundThrottled.", level = DeprecationLevel.HIDDEN)
+    @Suppress("LongParameterList")
+    constructor(
+        delta: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        input: InputSnapshot,
+        density: Float = 1f,
+        safeArea: DisplayInsets = DisplayInsets.None,
+        dpi: Float = 0f,
+        systemGestureInsets: DisplayInsets = DisplayInsets.None,
+        ime: DisplayInsets = DisplayInsets.None,
+    ) : this(delta, viewportWidth, viewportHeight, input, density, safeArea, dpi, systemGestureInsets, ime, true, false)
+
+    /** `copy` as released before [ime]; the copy keeps this frame's [ime], [isFocused], and [isBackgroundThrottled]. */
     @Deprecated("Use the copy that takes ime.", level = DeprecationLevel.HIDDEN)
     fun copy(
         delta: Float = this.delta,
@@ -69,5 +90,26 @@ data class AppFrame(
         safeArea: DisplayInsets = this.safeArea,
         dpi: Float = this.dpi,
         systemGestureInsets: DisplayInsets = this.systemGestureInsets,
-    ): AppFrame = copy(delta, viewportWidth, viewportHeight, input, density, safeArea, dpi, systemGestureInsets, ime)
+    ): AppFrame = copy(
+        delta, viewportWidth, viewportHeight, input, density, safeArea, dpi, systemGestureInsets,
+        ime, isFocused, isBackgroundThrottled,
+    )
+
+    /** `copy` as released before [isFocused] and [isBackgroundThrottled]. */
+    @Deprecated("Use the copy that takes isFocused and isBackgroundThrottled.", level = DeprecationLevel.HIDDEN)
+    @Suppress("LongParameterList")
+    fun copy(
+        delta: Float = this.delta,
+        viewportWidth: Float = this.viewportWidth,
+        viewportHeight: Float = this.viewportHeight,
+        input: InputSnapshot = this.input,
+        density: Float = this.density,
+        safeArea: DisplayInsets = this.safeArea,
+        dpi: Float = this.dpi,
+        systemGestureInsets: DisplayInsets = this.systemGestureInsets,
+        ime: DisplayInsets = this.ime,
+    ): AppFrame = copy(
+        delta, viewportWidth, viewportHeight, input, density, safeArea, dpi, systemGestureInsets,
+        ime, isFocused, isBackgroundThrottled,
+    )
 }

@@ -194,6 +194,7 @@ class AwakeSurfaceView(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
+        lifecycle.setWindowFocused(hasWindowFocus)
         if (!hasWindowFocus) {
             input.clearKeys()
             input.releaseGamepadButtons()

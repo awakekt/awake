@@ -7,8 +7,10 @@ package com.awakekt.awake.compose.ui.platform
 
 import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.runtime.CompositionLocalProvider
+import com.awakekt.awake.compose.runtime.CompositionTelemetry
 import com.awakekt.awake.compose.runtime.PhaseReadCause
 import com.awakekt.awake.compose.runtime.ProvidedLocals
+import com.awakekt.awake.compose.runtime.SnapshotMutableState
 import com.awakekt.awake.compose.ui.focus.FocusOwner
 import com.awakekt.awake.compose.ui.focus.applyPendingFocusRequests
 import com.awakekt.awake.compose.ui.graphics.Painter
@@ -102,6 +104,9 @@ class ComposeHost(
     /** Advanced once per frame, before content runs, so every animation in a pass agrees on now. */
     val frameClock: FrameClock = FrameClock()
 
+    /** Shared adaptive beat clock for paced HUD updates, provided via [LocalUiBeat]. */
+    val uiBeat: UiBeat = UiBeat()
+
     /**
      * Skips the composition pass of a frame in which nothing it read has changed. Off by default.
      *
@@ -167,16 +172,43 @@ class ComposeHost(
         }
 
     /**
+     * Records, in [frameCounts]'s `composeCause`, `composeCauseSource` and `composeCauseOwner`,
+     * why a frame composed instead of skipping: the first state written, polled value changed,
+     * external invalidation, or host input change since the last pass. When [telemetry] is also
+     * attached, each composed pass tallies its invalidation source for [CompositionTelemetry.topInvalidators].
+     * Off by default; while off nothing is recorded or allocated.
+     */
+    var explainComposition: Boolean = false
+        set(value) {
+            field = value
+            syncCompositionExplains()
+        }
+
+    /**
      * Records, in [frameCounts]'s `placementCause`, `placementCauseSource` and `placementCauseOwner`,
      * what placement changed that composition read on a frame that therefore composed twice
      * ([placementRecompositions]): the state written or polled source that changed (#1512). A debug
      * aid, off by default; while off it records nothing and allocates nothing.
      */
-    var explainPlacement: Boolean
-        get() = composition.explains
+    var explainPlacement: Boolean = false
         set(value) {
-            composition.explains = value
+            field = value
+            syncCompositionExplains()
         }
+
+    /**
+     * Optional recomposition telemetry sink receiving pass counts, [traceCompositionScope] metrics,
+     * and invalidator attribution when [explainComposition] is enabled. Null by default.
+     */
+    var telemetry: CompositionTelemetry?
+        get() = composition.telemetry
+        set(value) {
+            composition.telemetry = value
+        }
+
+    private fun syncCompositionExplains() {
+        composition.explains = explainComposition || explainPlacement
+    }
 
     /** How many frames [skipUnchangedMeasure] placed without measuring. */
     var skippedMeasures: Int = 0
@@ -351,6 +383,7 @@ class ComposeHost(
         val paintedBefore = painter.nodesPainted
         val replayedBefore = painter.retainedDraws
         frameCounts.nodesComposed = 0
+        frameCounts.composeCaused(PhaseReadCause.None, null, null)
         frameCounts.placementCaused(PhaseReadCause.None, null, null)
         val alreadyDispatched = dispatchedInput === input
         dispatchedInput = null
@@ -365,6 +398,7 @@ class ComposeHost(
         // Before content, not after: an animation reads the clock as it is declared, so advancing
         // afterwards would paint every frame one step stale.
         frameClock.advance(input.deltaSeconds)
+        uiBeat.advance(input.deltaSeconds)
         var composed = composeAndLayout(stages, input) { composeOrSkip(content, input) }
         // Why this frame measured: the first layout's cause. A second pass below always composes, so
         // its own cause is None and would hide why a skipped composition measured.
@@ -537,14 +571,58 @@ class ComposeHost(
                 composed = false
                 skippedCompositions++
             }
-        } else if (compositionStats.enabled) {
-            val started = TimeSource.Monotonic.markNow()
-            compose(content, input)
-            compositionStats.recordComposition(started.elapsedNow().inWholeNanoseconds)
         } else {
-            compose(content, input)
+            recordCompositionCause(input)
+            if (compositionStats.enabled) {
+                val started = TimeSource.Monotonic.markNow()
+                compose(content, input)
+                compositionStats.recordComposition(started.elapsedNow().inWholeNanoseconds)
+            } else {
+                compose(content, input)
+            }
         }
         return composed
+    }
+
+    private fun recordCompositionCause(input: FrameInput) {
+        val activeTelemetry = telemetry
+        if (!explainComposition && activeTelemetry == null) return
+        val cause: PhaseReadCause
+        val source: Any?
+        val owner: Any?
+        when {
+            composition.isInvalid -> {
+                cause = composition.cause
+                source = composition.causeSource
+                owner = composition.causeOwner
+            }
+            externallyInvalid -> {
+                cause = PhaseReadCause.Invalidated
+                source = "External"
+                owner = null
+            }
+            compositionInputs.differsFrom(density, input, windowInsets, layoutDirection) -> {
+                cause = PhaseReadCause.Invalidated
+                source = "HostInputs"
+                owner = null
+            }
+            else -> {
+                cause = PhaseReadCause.None
+                source = null
+                owner = null
+            }
+        }
+        if (explainComposition) frameCounts.composeCaused(cause, source, owner)
+        if (activeTelemetry != null && cause != PhaseReadCause.None) {
+            activeTelemetry.recordInvalidator(invalidatorLabel(cause, source))
+        }
+    }
+
+    private fun invalidatorLabel(cause: PhaseReadCause, source: Any?): String = when (source) {
+        is SnapshotMutableState<*> -> source.label ?: "UnnamedState"
+        is String -> source
+        null -> cause.name
+        else -> source::class.simpleName ?: cause.name
     }
 
     private fun needsComposition(input: FrameInput): Boolean {
@@ -614,6 +692,7 @@ class ComposeHost(
         set(LocalDensity, density)
         set(LocalFontScale, fontScale)
         set(LocalFrameClock, frameClock)
+        set(LocalUiBeat, uiBeat)
         set(LocalViewportSize, hostViewportSize)
         set(LocalWindowInsets, windowInsets)
         set(LocalPointerModifiers, PointerModifiers.None)

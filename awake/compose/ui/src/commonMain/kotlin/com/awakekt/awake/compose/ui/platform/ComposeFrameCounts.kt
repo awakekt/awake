@@ -42,6 +42,29 @@ class ComposeFrameCounts internal constructor() {
         internal set
 
     /**
+     * Why this frame composed instead of skipping, while [ComposeHost.explainComposition] is on:
+     * the first state written, polled value changed, external invalidation, or host input change
+     * since the last composition pass. [PhaseReadCause.None] on a skipped frame or while not explaining.
+     */
+    var composeCause: PhaseReadCause = PhaseReadCause.None
+        internal set
+
+    /** The state, polled source, or host input tag behind [composeCause], if it has one. */
+    var composeCauseSource: Any? = null
+        internal set
+
+    /** Who read [composeCauseSource] during the previous pass, if a read owner was active. */
+    var composeCauseOwner: Any? = null
+        internal set
+
+    /** Records [cause], [source] and [owner] as this frame's composition cause; [PhaseReadCause.None] clears it. */
+    internal fun composeCaused(cause: PhaseReadCause, source: Any?, owner: Any?) {
+        composeCause = cause
+        composeCauseSource = source
+        composeCauseOwner = owner
+    }
+
+    /**
      * Why a frame whose composition was skipped measured anyway, while [ComposeHost.explainMeasure]
      * is on: the first change found since the last measure. [PhaseReadCause.None] on a frame that
      * composed (composing always measures), on one that skipped measuring, or while not explaining.

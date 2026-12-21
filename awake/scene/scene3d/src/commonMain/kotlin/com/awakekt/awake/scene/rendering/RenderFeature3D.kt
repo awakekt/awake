@@ -72,8 +72,10 @@ internal class SceneLightingFeature3D(
 internal class SceneParticleFeature3D(
     private val compiler: ParticleDrawAdapter,
 ) : RenderFeature3D {
+    private val draws = ArrayList<RenderDrawCommand>()
+
     override fun collect(world: World, context: RenderFeatureContext3D): RenderContribution {
-        val draws = ArrayList<RenderDrawCommand>()
+        draws.clear()
         compiler.appendWorldDrawCalls(draws, world, context.camera, context.viewportAspect)
         return RenderContribution(draws = draws)
     }

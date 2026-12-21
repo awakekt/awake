@@ -115,6 +115,7 @@ internal fun Renderer.performDrawUiToTexture(
     uiRoundedQuadRenderPipeline?.writeScreenSize(offscreen.width.toFloat(), offscreen.height.toFloat())
     imagePassExecutor.beginPass()
     val encoder = createRenderEncoder()
+    statsCounter.recordPass()
     var activePass = encoder.beginRenderPass(
         RenderPassDescriptor(
             colorAttachments = listOf(
@@ -198,6 +199,7 @@ internal fun Renderer.performCompositeUiTargets(
         )
     }
     val encoder = createRenderEncoder()
+    statsCounter.recordPass()
     encoder.beginRenderPass(
         RenderPassDescriptor(
             colorAttachments = listOf(

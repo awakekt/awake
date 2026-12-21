@@ -64,6 +64,19 @@ public final class com/awakekt/awake/compose/runtime/Composition {
 	public final fun updateParentLocals (Lcom/awakekt/awake/compose/runtime/ProvidedLocals;)V
 }
 
+public final class com/awakekt/awake/compose/runtime/CompositionInvalidatorStat {
+	public fun <init> (Ljava/lang/String;J)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun copy (Ljava/lang/String;J)Lcom/awakekt/awake/compose/runtime/CompositionInvalidatorStat;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/compose/runtime/CompositionInvalidatorStat;Ljava/lang/String;JILjava/lang/Object;)Lcom/awakekt/awake/compose/runtime/CompositionInvalidatorStat;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPasses ()J
+	public final fun getSource ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/awakekt/awake/compose/runtime/CompositionLocal {
 }
 
@@ -106,9 +119,12 @@ public final class com/awakekt/awake/compose/runtime/CompositionTelemetry {
 	public final fun getTotalEmittedNodes ()J
 	public final fun getTotalMovedNodes ()J
 	public final fun invalidationCount (Lcom/awakekt/awake/compose/runtime/PhaseReadCause;)J
+	public final fun recordInvalidator (Ljava/lang/String;)V
 	public final fun recordScope (Ljava/lang/String;II)V
 	public final fun reset ()V
 	public final fun scopeStat (Ljava/lang/String;)Lcom/awakekt/awake/compose/runtime/CompositionScopeStat;
+	public final fun topInvalidators (I)Ljava/util/List;
+	public static synthetic fun topInvalidators$default (Lcom/awakekt/awake/compose/runtime/CompositionTelemetry;IILjava/lang/Object;)Ljava/util/List;
 	public final fun topScopes (I)Ljava/util/List;
 	public static synthetic fun topScopes$default (Lcom/awakekt/awake/compose/runtime/CompositionTelemetry;IILjava/lang/Object;)Ljava/util/List;
 }
@@ -279,6 +295,8 @@ public abstract interface class com/awakekt/awake/compose/runtime/State {
 public final class com/awakekt/awake/compose/runtime/StateKt {
 	public static final fun getValue (Lcom/awakekt/awake/compose/runtime/PolledIntState;Ljava/lang/Object;Lkotlin/reflect/KProperty;)I
 	public static final fun getValue (Lcom/awakekt/awake/compose/runtime/State;Ljava/lang/Object;Lkotlin/reflect/KProperty;)Ljava/lang/Object;
+	public static final fun labeledStateOf (Ljava/lang/Object;Ljava/lang/String;)Lkotlin/properties/PropertyDelegateProvider;
+	public static synthetic fun labeledStateOf$default (Ljava/lang/Object;Ljava/lang/String;ILjava/lang/Object;)Lkotlin/properties/PropertyDelegateProvider;
 	public static final fun mutableStateOf (Ljava/lang/Object;)Lcom/awakekt/awake/compose/runtime/MutableState;
 	public static final fun mutableStateOf (Ljava/lang/Object;Ljava/lang/String;)Lcom/awakekt/awake/compose/runtime/MutableState;
 	public static final fun setValue (Lcom/awakekt/awake/compose/runtime/MutableState;Ljava/lang/Object;Lkotlin/reflect/KProperty;Ljava/lang/Object;)V

@@ -111,6 +111,10 @@ abstract class GraphicsEngine(
 
     @Volatile private var hostDpi: Float = 0f
 
+    @Volatile private var hostFocused: Boolean = true
+
+    @Volatile private var hostBackgroundThrottled: Boolean = false
+
     /** The current swapchain's width/height aspect ratio -- for a subclass computing a
      * [com.awakekt.awake.core.math.Frustum]'s corners to visualize via
      * [drawDebugLines]. */
@@ -181,6 +185,8 @@ abstract class GraphicsEngine(
                 dpi = hostDpi,
                 systemGestureInsets = hostSystemGestureInsets,
                 ime = hostIme,
+                isFocused = hostFocused,
+                isBackgroundThrottled = hostBackgroundThrottled,
             ),
         )
     }
@@ -236,6 +242,14 @@ abstract class GraphicsEngine(
         hostDpi = if (dpi > 0f && dpi.isFinite()) dpi else 0f
     }
 
+    final override fun setWindowFocused(focused: Boolean) {
+        hostFocused = focused
+    }
+
+    final override fun setBackgroundThrottled(throttled: Boolean) {
+        hostBackgroundThrottled = throttled
+    }
+
     final override fun dispose() {
         // Before game.dispose(), not just before destroyBackend(): a game frees its own
         // meshes/materials in dispose(), and the last frame's command buffers can still be
@@ -288,7 +302,10 @@ abstract class GraphicsEngine(
     private fun applyRenderQuality(delta: Float) {
         val override = renderScaleOverride
         if (override != null) renderer.renderScale = override()
-        renderQuality?.applyTo(renderer, applyScale = override == null, frameSeconds = delta)
+        renderQuality?.let { quality ->
+            quality.hostDynamicResolutionPaused = hostBackgroundThrottled
+            quality.applyTo(renderer, applyScale = override == null, frameSeconds = delta)
+        }
         textureSettings?.applyTo(renderer)
     }
 

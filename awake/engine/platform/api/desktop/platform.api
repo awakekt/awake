@@ -28,12 +28,14 @@ public abstract class com/awakekt/awake/engine/platform/GraphicsEngine : com/awa
 	public final fun restoreSurface (Ljava/lang/Object;)V
 	public final fun resume ()V
 	protected final fun sceneAntiAliasing (Lcom/awakekt/awake/render/pipeline/MultisampleState;Ljava/util/Set;Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/engine/platform/quality/SceneAntiAliasing;
+	public final fun setBackgroundThrottled (Z)V
 	public final fun setDensity (F)V
 	public final fun setDpi (F)V
 	public final fun setImeInsets (Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public final fun setRenderScaleOverride (Lkotlin/jvm/functions/Function0;)V
 	public final fun setSafeArea (Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public final fun setSystemGestureInsets (Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
+	public final fun setWindowFocused (Z)V
 	protected final fun shadowDepthFormatFor (Lcom/awakekt/awake/render/renderer/ShadowDepthFormat;)Lcom/awakekt/awake/render/renderer/ShadowDepthFormat;
 	public final fun update (F)V
 }
@@ -79,11 +81,13 @@ public abstract interface class com/awakekt/awake/engine/platform/WindowLifecycl
 	public abstract fun resize (IIII)V
 	public fun restoreSurface (Ljava/lang/Object;)V
 	public abstract fun resume ()V
+	public fun setBackgroundThrottled (Z)V
 	public fun setDensity (F)V
 	public fun setDpi (F)V
 	public fun setImeInsets (Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public fun setSafeArea (Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public fun setSystemGestureInsets (Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
+	public fun setWindowFocused (Z)V
 	public abstract fun update (F)V
 }
 
@@ -93,11 +97,13 @@ public final class com/awakekt/awake/engine/platform/WindowLifecycle$DefaultImpl
 	public static fun getWindowConfig (Lcom/awakekt/awake/engine/platform/WindowLifecycle;)Lcom/awakekt/awake/engine/platform/config/WindowConfig;
 	public static fun releaseSurface (Lcom/awakekt/awake/engine/platform/WindowLifecycle;)V
 	public static fun restoreSurface (Lcom/awakekt/awake/engine/platform/WindowLifecycle;Ljava/lang/Object;)V
+	public static fun setBackgroundThrottled (Lcom/awakekt/awake/engine/platform/WindowLifecycle;Z)V
 	public static fun setDensity (Lcom/awakekt/awake/engine/platform/WindowLifecycle;F)V
 	public static fun setDpi (Lcom/awakekt/awake/engine/platform/WindowLifecycle;F)V
 	public static fun setImeInsets (Lcom/awakekt/awake/engine/platform/WindowLifecycle;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public static fun setSafeArea (Lcom/awakekt/awake/engine/platform/WindowLifecycle;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public static fun setSystemGestureInsets (Lcom/awakekt/awake/engine/platform/WindowLifecycle;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
+	public static fun setWindowFocused (Lcom/awakekt/awake/engine/platform/WindowLifecycle;Z)V
 }
 
 public final class com/awakekt/awake/engine/platform/config/PresentMode : java/lang/Enum {
@@ -286,9 +292,13 @@ public final class com/awakekt/awake/engine/platform/error/AppErrorSource : java
 public final class com/awakekt/awake/engine/platform/lifecycle/AppFrame {
 	public synthetic fun <init> (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public synthetic fun <init> (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
+	public synthetic fun <init> (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)V
 	public synthetic fun <init> (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ZZ)V
+	public synthetic fun <init> (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()F
+	public final fun component10 ()Z
+	public final fun component11 ()Z
 	public final fun component2 ()F
 	public final fun component3 ()F
 	public final fun component4 ()Lcom/awakekt/awake/core/input/InputSnapshot;
@@ -298,9 +308,11 @@ public final class com/awakekt/awake/engine/platform/lifecycle/AppFrame {
 	public final fun component8 ()Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;
 	public final fun component9 ()Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;
 	public final synthetic fun copy (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;
-	public final fun copy (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;
+	public final synthetic fun copy (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;)Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;
+	public final fun copy (FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ZZ)Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;
 	public static synthetic fun copy$default (Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ILjava/lang/Object;)Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;
 	public static synthetic fun copy$default (Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ILjava/lang/Object;)Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;FFFLcom/awakekt/awake/core/input/InputSnapshot;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;FLcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;Lcom/awakekt/awake/engine/platform/lifecycle/DisplayInsets;ZZILjava/lang/Object;)Lcom/awakekt/awake/engine/platform/lifecycle/AppFrame;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDelta ()F
 	public final fun getDensity ()F
@@ -312,6 +324,8 @@ public final class com/awakekt/awake/engine/platform/lifecycle/AppFrame {
 	public final fun getViewportHeight ()F
 	public final fun getViewportWidth ()F
 	public fun hashCode ()I
+	public final fun isBackgroundThrottled ()Z
+	public final fun isFocused ()Z
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -389,6 +403,7 @@ public final class com/awakekt/awake/engine/platform/quality/RenderQualitySettin
 	public final fun getAntiAliasing ()Lcom/awakekt/awake/render/renderer/AntiAliasing;
 	public final fun getBudgets ()Lcom/awakekt/awake/render/renderer/RenderQualityBudgets;
 	public final fun getDynamicResolution ()Lcom/awakekt/awake/render/renderer/DynamicResolution;
+	public final fun getDynamicResolutionPaused ()Z
 	public final fun getDynamicResolutionStats ()Lcom/awakekt/awake/render/renderer/DynamicResolutionStats;
 	public final fun getEffectQualityOverride ()Lcom/awakekt/awake/render/pipeline/EffectQuality;
 	public final fun getQuality ()Lkotlinx/coroutines/flow/StateFlow;
@@ -398,6 +413,7 @@ public final class com/awakekt/awake/engine/platform/quality/RenderQualitySettin
 	public final fun select (Lcom/awakekt/awake/render/renderer/RenderQuality;)V
 	public final fun setAntiAliasing (Lcom/awakekt/awake/render/renderer/AntiAliasing;)V
 	public final fun setDynamicResolution (Lcom/awakekt/awake/render/renderer/DynamicResolution;)V
+	public final fun setDynamicResolutionPaused (Z)V
 	public final fun setEffectQualityOverride (Lcom/awakekt/awake/render/pipeline/EffectQuality;)V
 	public final fun setSceneUpscaling (Lcom/awakekt/awake/render/renderer/SceneUpscaling;)V
 	public final fun setShadowBudgetOverride (Lcom/awakekt/awake/render/renderer/ShadowBudget;)V

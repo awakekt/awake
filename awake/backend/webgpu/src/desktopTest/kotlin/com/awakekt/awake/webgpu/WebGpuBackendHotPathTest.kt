@@ -5,11 +5,13 @@
  */
 package com.awakekt.awake.webgpu
 
+import com.awakekt.awake.core.color.Color
 import com.awakekt.awake.core.geometry.MeshGeometry
 import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.geometry.generate.generate
 import com.awakekt.awake.core.graphics2d.BlendMode
 import com.awakekt.awake.core.graphics2d.TextureCompositeMode
+import com.awakekt.awake.core.graphics2d.UiDrawPrimitive
 import com.awakekt.awake.core.math.Lens
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
@@ -19,13 +21,16 @@ import com.awakekt.awake.render.imagepass.ImagePassChain
 import com.awakekt.awake.render.material.PbrChannelMask
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.passes.ScenePassCompiler
+import com.awakekt.awake.render.passes.SceneUpscale
 import com.awakekt.awake.render.passes.shadowCascadeUniforms
+import com.awakekt.awake.render.passes.uniforms.EnvironmentUniforms
 import com.awakekt.awake.render.passes.uniforms.MaterialUniformLayouts
 import com.awakekt.awake.render.passes.uniforms.SceneLight
 import com.awakekt.awake.render.passes2d.TexturedPrimitiveRun
 import com.awakekt.awake.render.passes2d.UiPipelineKind
 import com.awakekt.awake.render.pipeline.MultisampleState
 import com.awakekt.awake.render.renderer.RenderStatsCounter
+import com.awakekt.awake.render.renderer.SceneUpscaling
 import com.awakekt.awake.render.renderer.createMaterial
 import com.awakekt.awake.render.texture.PbrTextureSet
 import com.awakekt.awake.render.texture.TextureAsset
@@ -35,6 +40,7 @@ import com.awakekt.awake.webgpu.material.dropDrawGroups
 import com.awakekt.awake.webgpu.mesh.SkinnedInstanceBuffer
 import com.awakekt.awake.webgpu.pipeline.WebGpuUiRunRecorder
 import com.awakekt.awake.webgpu.renderer.Renderer
+import com.awakekt.awake.webgpu.renderer.RendererGpuPassExecutor
 import com.awakekt.awake.webgpu.renderer.SCENE_DEPTH_STORE_OP
 import com.awakekt.awake.webgpu.renderer.createRenderEncoder
 import com.awakekt.awake.webgpu.renderer.ensureTextureQuadPipeline
@@ -327,6 +333,112 @@ class WebGpuBackendHotPathTest {
             skinnedBuffer.destroy()
             mrAndOcclusion.destroy()
             albedoOnly.destroy()
+        }
+    }
+
+    @Test
+    fun scaledFrameMergesUpscaleAndUiAndSkipsRedundantWrites() = runBlocking {
+        val engine = HeadlessWebGpuEngine(plan = EngineShowcaseRenderPlan)
+        val renderer = engine.boot(HeadlessSurface(SIZE, SIZE)) as Renderer
+        val texture = TextureAsset(data = byteArrayOf(0, -1, 0, -1), width = 1, height = 1)
+        val liveMat = renderer.createMaterial(texture = texture) as Material
+        val scaledTarget = renderer.createRenderTarget(SIZE / 2, SIZE / 2)
+        try {
+            for (upscaling in listOf(SceneUpscaling.Off, SceneUpscaling.sharpen(), SceneUpscaling.upscaleAndSharpen())) {
+                val chain = SceneUpscale.chain(scaledTarget, SIZE, SIZE, upscaling)
+                assertTrue(renderer.imagePassExecutor.drawsOnlyOnActiveTarget(chain), "upscale ($upscaling) draws on active target")
+            }
+            renderer.renderScale = 0.5f
+            renderer.sceneUpscaling = SceneUpscaling.upscaleAndSharpen()
+            val passInput = compileEmptyPassInput(renderer)
+            val uiPrimitives = listOf(
+                UiDrawPrimitive.Quad(4f, 4f, 20f, 20f, Color(1f, 0f, 0f, 1f)),
+                UiDrawPrimitive.Texture(28f, 4f, 20f, 20f, material = liveMat),
+            )
+            val executor = renderer.gpuPassExecutor as RendererGpuPassExecutor
+            renderer.draw(passInput)
+            engine.present()
+            renderer.draw(passInput)
+            engine.present()
+            val passesWithoutUi = renderer.frameRenderPasses
+            assertTrue(passesWithoutUi > 0, "WebGPU must report frameRenderPasses for steady frames")
+
+            renderer.drawUi(uiPrimitives)
+            renderer.draw(passInput)
+            engine.present()
+            val mergedAfterFirst = executor.mergedUpscaleUiPasses
+            val quadPipeline = assertNotNull(renderer.uiRenderPipeline)
+            val screenWritesAfterFirst = quadPipeline.screenSizeWrites
+            val upscaleUploadsAfterFirst = renderer.imagePassExecutor.uniformUploadCount
+            assertTrue(mergedAfterFirst >= 1L, "scaled frame with UI must use the merged single-pass upscale+UI path")
+            assertEquals(passesWithoutUi, renderer.frameRenderPasses, "UI overlay on scaled frame adds zero extra render passes")
+
+            repeat(4) { step ->
+                renderer.drawUi(uiPrimitives)
+                renderer.draw(passInput)
+                if (step < 3) engine.present()
+            }
+            assertEquals(mergedAfterFirst + 4L, executor.mergedUpscaleUiPasses, "steady scaled frames use merged pass")
+            assertEquals(passesWithoutUi, renderer.frameRenderPasses, "steady scaled frames with UI add zero extra passes")
+            assertEquals(screenWritesAfterFirst, quadPipeline.screenSizeWrites, "steady frames skip screen-size writes")
+            assertEquals(upscaleUploadsAfterFirst, renderer.imagePassExecutor.uniformUploadCount, "steady frames skip upscale UBO writes")
+
+            assertMergedUiPixels(renderer.readPresentedPixels())
+            engine.present()
+        } finally {
+            renderer.waitIdle()
+            scaledTarget.destroy()
+            liveMat.destroy()
+            engine.destroy()
+        }
+    }
+
+    private fun compileEmptyPassInput(renderer: Renderer) = ScenePassCompiler.compile(
+        lens = Lens(eye = Vec3f(0f, 2f, 4f), center = Vec3f.ZERO, fovYRadians = 1f, near = 0.1f, far = 20f),
+        drawCalls = emptyList(),
+        light = SceneLight(direction = Vec3f(0.4f, 1f, 0.3f), color = Vec3f(1f, 1f, 1f)),
+        environment = EnvironmentUniforms.Default,
+        clipSpace = renderer.clipSpace,
+        aspect = 1f,
+        drawPreparer = renderer.gpuDrawPreparer,
+    )
+
+    private fun assertMergedUiPixels(pixels: TextureAsset) {
+        val redIdx = (12 * pixels.width + 12) * 4
+        val greenIdx = (12 * pixels.width + 36) * 4
+        val r = pixels.data[redIdx].toInt() and 0xFF
+        val g = pixels.data[redIdx + 1].toInt() and 0xFF
+        val b = pixels.data[redIdx + 2].toInt() and 0xFF
+        val a = pixels.data[redIdx + 3].toInt() and 0xFF
+        val tg = pixels.data[greenIdx + 1].toInt() and 0xFF
+        assertTrue(r > 180, "merged pass must draw UI quad (size=${pixels.width}x${pixels.height} rgba=$r,$g,$b,$a)")
+        assertTrue(tg > 180, "merged pass must draw textured UI quad (size=${pixels.width}x${pixels.height} g=$tg)")
+    }
+
+    @Test
+    fun uiPipelineBindGroupForFastPathReusesLiveAndPrunesRetiredOnMiss() = webGpuHeadlessScene().use { session ->
+        val renderer = session.renderer as Renderer
+        val texture = TextureAsset(data = byteArrayOf(0, -1, 0, -1), width = 1, height = 1)
+        val liveMat = renderer.createMaterial(texture = texture) as Material
+        val retiredMat = renderer.createMaterial(texture = texture) as Material
+        val replacementMat = renderer.createMaterial(texture = texture) as Material
+        try {
+            prepareUiTexturePipelines(renderer)
+            val texPipeline = assertNotNull(renderer.uiTextureRenderPipelines[TextureCompositeMode(BlendMode.SourceOver, false)])
+            val liveGroupA = texPipeline.bindGroupFor(liveMat)
+            val liveGroupB = texPipeline.bindGroupFor(liveMat)
+            assertSame(liveGroupA, liveGroupB, "cached live UI material must return the same bind group")
+
+            texPipeline.bindGroupFor(retiredMat)
+            assertEquals(2, texPipeline.materialBindGroupCount)
+            retiredMat.destroy()
+            texPipeline.bindGroupFor(replacementMat)
+            assertEquals(2, texPipeline.materialBindGroupCount, "cache miss must prune destroyed materials")
+        } finally {
+            renderer.waitIdle()
+            liveMat.destroy()
+            retiredMat.destroy()
+            replacementMat.destroy()
         }
     }
 

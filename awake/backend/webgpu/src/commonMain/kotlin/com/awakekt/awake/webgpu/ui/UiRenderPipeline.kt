@@ -76,6 +76,12 @@ class UiRenderPipeline(
 ) {
     /** The screen half of every uniform block this pipeline writes; each font holds its own other half. */
     private var screenToNdc = Vec4()
+    private var lastScreenWidth = Float.NaN
+    private var lastScreenHeight = Float.NaN
+
+    /** Total screen-size uniform uploads written to the GPU queue (for hot-path verification). */
+    internal var screenSizeWrites: Long = 0L
+        private set
 
     constructor(
         graphicsDevice: GraphicsDevice,
@@ -267,8 +273,12 @@ class UiRenderPipeline(
 
     /** Call once at construction and again whenever the canvas resizes. */
     fun writeScreenSize(width: Float, height: Float) {
+        if (width == lastScreenWidth && height == lastScreenHeight) return
+        lastScreenWidth = width
+        lastScreenHeight = height
         screenToNdc = Vec4(2f / width, -2f / height, -1f, 1f)
         writeUniforms()
+        screenSizeWrites += 1L
     }
 
     private fun writeUniforms() {
@@ -317,34 +327,41 @@ class UiRenderPipeline(
             materialBindGroups.clear()
         }
         material.refreshSamplers()
-        // Graphics-layer slots replace their render-target material on resize. Material.destroy()
-        // clears both preview handles; prune those dead keys before adding a live one so this
-        // pipeline never retains a retired layer and its backend resources.
-        materialBindGroups.entries.removeAll { (cachedMaterial, group) ->
-            (cachedMaterial.previewTextureView == null || cachedMaterial.previewSampler == null).also { if (it) group.close() }
+        // Fast path: live cached material avoids scanning the entire map on every textured UI draw.
+        val cached = materialBindGroups[material]
+        if (cached != null) {
+            if (material.previewTextureView != null && material.previewSampler != null) {
+                return cached
+            }
+            materialBindGroups.remove(material)
+            cached.close()
         }
-        return materialBindGroups.getOrPut(material) {
-            device.createBindGroupReleasingLayout(
-                BindGroupDescriptor(
-                    layout = pipeline.getBindGroupLayout(0u),
-                    entries = listOf(
-                        BindGroupEntry(binding = 0u, resource = BufferBinding(buffer = screenSizeBuffer)),
-                        BindGroupEntry(
-                            binding = 1u,
-                            resource = requireNotNull(material.previewTextureView) {
-                                "Material has no previewTextureView -- was it built via createMaterial(renderTarget = ...)?"
-                            },
-                        ),
-                        BindGroupEntry(
-                            binding = 2u,
-                            resource = requireNotNull(material.previewSampler) {
-                                "Material has no previewSampler -- was it built via createMaterial(renderTarget = ...)?"
-                            },
-                        ),
+        // Graphics-layer slots replace their render-target material on resize. Material.destroy()
+        // clears both preview handles; prune those dead keys on cache miss before adding a live
+        // one so this pipeline never retains a retired layer and its backend resources.
+        pruneRetiredMaterialBindGroups()
+        val created = device.createBindGroupReleasingLayout(
+            BindGroupDescriptor(
+                layout = pipeline.getBindGroupLayout(0u),
+                entries = listOf(
+                    BindGroupEntry(binding = 0u, resource = BufferBinding(buffer = screenSizeBuffer)),
+                    BindGroupEntry(
+                        binding = 1u,
+                        resource = requireNotNull(material.previewTextureView) {
+                            "Material has no previewTextureView -- was it built via createMaterial(renderTarget = ...)?"
+                        },
+                    ),
+                    BindGroupEntry(
+                        binding = 2u,
+                        resource = requireNotNull(material.previewSampler) {
+                            "Material has no previewSampler -- was it built via createMaterial(renderTarget = ...)?"
+                        },
                     ),
                 ),
-            )
-        }
+            ),
+        )
+        materialBindGroups[material] = created
+        return created
     }
 
     /**
@@ -400,6 +417,19 @@ internal fun UiRenderPipeline.trimFontBindings(keepFonts: Set<UiFont> = emptySet
                 binding.texture.close()
             }
             binding.uniforms.close()
+            iterator.remove()
+        }
+    }
+}
+
+/** Closes and removes any cached bind group whose material was destroyed. */
+private fun UiRenderPipeline.pruneRetiredMaterialBindGroups() {
+    val iterator = materialBindGroups.entries.iterator()
+    while (iterator.hasNext()) {
+        val entry = iterator.next()
+        val cachedMaterial = entry.key
+        if (cachedMaterial.previewTextureView == null || cachedMaterial.previewSampler == null) {
+            entry.value.close()
             iterator.remove()
         }
     }

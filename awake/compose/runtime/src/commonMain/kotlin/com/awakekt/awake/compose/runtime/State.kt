@@ -5,6 +5,7 @@
  */
 package com.awakekt.awake.compose.runtime
 
+import kotlin.properties.PropertyDelegateProvider
 import kotlin.reflect.KProperty
 
 /**
@@ -87,6 +88,18 @@ fun <T> mutableStateOf(value: T): MutableState<T> = SnapshotMutableState(value)
 
 /** Creates a new [MutableState] initialized with [value], named [label] in diagnostics (#1512). */
 fun <T> mutableStateOf(value: T, label: String): MutableState<T> = SnapshotMutableState(value, label)
+
+/**
+ * Property delegate provider that creates a [MutableState] whose diagnostic
+ * [SnapshotMutableState.label] is automatically derived from the declaring owner and property name
+ * (for example, `"ChatHudHost.chrome"`).
+ */
+fun <T> labeledStateOf(value: T, owner: String? = null): PropertyDelegateProvider<Any?, MutableState<T>> =
+    PropertyDelegateProvider { thisRef, property ->
+        val prefix = owner ?: thisRef?.let { it::class.simpleName }
+        val label = if (prefix != null) "$prefix.${property.name}" else property.name
+        SnapshotMutableState(value, label)
+    }
 
 /**
  * Permits using [State] as a property delegate.

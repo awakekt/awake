@@ -86,16 +86,22 @@ class RenderScaleParityTest {
         assertEquals(0, uiDiffering, "$backend: the UI is drawn at full resolution over the upscaled scene")
         // EngineShowcaseRenderPlan includes DepthFog, which reuses main-pass depth via a 2-phase
         // scene split (opaque store-depth + post-opaque read-only depth), eliminating the duplicate
-        // SceneDepth pre-pass. Unscaled 1x merges UI into post-opaque phase 2 (2 passes); scaled
-        // 0.5x renders the 2-phase scene offscreen and merges upscale + UI into a 3rd pass (#1709).
-        // Without DepthFog, unscaled 1x merges into 1 pass (covered by VulkanUnscaledSceneUiMergeTest).
-        // WebGPU counts 0.
-        if (fullPasses > 0) {
-            assertEquals(2, fullPasses, "$backend: unscaled 1x with depth fog splits opaque + fog/UI into 2 render passes")
-            assertEquals(3, halfPasses, "$backend: scaled 0.5x with depth fog merges upscale + UI into 3 render passes")
-        } else {
-            assertEquals(0, halfPasses, "$backend: WebGPU counts no render passes")
-        }
+        // SceneDepth pre-pass. Unscaled 1x merges UI into post-opaque phase 2 on Vulkan (2 passes),
+        // while WebGPU draws UI in a separate color-only swapchain pass (3 passes); scaled 0.5x
+        // renders the 2-phase scene offscreen and merges upscale + UI into a 3rd pass on both
+        // backends (#1709). Without DepthFog, unscaled 1x merges into 1 pass on Vulkan (covered by
+        // VulkanUnscaledSceneUiMergeTest).
+        val expectedFullPasses = if (backend == HeadlessUiBackend.Vulkan) 2 else 3
+        assertEquals(
+            expectedFullPasses,
+            fullPasses,
+            "$backend: unscaled 1x with depth fog uses $expectedFullPasses render passes",
+        )
+        assertEquals(
+            3,
+            halfPasses,
+            "$backend: scaled 0.5x with depth fog merges upscale + UI into 3 render passes",
+        )
         assertTrue(awayWorst <= SCENE_TOLERANCE, "$backend: the scene away from edges is within $SCENE_TOLERANCE/255: $awayWorst")
         assertTrue(edgeChanged >= MIN_EDGE_CHANGED, "$backend: the scene was rendered at half resolution: $edgeChanged edge pixels changed")
     }

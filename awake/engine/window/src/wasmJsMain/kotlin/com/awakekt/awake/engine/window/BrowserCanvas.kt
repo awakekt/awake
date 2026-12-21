@@ -324,6 +324,7 @@ fun runBrowserCanvas(
 
     val initialSize = syncCanvas()
     window.addEventListener("resize") { resizeCanvas() }
+    bindBrowserFocusAndVisibility(lifecycle)
 
     // The app's scope, so disposing the app stops a start-up still in flight; the page's event loop runs it.
     lifecycle.services.appChildScope(Dispatchers.Main).launch {

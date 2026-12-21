@@ -6,6 +6,7 @@
 package com.awakekt.awake.vulkan.application
 
 import com.awakekt.awake.asset.shaders.RenderPlan
+import com.awakekt.awake.core.host.DesktopFrameLoop
 import com.awakekt.awake.core.input.CursorImage
 import com.awakekt.awake.core.input.Input
 import com.awakekt.awake.core.input.PointerCursor
@@ -136,7 +137,12 @@ fun runVulkanDesktopGame(
         onFrame = application::update,
         onDispose = application::dispose,
         pollInput = pollInput,
-        beforeFrame = beforeFrame,
+        beforeFrame = {
+            val focused = DesktopFrameLoop.isWindowFocused
+            application.setWindowFocused(focused)
+            application.setBackgroundThrottled(!focused && game.windowConfig.throttleCpuWhenNotForeground)
+            beforeFrame()
+        },
         afterLoop = {
             started = application.isReady
             afterLoop()
