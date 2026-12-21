@@ -316,9 +316,15 @@ public final class com/awakekt/awake/core/math/ErrorOffset {
 }
 
 public final class com/awakekt/awake/core/math/Frustum {
+	public static final field FLOATS_PER_PLANE I
 	public static final field INSTANCE Lcom/awakekt/awake/core/math/Frustum;
+	public static final field MAX_PLANES I
+	public static final field PLANE_ARRAY_SIZE I
+	public final fun containsSphere ([FIFFFF)Z
 	public final fun corners (Lcom/awakekt/awake/core/math/Lens;F)Ljava/util/List;
 	public final fun getEDGES ()Ljava/util/List;
+	public final fun intersectsBox ([FIFFFFFF)Z
+	public final fun writePlanes (Lcom/awakekt/awake/core/math/Lens;F[F)I
 }
 
 public final class com/awakekt/awake/core/math/FrustumKt {
@@ -483,6 +489,7 @@ public final class com/awakekt/awake/core/math/Mat4$Companion {
 public final class com/awakekt/awake/core/math/MatrixKt {
 	public static final fun determinant (Lcom/awakekt/awake/core/math/Mat4;)F
 	public static final fun inverse (Lcom/awakekt/awake/core/math/Mat4;)Lcom/awakekt/awake/core/math/Mat4;
+	public static final fun invertInto (Lcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Mat4;)Z
 	public static final fun normalMatrix (Lcom/awakekt/awake/core/math/Mat4;)Lcom/awakekt/awake/core/math/Mat4;
 	public static final fun plus (Lcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Mat4;)Lcom/awakekt/awake/core/math/Mat4;
 	public static final fun times (Lcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Mat4;)Lcom/awakekt/awake/core/math/Mat4;

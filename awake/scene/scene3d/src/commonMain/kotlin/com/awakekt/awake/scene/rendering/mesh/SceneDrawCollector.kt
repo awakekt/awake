@@ -55,6 +55,9 @@ internal class SceneDrawCollector(
     private val beforeCommands = ScratchPool(::createEmptyDrawCommand)
     private val beforeAabbs = ScratchPool(::createScratchAabb)
     private val beforeMatrices = ScratchPool(::Mat4)
+    private val beforeInstanceModels = ScratchPool { ArrayList<Mat4>() }
+    private val beforeInstancePalettes = ScratchPool { ArrayList<FloatArray>() }
+    private val scratchInstanceAabb = createScratchAabb()
 
     /**
      * One per tinted skinned draw, not one per pose: a model's parts share their pose, each with
@@ -94,6 +97,8 @@ internal class SceneDrawCollector(
         beforeAabbs.reset()
         beforeMatrices.reset()
         beforeTints.reset()
+        beforeInstanceModels.reset()
+        beforeInstancePalettes.reset()
 
         boundsFallback.attach(world)
         val resolution = resolve(world)
@@ -208,67 +213,28 @@ internal class SceneDrawCollector(
             if (verdict != CullVerdict.ShadowOnly || shadowMesh == null) drawCalls.add(command)
             if (shadowMesh != null) drawCalls.add(beforeCommands.shadowTwin(command, shadowMesh, command.material))
         }
-        // One RenderDrawCommand per entity here too, but instanceModels (not model) carries every
-        // copy's transform -- a backend with an instanced pipeline for this mesh's format
-        // draws all of them in one GPU call. See InstancedMeshRenderer's own doc comment for
-        // why this is a separate opt-in component/query rather than folding into the
-        // MeshRenderer loop above.
+        // Per-instance frustum, occlusion, and shadow-caster culling for static instanced batches.
+        // Bounded meshes emit tightly bounded visible and shadow-only slices (zero draws when all
+        // instances are culled); unbounded meshes stay conservative and draw all copies.
         resolution.instancedFamily.forEach { _, instanced ->
-            cullingCompiler.recordNotCulled(instanced.mesh.localBounds, instanced.transforms)
-            drawCalls.add(
-                beforeCommands.obtainCommand(
-                    mesh = instanced.mesh,
-                    material = instanced.material,
-                    model = IDENTITY_MATRIX,
-                    instanceModels = instanced.transforms,
-                    extraUniformFloats = EMPTY_DRAW_EXTRAS,
-                    vertexAnimation = NO_VERTEX_ANIMATION,
-                    timeSeconds = 0f,
-                    instanceJointPalettes = null,
-                    instanceColors = null,
-                    instanceFrames = null,
-                    cullMode = CullMode.None,
-                    alphaMode = AlphaMode.Opaque,
-                    alphaCutoff = 0.5f,
-                    transparent = false,
-                    shadowsOnly = false,
-                    worldBounds = null,
-                    additive = false,
-                    maskLayer = NO_MASK_LAYER,
-                    castsShadows = true,
-                    exemptFromCoverings = false,
-                ),
+            collectInstancedBatch(
+                drawCalls = drawCalls,
+                mesh = instanced.mesh,
+                material = instanced.material,
+                transforms = instanced.transforms,
+                jointPalettes = null,
+                culling = culling,
             )
         }
-        // Animated counterpart to the InstancedMeshRenderer loop above -- instanceModels AND
-        // instanceJointPalettes both carry one entry per instance, index-for-index. See
-        // InstancedSkinnedMeshRenderer's own doc comment for why this is a separate component
-        // rather than folding into InstancedMeshRenderer.
+        // Animated counterpart: filters both instance transforms and joint palettes index-for-index.
         resolution.instancedSkinnedFamily.forEach { _, instanced ->
-            cullingCompiler.recordNotCulled(instanced.mesh.localBounds, instanced.transforms)
-            drawCalls.add(
-                beforeCommands.obtainCommand(
-                    mesh = instanced.mesh,
-                    material = instanced.material,
-                    model = IDENTITY_MATRIX,
-                    instanceModels = instanced.transforms,
-                    instanceJointPalettes = instanced.jointPalettes,
-                    extraUniformFloats = EMPTY_DRAW_EXTRAS,
-                    vertexAnimation = NO_VERTEX_ANIMATION,
-                    timeSeconds = 0f,
-                    instanceColors = null,
-                    instanceFrames = null,
-                    cullMode = CullMode.None,
-                    alphaMode = AlphaMode.Opaque,
-                    alphaCutoff = 0.5f,
-                    transparent = false,
-                    shadowsOnly = false,
-                    worldBounds = null,
-                    additive = false,
-                    maskLayer = NO_MASK_LAYER,
-                    castsShadows = true,
-                    exemptFromCoverings = false,
-                ),
+            collectInstancedBatch(
+                drawCalls = drawCalls,
+                mesh = instanced.mesh,
+                material = instanced.material,
+                transforms = instanced.transforms,
+                jointPalettes = instanced.jointPalettes,
+                culling = culling,
             )
         }
         // Modular character loop: all equipped visible slots on an entity are drawn using the
@@ -408,6 +374,113 @@ internal class SceneDrawCollector(
         }
 
         return drawCalls
+    }
+
+    @Suppress("LongParameterList")
+    private fun collectInstancedBatch(
+        drawCalls: MutableList<RenderDrawCommand>,
+        mesh: Mesh,
+        material: Material,
+        transforms: List<Mat4>,
+        jointPalettes: List<FloatArray>?,
+        culling: FrameCulling,
+    ) {
+        if (transforms.isEmpty()) return
+        val localBounds = mesh.localBounds
+        if (localBounds == null) {
+            addInstancedCommand(drawCalls, mesh, material, transforms, jointPalettes, shadowsOnly = false, worldBounds = null)
+            return
+        }
+        val visible = InstancedBucket(obtainCleared(beforeInstanceModels), jointPalettes?.let { obtainCleared(beforeInstancePalettes) })
+        var shadow: InstancedBucket? = null
+        for (i in transforms.indices) {
+            val matrix = transforms[i]
+            val palette = jointPalettes?.get(i)
+            when (cullingCompiler.classifyInstance(localBounds, matrix, culling, castsShadows = true, scratchInstanceAabb)) {
+                CullVerdict.Visible -> recordInstance(visible, matrix, palette)
+                CullVerdict.ShadowOnly -> {
+                    val target = shadow ?: InstancedBucket(
+                        obtainCleared(beforeInstanceModels),
+                        jointPalettes?.let { obtainCleared(beforeInstancePalettes) },
+                    ).also { shadow = it }
+                    recordInstance(target, matrix, palette)
+                }
+                CullVerdict.Culled -> Unit
+            }
+        }
+        if (visible.models.isNotEmpty()) {
+            addInstancedCommand(drawCalls, mesh, material, visible.models, visible.palettes, shadowsOnly = false, worldBounds = visible.bounds)
+        }
+        shadow?.let {
+            addInstancedCommand(drawCalls, mesh, material, it.models, it.palettes, shadowsOnly = true, worldBounds = it.bounds)
+        }
+    }
+
+    private fun recordInstance(bucket: InstancedBucket, matrix: Mat4, palette: FloatArray?) {
+        bucket.models.add(matrix)
+        if (palette != null) bucket.palettes?.add(palette)
+        bucket.bounds = expandBatchBounds(bucket.bounds, scratchInstanceAabb)
+    }
+
+    private class InstancedBucket(
+        val models: ArrayList<Mat4>,
+        val palettes: ArrayList<FloatArray>?,
+        var bounds: Aabb? = null,
+    )
+
+    private fun <T> obtainCleared(pool: ScratchPool<ArrayList<T>>): ArrayList<T> =
+        pool.obtain().also { it.clear() }
+
+    private fun expandBatchBounds(existing: Aabb?, instanceBox: Aabb): Aabb {
+        if (existing == null) {
+            return beforeAabbs.obtain().also {
+                it.min.set(instanceBox.min.x, instanceBox.min.y, instanceBox.min.z)
+                it.max.set(instanceBox.max.x, instanceBox.max.y, instanceBox.max.z)
+            }
+        }
+        if (instanceBox.min.x < existing.min.x) existing.min.x = instanceBox.min.x
+        if (instanceBox.min.y < existing.min.y) existing.min.y = instanceBox.min.y
+        if (instanceBox.min.z < existing.min.z) existing.min.z = instanceBox.min.z
+        if (instanceBox.max.x > existing.max.x) existing.max.x = instanceBox.max.x
+        if (instanceBox.max.y > existing.max.y) existing.max.y = instanceBox.max.y
+        if (instanceBox.max.z > existing.max.z) existing.max.z = instanceBox.max.z
+        return existing
+    }
+
+    @Suppress("LongParameterList")
+    private fun addInstancedCommand(
+        drawCalls: MutableList<RenderDrawCommand>,
+        mesh: Mesh,
+        material: Material,
+        instanceModels: List<Mat4>,
+        instanceJointPalettes: List<FloatArray>?,
+        shadowsOnly: Boolean,
+        worldBounds: Aabb?,
+    ) {
+        drawCalls.add(
+            beforeCommands.obtainCommand(
+                mesh = mesh,
+                material = material,
+                model = IDENTITY_MATRIX,
+                instanceModels = instanceModels,
+                instanceJointPalettes = instanceJointPalettes,
+                extraUniformFloats = EMPTY_DRAW_EXTRAS,
+                vertexAnimation = NO_VERTEX_ANIMATION,
+                timeSeconds = 0f,
+                instanceColors = null,
+                instanceFrames = null,
+                cullMode = CullMode.None,
+                alphaMode = AlphaMode.Opaque,
+                alphaCutoff = 0.5f,
+                transparent = false,
+                shadowsOnly = shadowsOnly,
+                worldBounds = worldBounds,
+                additive = false,
+                maskLayer = NO_MASK_LAYER,
+                castsShadows = true,
+                exemptFromCoverings = false,
+            ),
+        )
     }
 
     private fun resolve(world: World): WorldResolution {

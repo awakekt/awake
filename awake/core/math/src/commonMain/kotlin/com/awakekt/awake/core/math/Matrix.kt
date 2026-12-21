@@ -842,6 +842,68 @@ fun Mat4.determinant(): Float {
 }
 
 /**
+ * Writes the inverse of this matrix into [out] without allocating, returning `true` when invertible
+ * and `false` (leaving [out] unchanged) when this matrix is singular. Supports aliasing (`out === this`).
+ */
+fun Mat4.invertInto(out: Mat4): Boolean {
+    val a00 = m00
+    val a01 = m01
+    val a02 = m02
+    val a03 = m03
+    val a10 = m10
+    val a11 = m11
+    val a12 = m12
+    val a13 = m13
+    val a20 = m20
+    val a21 = m21
+    val a22 = m22
+    val a23 = m23
+    val a30 = m30
+    val a31 = m31
+    val a32 = m32
+    val a33 = m33
+
+    val s0 = a00 * a11 - a01 * a10
+    val s1 = a00 * a12 - a02 * a10
+    val s2 = a00 * a13 - a03 * a10
+    val s3 = a01 * a12 - a02 * a11
+    val s4 = a01 * a13 - a03 * a11
+    val s5 = a02 * a13 - a03 * a12
+
+    val c5 = a22 * a33 - a23 * a32
+    val c4 = a21 * a33 - a23 * a31
+    val c3 = a21 * a32 - a22 * a31
+    val c2 = a20 * a33 - a23 * a30
+    val c1 = a20 * a32 - a22 * a30
+    val c0 = a20 * a31 - a21 * a30
+
+    val determinant = s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    if (determinant == 0f || !determinant.isFinite()) return false
+    val invDet = 1f / determinant
+
+    out.m00 = (a11 * c5 - a12 * c4 + a13 * c3) * invDet
+    out.m01 = (-a01 * c5 + a02 * c4 - a03 * c3) * invDet
+    out.m02 = (a31 * s5 - a32 * s4 + a33 * s3) * invDet
+    out.m03 = (-a21 * s5 + a22 * s4 - a23 * s3) * invDet
+
+    out.m10 = (-a10 * c5 + a12 * c2 - a13 * c1) * invDet
+    out.m11 = (a00 * c5 - a02 * c2 + a03 * c1) * invDet
+    out.m12 = (-a30 * s5 + a32 * s2 - a33 * s1) * invDet
+    out.m13 = (a20 * s5 - a22 * s2 + a23 * s1) * invDet
+
+    out.m20 = (a10 * c4 - a11 * c2 + a13 * c0) * invDet
+    out.m21 = (-a00 * c4 + a01 * c2 - a03 * c0) * invDet
+    out.m22 = (a30 * s4 - a31 * s2 + a33 * s0) * invDet
+    out.m23 = (-a20 * s4 + a21 * s2 - a23 * s0) * invDet
+
+    out.m30 = (-a10 * c3 + a11 * c1 - a12 * c0) * invDet
+    out.m31 = (a00 * c3 - a01 * c1 + a02 * c0) * invDet
+    out.m32 = (-a30 * s3 + a31 * s1 - a32 * s0) * invDet
+    out.m33 = (a20 * s3 - a21 * s1 + a22 * s0) * invDet
+    return true
+}
+
+/**
  * The inverse, or `null` when this matrix is singular (a zero scale collapses an axis, and no
  * inverse exists -- returning identity or garbage there would silently produce wrong positions
  * far from the call that caused it).
@@ -855,45 +917,8 @@ fun Mat4.determinant(): Float {
  * through this codebase's own [transformPosition] rather than asserting a layout.
  */
 fun Mat4.inverse(): Mat4? {
-    val s0 = m00 * m11 - m01 * m10
-    val s1 = m00 * m12 - m02 * m10
-    val s2 = m00 * m13 - m03 * m10
-    val s3 = m01 * m12 - m02 * m11
-    val s4 = m01 * m13 - m03 * m11
-    val s5 = m02 * m13 - m03 * m12
-
-    val c5 = m22 * m33 - m23 * m32
-    val c4 = m21 * m33 - m23 * m31
-    val c3 = m21 * m32 - m22 * m31
-    val c2 = m20 * m33 - m23 * m30
-    val c1 = m20 * m32 - m22 * m30
-    val c0 = m20 * m31 - m21 * m30
-
-    val determinant = s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
-    if (determinant == 0f || !determinant.isFinite()) return null
-    val invDet = 1f / determinant
-
-    return Mat4().also { out ->
-        out.m00 = (m11 * c5 - m12 * c4 + m13 * c3) * invDet
-        out.m01 = (-m01 * c5 + m02 * c4 - m03 * c3) * invDet
-        out.m02 = (m31 * s5 - m32 * s4 + m33 * s3) * invDet
-        out.m03 = (-m21 * s5 + m22 * s4 - m23 * s3) * invDet
-
-        out.m10 = (-m10 * c5 + m12 * c2 - m13 * c1) * invDet
-        out.m11 = (m00 * c5 - m02 * c2 + m03 * c1) * invDet
-        out.m12 = (-m30 * s5 + m32 * s2 - m33 * s1) * invDet
-        out.m13 = (m20 * s5 - m22 * s2 + m23 * s1) * invDet
-
-        out.m20 = (m10 * c4 - m11 * c2 + m13 * c0) * invDet
-        out.m21 = (-m00 * c4 + m01 * c2 - m03 * c0) * invDet
-        out.m22 = (m30 * s4 - m31 * s2 + m33 * s0) * invDet
-        out.m23 = (-m20 * s4 + m21 * s2 - m23 * s0) * invDet
-
-        out.m30 = (-m10 * c3 + m11 * c1 - m12 * c0) * invDet
-        out.m31 = (m00 * c3 - m01 * c1 + m02 * c0) * invDet
-        out.m32 = (-m30 * s3 + m31 * s1 - m32 * s0) * invDet
-        out.m33 = (m20 * s3 - m21 * s1 + m22 * s0) * invDet
-    }
+    val out = Mat4()
+    return if (invertInto(out)) out else null
 }
 
 /** Rows and columns swapped. */

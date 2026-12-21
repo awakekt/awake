@@ -83,6 +83,28 @@ class Mat4InverseTest {
         val collapsed = Mat4().scale(1f, 0f, 1f)
         assertNull(collapsed.inverse())
         assertEquals(0f, collapsed.determinant(), TOLERANCE)
+        assertTrue(!collapsed.invertInto(Mat4()))
+    }
+
+    @Test
+    fun invertIntoMatchesInverseAndSupportsInPlaceAliasing() {
+        val transform = Mat4.fromTrs(
+            translation = Vec3f(3f, -2f, 5f),
+            rotation = Quat.fromAxisAngle(Vec3f(0f, 1f, 0f), 0.7f),
+            scale = Vec3f(2f, 1.5f, 0.5f),
+        )
+        val expected = assertNotNull(transform.inverse())
+        val out = Mat4()
+        assertTrue(transform.invertInto(out))
+        for (i in expected.data.indices) {
+            assertEquals(expected.data[i], out.data[i], 1e-6f, "out[$i]")
+        }
+
+        val aliased = Mat4().set(transform)
+        assertTrue(aliased.invertInto(aliased))
+        for (i in expected.data.indices) {
+            assertEquals(expected.data[i], aliased.data[i], 1e-6f, "aliased[$i]")
+        }
     }
 
     private companion object {

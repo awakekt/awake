@@ -274,6 +274,26 @@ class ParticleDrawBuilderTest {
         }
     }
 
+    @Test
+    fun maxDrawDistanceCullsFarParticlesAndPoolsDrawCommands() {
+        val world = World()
+        val nearEmitter = liveEmitter(ParticleFacing.Camera, at = Vec3f(0f, 0f, -5f))
+        val farEmitter = liveEmitter(ParticleFacing.Camera, at = Vec3f(0f, 0f, -50f))
+        world.add(world.create(), nearEmitter)
+        world.add(world.create(), farEmitter)
+
+        val builder = ParticleDrawBuilder()
+        val draws = ArrayList<RenderDrawCommand>()
+        builder.appendWorldDrawCalls(draws, world, EmitterPlacement.None, lens, 1f, maxDrawDistance = 25f)
+        assertEquals(1, draws.size, "only the near emitter within 25 m draws")
+        val firstCommand = draws.single()
+
+        draws.clear()
+        builder.appendWorldDrawCalls(draws, world, EmitterPlacement.None, lens, 1f, maxDrawDistance = 25f)
+        assertEquals(1, draws.size)
+        assertTrue(firstCommand === draws.single(), "pooled RenderDrawCommand must be reused across frames")
+    }
+
     /** An emitter with one live particle at [at] (none when not [spawned]); `spawnRate = 0f`, so nothing else spawns. */
     private fun liveEmitter(
         facing: ParticleFacing,

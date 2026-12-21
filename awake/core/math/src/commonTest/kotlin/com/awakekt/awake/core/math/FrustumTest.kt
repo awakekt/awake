@@ -200,6 +200,47 @@ class FrustumTest {
         assertTrue(planes.containsSphere(Vec3f(0f, 0f, -0.9f), radius = 0.5f))
     }
 
+    @Test
+    fun writePlanesMatchesPlanesBitForBitForPerspectiveAndOrthographic() {
+        val perspective = Lens(
+            eye = Vec3f(2f, 3f, 4f),
+            center = Vec3f(-1f, 1f, -5f),
+            fovYRadians = 1.1f,
+            near = 0.5f,
+            far = 80f,
+        )
+        val ortho = Lens(
+            eye = Vec3f(0f, 10f, 0f),
+            center = Vec3f(0f, 0f, 0f),
+            fovYRadians = 1f,
+            near = 1f,
+            far = 50f,
+        ).apply {
+            projection = Lens.Projection.Orthographic
+            orthoHalfHeight = 10f
+        }
+        val out = FloatArray(Frustum.PLANE_ARRAY_SIZE)
+        for (camera in listOf(perspective, ortho)) {
+            val expected = Frustum.planes(camera, aspect = 16f / 9f)
+            val count = Frustum.writePlanes(camera, aspect = 16f / 9f, out = out)
+            assertEquals(expected.size, count)
+            for (i in expected.indices) {
+                val base = i * Frustum.FLOATS_PER_PLANE
+                assertEquals(expected[i].normal.x, out[base], 1e-5f, "plane $i nx")
+                assertEquals(expected[i].normal.y, out[base + 1], 1e-5f, "plane $i ny")
+                assertEquals(expected[i].normal.z, out[base + 2], 1e-5f, "plane $i nz")
+                assertEquals(expected[i].distance, out[base + 3], 1e-5f, "plane $i distance")
+            }
+        }
+        assertEquals(0, Frustum.writePlanes(perspective, aspect = 0f, out = out))
+
+        val count = Frustum.writePlanes(identityViewCamera(), aspect = 1f, out = out)
+        assertTrue(Frustum.intersectsBox(out, count, -0.5f, -0.5f, -5f, 0.5f, 0.5f, -4f))
+        assertTrue(!Frustum.intersectsBox(out, count, -0.5f, -0.5f, 2f, 0.5f, 0.5f, 3f))
+        assertTrue(Frustum.containsSphere(out, count, 0f, 0f, -5f, 0.1f))
+        assertTrue(!Frustum.containsSphere(out, count, 0f, 500f, -5f, 0.1f))
+    }
+
     private fun assertVec3Equals(
         expected: com.awakekt.awake.core.math.Vec3f,
         actual: com.awakekt.awake.core.math.Vec3f,

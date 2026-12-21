@@ -38,6 +38,11 @@ public final class com/awakekt/awake/render/passes/BoundedPreparationQueue : jav
 
 public abstract interface class com/awakekt/awake/render/passes/ContentDepthSource {
 	public abstract fun depthDraw (ILcom/awakekt/awake/render/command/GpuEnvironmentState;)Lcom/awakekt/awake/render/command/PreparedDraw;
+	public fun depthDrawRanges (ILcom/awakekt/awake/render/command/GpuEnvironmentState;Lcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;Z[I[I)I
+}
+
+public final class com/awakekt/awake/render/passes/ContentDepthSource$DefaultImpls {
+	public static fun depthDrawRanges (Lcom/awakekt/awake/render/passes/ContentDepthSource;ILcom/awakekt/awake/render/command/GpuEnvironmentState;Lcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;Z[I[I)I
 }
 
 public final class com/awakekt/awake/render/passes/ContentFeature {

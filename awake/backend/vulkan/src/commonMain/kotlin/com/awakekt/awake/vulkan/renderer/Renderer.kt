@@ -14,6 +14,7 @@ import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.graphics2d.TextureCompositeMode
 import com.awakekt.awake.core.graphics2d.UiDrawPrimitive
 import com.awakekt.awake.core.math.ClipSpace
+import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.text.font.UiFont
 import com.awakekt.awake.render.capture.FramebufferAttachment
 import com.awakekt.awake.render.capture.FramebufferAttachmentData
@@ -791,19 +792,21 @@ class Renderer internal constructor(
      * once, because the scene pass binds them either way. Must be called outside an active render
      * pass.
      */
+    @Suppress("LongParameterList")
     internal fun recordDepthPrePass(
         commandBuffer: Long,
         frameIndex: Int,
         drawCalls: List<PreparedDraw>,
         subPasses: List<com.awakekt.awake.render.command.GpuSubPass>,
         environment: GpuEnvironmentState,
+        cameraEye: Vec3f? = null,
     ): Boolean {
         val feature = depthPrePass ?: return false
         return if (!environment.shadowsEnabled || subPasses.isEmpty()) {
             feature.initializeLayers(commandBuffer, renderPipeline.vertexFormat)
             false
         } else {
-            feature.recordCommands(commandBuffer, frameIndex, subPasses, renderPipeline.vertexFormat, environment)
+            feature.recordCommands(commandBuffer, frameIndex, subPasses, renderPipeline.vertexFormat, environment, cameraEye)
             true
         }
     }
@@ -829,7 +832,7 @@ class Renderer internal constructor(
             feature.initializeLayers(commandBuffer, renderPipeline.vertexFormat, clearDirty = true)
             false
         } else {
-            feature.recordCommands(commandBuffer, frameIndex, drawCalls, renderPipeline.vertexFormat, camera, environment)
+            feature.recordCommands(commandBuffer, frameIndex, drawCalls, renderPipeline.vertexFormat, camera, environment, passInput?.cameraEye)
             true
         }
     }

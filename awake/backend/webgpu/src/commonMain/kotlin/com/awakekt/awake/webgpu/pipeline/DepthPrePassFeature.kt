@@ -7,6 +7,7 @@ package com.awakekt.awake.webgpu.pipeline
 
 import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.math.Mat4
+import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.render.command.GpuEnvironmentState
 import com.awakekt.awake.render.command.GpuShadowCascadeData
 import com.awakekt.awake.render.command.GpuSubPass
@@ -101,6 +102,8 @@ class DepthPrePassFeature internal constructor(
     }.distinct()
     internal var initializedLayers = BooleanArray(depthTarget.layers)
     internal var dirtyLayers = BooleanArray(depthTarget.layers)
+    private val casterRangeStarts = IntArray(MAX_CONTENT_DEPTH_RANGES)
+    private val casterRangeCounts = IntArray(MAX_CONTENT_DEPTH_RANGES)
 
     /** Total `writeBufferFloats` cascade uploads across this pass's distinct cascade buffer sets, for tests. */
     internal val cascadeWrites: Long
@@ -175,7 +178,8 @@ class DepthPrePassFeature internal constructor(
         draws: List<PreparedDraw>,
         cascades: GpuShadowCascadeData,
         environment: GpuEnvironmentState? = null,
-    ) = recordCommands(encoder, draws, cascades.viewProjections, environment)
+        cameraEye: Vec3f? = null,
+    ) = recordCommands(encoder, draws, cascades.viewProjections, environment, cameraEye)
 
     /** Records the generic packet's arbitrary layered depth resource. */
     fun recordCommands(
@@ -183,6 +187,7 @@ class DepthPrePassFeature internal constructor(
         draws: List<PreparedDraw>,
         viewProjections: List<Mat4>,
         environment: GpuEnvironmentState? = null,
+        cameraEye: Vec3f? = null,
     ) {
         require(viewProjections.isNotEmpty()) { "A layered depth pass needs at least one matrix." }
         if (dirtyLayers.size != depthTarget.layers) {
@@ -192,7 +197,7 @@ class DepthPrePassFeature internal constructor(
         val activeCount = minOf(viewProjections.size, depthTarget.layers)
         for (cascade in 0 until activeCount) {
             if (countsShadowPasses) stats?.beginShadowPass()
-            recordCascade(encoder, draws, cascade, viewProjections[cascade], environment)
+            recordCascade(encoder, draws, cascade, viewProjections[cascade], environment, cameraEye = cameraEye)
             stats?.countAs(RenderPassKind.Other)
             initializedLayers[cascade] = true
             dirtyLayers[cascade] = true
@@ -216,6 +221,7 @@ class DepthPrePassFeature internal constructor(
         subPasses: List<GpuSubPass>,
         environment: GpuEnvironmentState,
         view: Any? = null,
+        cameraEye: Vec3f? = null,
     ) {
         if (subPasses.isEmpty()) return
         if (dirtyLayers.size != depthTarget.layers) {
@@ -229,7 +235,7 @@ class DepthPrePassFeature internal constructor(
             if (layer in 0 until depthTarget.layers) {
                 if (layer < Long.SIZE_BITS) activeLayersMask = activeLayersMask or (1L shl layer)
                 if (countsShadowPasses) stats?.beginShadowPass()
-                recordCascade(encoder, subPass.resolvedDraws, layer, subPass.viewProjection, environment, view)
+                recordCascade(encoder, subPass.resolvedDraws, layer, subPass.viewProjection, environment, view, cameraEye)
                 stats?.countAs(RenderPassKind.Other)
                 initializedLayers[layer] = true
                 dirtyLayers[layer] = true
@@ -266,6 +272,7 @@ class DepthPrePassFeature internal constructor(
         }
     }
 
+    @Suppress("LongParameterList")
     private fun recordCascade(
         encoder: GPUCommandEncoder,
         draws: List<PreparedDraw>,
@@ -273,6 +280,7 @@ class DepthPrePassFeature internal constructor(
         cascadeViewProjection: Mat4?,
         content: GpuEnvironmentState? = null,
         view: Any? = null,
+        cameraEye: Vec3f? = null,
     ) {
         passesRecorded += 1L
         encoder.beginRenderPass(
@@ -301,7 +309,18 @@ class DepthPrePassFeature internal constructor(
                 drawIndex += 1
             }
             recorder.endRetained()
-            if (content != null) recorder.recordContentCasters(contentCasters, cascade, cascadeViewProjection, content)
+            if (content != null) {
+                recorder.recordContentCasters(
+                    contentCasters,
+                    cascade,
+                    cascadeViewProjection,
+                    content,
+                    cameraEye,
+                    countsShadowPasses,
+                    casterRangeStarts,
+                    casterRangeCounts,
+                )
+            }
             end()
         }
     }
@@ -393,37 +412,83 @@ internal fun DepthPrePassFeature.resetLayerState() {
 }
 
 /** Each of [casters]' draw for this frame, through its own pipeline and its own group 0. */
+@Suppress("LongParameterList")
 private fun WebGpuCommandRecorder.recordContentCasters(
     casters: List<DepthPrePassFeature.ContentCaster>,
     cascade: Int,
     cascadeViewProjection: Mat4?,
     environment: GpuEnvironmentState,
+    cameraEye: Vec3f?,
+    castingOnly: Boolean,
+    rangeStarts: IntArray,
+    rangeCounts: IntArray,
 ) {
     for (index in casters.indices) {
-        val caster = casters[index]
-        // One frame in flight, so one uniform slot: frame 0, as the scene pass records it.
-        val prepared = caster.source.depthDraw(0, environment)
-        val vertexBuffer = prepared?.vertexBuffer
-        if (prepared == null || vertexBuffer == null) continue
-        bindPipeline(caster.pipeline.handle)
-        if (caster.pipeline.hasCascadeBlock) {
-            if (cascadeViewProjection != null) caster.pipeline.writeCascade(cascade, cascadeViewProjection)
-            bindMaterial(ShadowCascadePassBinding, caster.pipeline.cascadeBinding(cascade))
-        }
-        bindMaterial(BindingSemantic.Material, prepared.materialBinding)
-        bindVertexBuffer(0, vertexBuffer)
-        val indexBuffer = prepared.indexBuffer
-        if (indexBuffer != null) {
-            bindIndexBuffer(indexBuffer)
-            drawIndexed(prepared.elementCount, prepared.instances)
+        recordSingleContentCaster(
+            caster = casters[index],
+            cascade = cascade,
+            cascadeViewProjection = cascadeViewProjection,
+            environment = environment,
+            cameraEye = cameraEye,
+            castingOnly = castingOnly,
+            rangeStarts = rangeStarts,
+            rangeCounts = rangeCounts,
+        )
+    }
+}
+
+@Suppress("LongParameterList")
+private fun WebGpuCommandRecorder.recordSingleContentCaster(
+    caster: DepthPrePassFeature.ContentCaster,
+    cascade: Int,
+    cascadeViewProjection: Mat4?,
+    environment: GpuEnvironmentState,
+    cameraEye: Vec3f?,
+    castingOnly: Boolean,
+    rangeStarts: IntArray,
+    rangeCounts: IntArray,
+) {
+    // One frame in flight, so one uniform slot: frame 0, as the scene pass records it.
+    val prepared = caster.source.depthDraw(0, environment)
+    val vertexBuffer = prepared?.vertexBuffer
+    if (prepared == null || vertexBuffer == null) return
+    val rangeCount = caster.source.depthDrawRanges(
+        frameIndex = 0,
+        environment = environment,
+        viewProjection = cascadeViewProjection,
+        cameraEye = cameraEye,
+        castingOnly = castingOnly,
+        outFirstIndices = rangeStarts,
+        outIndexCounts = rangeCounts,
+    )
+    if (rangeCount == 0) return
+    bindPipeline(caster.pipeline.handle)
+    if (caster.pipeline.hasCascadeBlock) {
+        if (cascadeViewProjection != null) caster.pipeline.writeCascade(cascade, cascadeViewProjection)
+        bindMaterial(ShadowCascadePassBinding, caster.pipeline.cascadeBinding(cascade))
+    }
+    bindMaterial(BindingSemantic.Material, prepared.materialBinding)
+    bindVertexBuffer(0, vertexBuffer)
+    val indexBuffer = prepared.indexBuffer
+    if (indexBuffer != null) {
+        bindIndexBuffer(indexBuffer)
+        if (rangeCount > 0) {
+            for (r in 0 until rangeCount) {
+                drawIndexed(rangeCounts[r], prepared.instances, rangeStarts[r])
+            }
         } else {
-            draw(prepared.elementCount, prepared.instances)
+            drawIndexed(prepared.elementCount, prepared.instances)
         }
+    } else {
+        draw(prepared.elementCount, prepared.instances)
     }
 }
 
 /** The casters' retained region in a cascade's pass. */
 private const val CASTERS = "casters"
+
+/** Upper bound on coalesced index runs returned by a single `ContentDepthSource.depthDrawRanges` call. */
+private const val MAX_CONTENT_DEPTH_RANGES = 128
 
 /** One view's cascade, the key its kept bundles go by. */
 private data class ViewCascade(val view: Any, val cascade: Int)

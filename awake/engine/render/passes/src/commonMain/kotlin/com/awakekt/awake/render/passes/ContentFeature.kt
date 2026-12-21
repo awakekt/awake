@@ -6,6 +6,8 @@
 package com.awakekt.awake.render.passes
 
 import com.awakekt.awake.core.geometry.MeshGeometry
+import com.awakekt.awake.core.math.Mat4
+import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.render.command.BufferHandle
 import com.awakekt.awake.render.command.GpuEnvironmentState
 import com.awakekt.awake.render.command.PipelineHandle
@@ -480,4 +482,30 @@ fun interface ContentDepthSource {
      * Read once per depth sub-pass and not kept past it, so a feature may reuse one object.
      */
     fun depthDraw(frameIndex: Int, environment: GpuEnvironmentState): PreparedDraw?
+
+    /**
+     * Writes culled contiguous index-buffer runs (`[outFirstIndices[i], outIndexCounts[i])`) for
+     * one depth sub-pass and returns the run count (`0` skips drawing in this sub-pass). Returns
+     * `-1` (the default) when this source does not partition its depth mesh and the caller should
+     * issue a single full draw from [depthDraw].
+     *
+     * @param frameIndex Frame-in-flight slot index matching [depthDraw].
+     * @param environment Frame environment state controlling feature visibility.
+     * @param viewProjection View-projection matrix for this depth sub-pass, or null when unavailable.
+     * @param cameraEye World-space camera eye used to anchor view-centered meshes, or null.
+     * @param castingOnly True for shadow cascades (5 casting planes omitting near so casters toward
+     * the light are kept); false for camera-space depth passes (all 6 frustum planes).
+     * @param outFirstIndices Caller-owned scratch buffer receiving each run's starting index.
+     * @param outIndexCounts Caller-owned scratch buffer receiving each run's index count.
+     */
+    @Suppress("LongParameterList")
+    fun depthDrawRanges(
+        frameIndex: Int,
+        environment: GpuEnvironmentState,
+        viewProjection: Mat4?,
+        cameraEye: Vec3f?,
+        castingOnly: Boolean,
+        outFirstIndices: IntArray,
+        outIndexCounts: IntArray,
+    ): Int = -1
 }

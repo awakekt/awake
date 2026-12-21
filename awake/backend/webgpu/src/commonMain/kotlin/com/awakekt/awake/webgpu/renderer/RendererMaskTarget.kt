@@ -117,6 +117,7 @@ internal fun Renderer.recordSceneDepthPass(
                 splitDistances = floatArrayOf(Float.MAX_VALUE),
             ),
             input.environment,
+            input.cameraEye,
         )
     }
 }

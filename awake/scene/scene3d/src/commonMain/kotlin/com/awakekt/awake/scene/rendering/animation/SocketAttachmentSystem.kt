@@ -61,7 +61,7 @@ class SocketAttachmentSystem : Family2System<Transform, SocketAttachmentComponen
         second: SocketAttachmentComponent,
     ) {
         val pose = if (second.enabled) world.get(second.targetEntity, SKINNED_POSE_TYPE) else null
-        if (pose == null) return
+        if (pose == null || pose.isCulledOut) return
         val target = second.targetEntity
         val animator = world.get(target, ANIMATOR_TYPE)
         val modular = world.get(target, MODULAR_CHARACTER_COMPONENT_TYPE)

@@ -55,6 +55,7 @@ class ParticleSystem(private val placement: EmitterPlacement) : System {
     override fun update(world: World, delta: Float) {
         spentCount = 0
         world.queryEach(emitterType) { entity, emitter ->
+            if (isDormantLeaf(emitter)) return@queryEach
             followOrigin(world, emitter)
             simulate(world, entity, emitter, delta)
         }
@@ -68,6 +69,16 @@ class ParticleSystem(private val placement: EmitterPlacement) : System {
             world.destroy(entity)
         }
     }
+
+    /** True when a standalone continuous emitter has zero live particles and zero active spawning sources. */
+    private fun isDormantLeaf(emitter: ParticleEmitter): Boolean =
+        emitter.children.isEmpty() &&
+            emitter.simulation.liveParticleCount == 0 &&
+            emitter.spawnRate <= 0f &&
+            emitter.dynamics.followEntity == null &&
+            emitter.dynamics.dynamicSpawnRate == null &&
+            emitter.lifecycle.burstCycle == null &&
+            emitter.lifecycle.burstCount == null
 
     /** Advances [emitter] itself, then every entry in [ParticleEmitter.children] -- each child's
      * `origin` is recomposed as `emitter.origin + child.localOffset` first (see [ParticleEmitter

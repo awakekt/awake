@@ -6,6 +6,7 @@
 package com.awakekt.awake.scene.rendering.mesh
 
 import com.awakekt.awake.core.math.Aabb
+import com.awakekt.awake.core.math.Frustum
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Plane
 import com.awakekt.awake.core.math.Vec3f
@@ -81,6 +82,12 @@ data class MeshBounds(
     fun intersects(transform: Transform, planes: List<Plane>): Boolean {
         refresh(transform)
         return planes.intersects(minX, minY, minZ, maxX, maxY, maxZ)
+    }
+
+    /** Allocation-free [intersects] against a flat plane buffer produced by [Frustum.writePlanes]. */
+    internal fun intersects(transform: Transform, planes: FloatArray, planeCount: Int): Boolean {
+        refresh(transform)
+        return Frustum.intersectsBox(planes, planeCount, minX, minY, minZ, maxX, maxY, maxZ)
     }
 
     /**

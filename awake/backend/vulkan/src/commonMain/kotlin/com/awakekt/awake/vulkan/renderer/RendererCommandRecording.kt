@@ -54,7 +54,7 @@ internal fun Renderer.recordResolvedCommandBuffer(
     timer?.begin(commandBuffer, frameIndex, detailedParts = consumeDetailedPartTiming())
     prepareResources(frameIndex, commandBuffer)
     recordPendingOffscreenUiPasses(commandBuffer, frameIndex, countAsInline = true)
-    val shadowRan = recordDepthPrePass(commandBuffer, frameIndex, depthDraws, prePasses, environment)
+    val shadowRan = recordDepthPrePass(commandBuffer, frameIndex, depthDraws, prePasses, environment, cameraEye)
     timer?.mark(commandBuffer, frameIndex, GpuFramePart.ShadowDepth, active = shadowRan)
     val reuseMainDepth = passInput != null && canReuseMainDepthForSceneDepth(passInput, frameIndex)
     val sceneDepthRan = if (reuseMainDepth) {

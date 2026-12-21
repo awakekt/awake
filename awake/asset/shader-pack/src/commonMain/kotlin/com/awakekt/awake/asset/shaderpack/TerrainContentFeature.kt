@@ -346,14 +346,77 @@ class TerrainRenderFeature(
         return ringDraw
     }
 
+    @Suppress("LongParameterList", "ReturnCount")
+    override fun depthDrawRanges(
+        frameIndex: Int,
+        environment: GpuEnvironmentState,
+        viewProjection: Mat4?,
+        cameraEye: Vec3f?,
+        castingOnly: Boolean,
+        outFirstIndices: IntArray,
+        outIndexCounts: IntArray,
+    ): Int {
+        if (!isVisible()) return 0
+        if (viewProjection == null || geometry.indexBuffer == null || geometry.elementCount != expectedClipmapIndexCount) {
+            return -1
+        }
+        val placed = origin()
+        val terrain = pagedTerrain
+        val phasePeriod = tracker.config.baseSpacing * (1 shl tracker.config.ringCount)
+        val phaseX = terrain?.let { (it.originX % phasePeriod).toFloat() } ?: 0f
+        val phaseZ = terrain?.let { (it.originZ % phasePeriod).toFloat() } ?: 0f
+        if (cameraEye != null) {
+            focus.set(cameraEye.x + phaseX - placed.x, cameraEye.y - placed.y, cameraEye.z + phaseZ - placed.z)
+            tracker.update(focus)
+            hasSyncedTracker = true
+        } else if (!hasSyncedTracker) {
+            return -1
+        }
+        val planeCount = TerrainClipmapCuller.extractPlanes(viewProjection, depthFrustumPlanes, castingOnly)
+        if (planeCount == 0) return -1
+
+        val baseY = heightBias - (terrain?.originY?.toFloat() ?: 0f)
+        val minY = baseY + placed.y - BORDER_SKIRT_MARGIN
+        val maxY = baseY + heightScale + placed.y + BOUNDS_Y_EPSILON
+        val footprint = TerrainClipmapCuller.resolveFootprint(terrain, sampling, scratchFootprint)
+        val packed = TerrainClipmapCuller.collectDepthRuns(
+            blocks = clipmapBlocks,
+            ringStates = tracker.ringStates,
+            phaseX = phaseX,
+            phaseZ = phaseZ,
+            originX = placed.x,
+            originZ = placed.z,
+            footprint = footprint,
+            minY = minY,
+            maxY = maxY,
+            planes = depthFrustumPlanes,
+            planeFloats = planeCount * TERRAIN_FLOATS_PER_PLANE,
+            outFirstIndices = outFirstIndices,
+            outIndexCounts = outIndexCounts,
+        )
+        if (packed < 0L) return -1
+        val runCount = (packed shr 32).toInt()
+        val drawnBlocks = (packed and 0xFFFFFFFFL).toInt()
+        lastDepthDrawnBlocks = drawnBlocks
+        lastDepthCulledBlocks = clipmapBlocks.size - drawnBlocks
+        return runCount
+    }
+
     /** Reused across frames -- `ringParams` is written every frame and this runs inside the
      * record path, where `skills/awake-ui-performance` rules out per-frame allocation. */
     private val ringParams = FloatArray(TerrainUniformLayout.RingParams.floats)
     private val terrainParams = FloatArray(TerrainUniformLayout.TerrainParams.floats)
     private val frustumPlanes = FloatArray(FRUSTUM_PLANE_FLOATS)
+    private val depthFrustumPlanes = FloatArray(FRUSTUM_PLANE_FLOATS)
+    private val scratchFootprint = FloatArray(4)
     private val clipmapBlocks: List<ClipmapBlockRange> = TerrainClipmapGeometry.mergedClipmapBlocks(tracker.config)
     private val coreBlockEnd: Int = clipmapBlocks.indexOfFirst { it.level > 0 }.let { if (it < 0) clipmapBlocks.size else it }
     private val expectedClipmapIndexCount: Int = clipmapBlocks.sumOf { it.indexCount }
+    private var hasSyncedTracker: Boolean = false
+    internal var lastDepthDrawnBlocks: Int = 0
+        private set
+    internal var lastDepthCulledBlocks: Int = 0
+        private set
     private var currentPlaced: Vec3f = AT_ORIGIN
     private var currentPhaseX: Float = 0f
     private var currentPhaseZ: Float = 0f
@@ -383,6 +446,7 @@ class TerrainRenderFeature(
         val eye = context.cameraEye
         focus.set(eye.x + phaseX - placed.x, eye.y - placed.y, eye.z + phaseZ - placed.z)
         tracker.update(focus)
+        hasSyncedTracker = true
         val rings = tracker.ringStates
         for (index in rings.indices) {
             val ring = rings[index]
@@ -412,7 +476,8 @@ class TerrainRenderFeature(
         val recorder: CommandRecorder = context.recorder
         val materialBinding = uniforms.binding(context.frameIndex)
         val splitCore = corePipeline != null && coreIndexCount in 1 until geometry.elementCount
-        val canCull = geometry.elementCount == expectedClipmapIndexCount && extractFrustumPlanes(context.viewProjection)
+        val canCull = geometry.elementCount == expectedClipmapIndexCount &&
+            TerrainClipmapCuller.extractPlanes(context.viewProjection, frustumPlanes, castingOnly = false) > 0
         if (!canCull) {
             recordUnculled(recorder, context, materialBinding, splitCore)
             return
@@ -545,34 +610,23 @@ class TerrainRenderFeature(
         footMaxZ: Float,
         minY: Float,
         maxY: Float,
-    ): Boolean {
-        val ring = tracker.ringStates[block.level]
-        val pad = ring.spacing
-        val centerX = ring.snappedCenter.x - phaseX
-        val centerZ = ring.snappedCenter.z - phaseZ
-        val preMinX = centerX + block.minLocalX - pad
-        val preMaxX = centerX + block.maxLocalX + pad
-        val preMinZ = centerZ + block.minLocalZ - pad
-        val preMaxZ = centerZ + block.maxLocalZ + pad
-        // Vertices strictly past the footprint clamp onto a single border edge (zero-area triangles).
-        if (hasFootprint) {
-            val outsideX = preMaxX < footMinX - pad || preMinX > footMaxX + pad
-            val outsideZ = preMaxZ < footMinZ - pad || preMinZ > footMaxZ + pad
-            if (outsideX || outsideZ) return false
-        }
-        val clampedMinX = if (hasFootprint) preMinX.coerceIn(footMinX, footMaxX) else preMinX
-        val clampedMaxX = if (hasFootprint) preMaxX.coerceIn(footMinX, footMaxX) else preMaxX
-        val clampedMinZ = if (hasFootprint) preMinZ.coerceIn(footMinZ, footMaxZ) else preMinZ
-        val clampedMaxZ = if (hasFootprint) preMaxZ.coerceIn(footMinZ, footMaxZ) else preMaxZ
-        return aabbIntersectsFrustum(
-            clampedMinX + originX,
-            minY,
-            clampedMinZ + originZ,
-            clampedMaxX + originX,
-            maxY,
-            clampedMaxZ + originZ,
-        )
-    }
+    ): Boolean = TerrainClipmapCuller.isBlockVisible(
+        block,
+        tracker.ringStates,
+        phaseX,
+        phaseZ,
+        originX,
+        originZ,
+        hasFootprint,
+        footMinX,
+        footMaxX,
+        footMinZ,
+        footMaxZ,
+        minY,
+        maxY,
+        frustumPlanes,
+        FRUSTUM_PLANE_FLOATS,
+    )
 
     @Suppress("LongParameterList")
     private fun bindAndDrawRun(
@@ -598,81 +652,20 @@ class TerrainRenderFeature(
         return true
     }
 
-    /**
-     * Extracts the 6 Gribb-Hartmann frustum planes from [viewProjection] into [frustumPlanes]
-     * without allocating. Returns `false` for degenerate/identity test matrices so callers fall
-     * back conservatively to drawing the full clipmap.
-     */
-    private fun extractFrustumPlanes(viewProjection: Mat4): Boolean {
-        val d = viewProjection.data
-        if (isZeroOrIdentity(d)) return false
-        setPlane(0, d[3] + d[0], d[7] + d[4], d[11] + d[8], d[15] + d[12])
-        setPlane(1, d[3] - d[0], d[7] - d[4], d[11] - d[8], d[15] - d[12])
-        setPlane(2, d[3] + d[1], d[7] + d[5], d[11] + d[9], d[15] + d[13])
-        setPlane(3, d[3] - d[1], d[7] - d[5], d[11] - d[9], d[15] - d[13])
-        // row3 + row2 is exact for OpenGL [-1, 1] and conservatively encloses Vulkan/WebGPU [0, 1].
-        setPlane(4, d[3] + d[2], d[7] + d[6], d[11] + d[10], d[15] + d[14])
-        setPlane(5, d[3] - d[2], d[7] - d[6], d[11] - d[10], d[15] - d[14])
-        return true
-    }
-
-    private fun setPlane(planeIndex: Int, nx: Float, ny: Float, nz: Float, dist: Float) {
-        val base = planeIndex * FLOATS_PER_PLANE
-        frustumPlanes[base] = nx
-        frustumPlanes[base + 1] = ny
-        frustumPlanes[base + 2] = nz
-        frustumPlanes[base + 3] = dist
-    }
-
-    @Suppress("LongParameterList")
-    private fun aabbIntersectsFrustum(
-        minX: Float,
-        minY: Float,
-        minZ: Float,
-        maxX: Float,
-        maxY: Float,
-        maxZ: Float,
-    ): Boolean {
-        var base = 0
-        while (base < FRUSTUM_PLANE_FLOATS) {
-            val nx = frustumPlanes[base]
-            val ny = frustumPlanes[base + 1]
-            val nz = frustumPlanes[base + 2]
-            val dist = frustumPlanes[base + 3]
-            val lenSq = nx * nx + ny * ny + nz * nz
-            if (lenSq > DEGENERATE_PLANE_SQ && lenSq.isFinite() && dist.isFinite()) {
-                val px = if (nx >= 0f) maxX else minX
-                val py = if (ny >= 0f) maxY else minY
-                val pz = if (nz >= 0f) maxZ else minZ
-                if (nx * px + ny * py + nz * pz + dist < 0f) return false
-            }
-            base += FLOATS_PER_PLANE
-        }
-        return true
-    }
-
     override fun destroy() = Unit
 
     private companion object {
         @Suppress("UnusedPrivateProperty") // Kept for binary compatibility on the outer class.
         const val AMBIENT = 0.35f
-        const val FLOATS_PER_PLANE = 4
-        const val FRUSTUM_PLANE_FLOATS = 6 * FLOATS_PER_PLANE
+
+        @Suppress("UnusedPrivateProperty") // Kept for binary compatibility on the outer class.
+        const val FLOATS_PER_PLANE = TERRAIN_FLOATS_PER_PLANE
+
+        @Suppress("UnusedPrivateProperty") // Kept for binary compatibility on the outer class.
         const val DEGENERATE_PLANE_SQ = 1e-12f
+
+        const val FRUSTUM_PLANE_FLOATS = TERRAIN_FRUSTUM_PLANE_COUNT * TERRAIN_FLOATS_PER_PLANE
         const val BORDER_SKIRT_MARGIN = 1.5f
         const val BOUNDS_Y_EPSILON = 0.01f
-
-        fun isZeroOrIdentity(d: FloatArray): Boolean {
-            var allZero = true
-            var isIdentity = true
-            for (i in 0 until 16) {
-                val v = d[i]
-                if (!v.isFinite()) return true
-                if (v != 0f) allZero = false
-                val expected = if (i % 5 == 0) 1f else 0f
-                if (v != expected) isIdentity = false
-            }
-            return allZero || isIdentity
-        }
     }
 }

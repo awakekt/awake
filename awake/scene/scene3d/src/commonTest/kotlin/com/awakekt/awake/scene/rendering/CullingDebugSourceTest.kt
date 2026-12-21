@@ -149,7 +149,7 @@ class CullingDebugSourceTest {
     }
 
     @Test
-    fun eachCopyOfAnInstancedMeshIsRecordedAsNotCulled() {
+    fun eachCopyOfAnInstancedMeshIsFrustumCulledIndividually() {
         val world = World()
         val bounded = object : Mesh {
             override val format = VertexFormat.PositionNormalColorUv
@@ -157,25 +157,31 @@ class CullingDebugSourceTest {
             override val localBounds = Aabb(Vec3f(-1f, -1f, -1f), Vec3f(1f, 1f, 1f))
             override fun destroy() = Unit
         }
-        // One copy far behind the camera: instanced copies are drawn anyway, so it is not culled either.
+        // Two copies in front of the camera and one far behind it: behind-camera copies are culled per instance.
         val copies = listOf(Mat4().translate(0f, 0f, 0f), Mat4().translate(4f, 0f, 0f), Mat4().translate(0f, 0f, 50f))
         world.add(world.create(), InstancedMeshRenderer(bounded, fakeMaterial(), copies))
         val probe = CullingProbe()
 
         plan(world, camera(), probe)
 
-        assertEquals(3, probe.notCulled)
-        assertEquals(List(3) { CullResult.NotCulled }, resultsOf(probe))
+        assertEquals(2, probe.drawn)
+        assertEquals(1, probe.outsideView)
+        assertEquals(0, probe.notCulled)
+        assertEquals(listOf(CullResult.Drawn, CullResult.Drawn, CullResult.OutsideView), resultsOf(probe))
         assertEquals(Vec3f(3f, -1f, -1f), probe.writeMin(1, Vec3f(0f, 0f, 0f)), "each copy's box is in world space")
         assertEquals(Vec3f(5f, 1f, 1f), probe.writeMax(1, Vec3f(0f, 0f, 0f)))
 
         val lines = RecordedLines()
         CullingDebugSource(probe).lines(lines)
-        assertEquals(List(36) { CullingDebugSource.NOT_CULLED }, lines.colors)
+        assertEquals(
+            List(24) { CullingDebugSource.DRAWN } + List(12) { CullingDebugSource.OUTSIDE_VIEW },
+            lines.colors,
+        )
 
         val rows = RecordedRows()
         CullingDebugSource(probe).rows(rows)
-        assertEquals("3", rows.values["not culled (instanced)"])
+        assertEquals("2", rows.values["drawn"])
+        assertEquals("1", rows.values["outside view"])
     }
 
     @Test

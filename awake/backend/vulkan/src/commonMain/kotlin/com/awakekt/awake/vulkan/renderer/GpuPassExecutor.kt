@@ -82,7 +82,7 @@ private fun Renderer.recordToTexture(target: RenderTarget, input: GpuPassInput):
         prepareResources(offscreenSlot, commandBuffer)
         graphicsDevice.frameUniforms.write(offscreenSlot, input)
         // The offscreen frame's own slots, past the last frame in flight, as its materials use.
-        recordDepthPrePass(commandBuffer, offscreenSlot, depthDraws, input.prePasses, input.environment)
+        recordDepthPrePass(commandBuffer, offscreenSlot, depthDraws, input.prePasses, input.environment, input.cameraEye)
         if (reuseMainDepth) {
             sceneDepthPassFeature?.initializeLayers(commandBuffer, renderPipeline.vertexFormat, clearDirty = true)
         } else {

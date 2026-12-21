@@ -10,12 +10,9 @@ import com.awakekt.awake.core.math.ClipSpace
 import com.awakekt.awake.core.math.Frustum
 import com.awakekt.awake.core.math.Lens
 import com.awakekt.awake.core.math.Mat4
-import com.awakekt.awake.core.math.Plane
 import com.awakekt.awake.core.math.ScreenBounds
 import com.awakekt.awake.core.math.Vec3f
-import com.awakekt.awake.core.math.intersects
 import com.awakekt.awake.core.math.isOccludedBy
-import com.awakekt.awake.core.math.planes
 import com.awakekt.awake.core.math.screenBounds
 import com.awakekt.awake.core.spatial.IntIdSet
 import com.awakekt.awake.core.spatial.SpatialGrid
@@ -43,15 +40,17 @@ private const val HALF = 0.5f
 internal class FrameCulling(
     val camera: Camera,
     val visible: IntIdSet?,
-    val planes: List<Plane>?,
+    val planes: FloatArray?,
+    val planeCount: Int,
     val occlusionViewProjection: Mat4?,
     val casters: ShadowCasterVolume? = null,
     val casterIds: IntIdSet? = null,
     val cullingCamera: Camera = camera,
     val aspect: Float = CONSERVATIVE_ASPECT,
 ) {
-    /** [planes], or with a spatial index, the view's planes built the first time a billboard asks. */
-    internal var billboardPlanes: List<Plane>? = planes
+    /** Flat frustum planes, built lazily in place when a spatial index skipped them initially. */
+    internal var billboardPlanes: FloatArray? = planes
+    internal var billboardPlaneCount: Int = planeCount
 }
 
 /** What one entity's culling decided: drawn, drawn into the shadow maps only, or not drawn. */
@@ -78,6 +77,7 @@ internal class SceneCullingCompiler(
     private val occluderBounds = ArrayList<ScreenBounds>()
     private val visibleIds = IntIdSet()
     private val casterIds = IntIdSet()
+    private val frustumPlanes = FloatArray(Frustum.PLANE_ARRAY_SIZE)
     private val scratchBounds = Aabb(Vec3f(0f, 0f, 0f), Vec3f(0f, 0f, 0f))
 
     /**
@@ -138,14 +138,12 @@ internal class SceneCullingCompiler(
         val grid = world.findSpatialIndex()?.grid?.core
         val visible = grid?.let { visibleByIndex(it, cullCamera, cullingAspect) }
         val casters = shadows?.takeUnless { it.isEmpty }
+        val planeCount = if (visible == null) Frustum.writePlanes(cullCamera.lens, cullingAspect, frustumPlanes) else 0
         return FrameCulling(
             camera = camera,
             visible = visible,
-            planes = if (visible == null) {
-                Frustum.planes(cullCamera.lens, cullingAspect)
-            } else {
-                null
-            },
+            planes = if (visible == null) frustumPlanes else null,
+            planeCount = planeCount,
             occlusionViewProjection = occlusionViewProjection,
             casters = casters,
             casterIds = if (casters != null && grid != null) casterIdsByIndex(grid, casters) else null,
@@ -175,7 +173,7 @@ internal class SceneCullingCompiler(
             else -> CullVerdict.Culled
         }
         if (verdict == CullVerdict.ShadowOnly) lastShadowOnlyCount++
-        probe?.let { record(it, verdict, transform, bounds) }
+        probe?.record(toCullResult(verdict, lastOutsideView), bounds.writeWorldBounds(transform, scratchBounds))
         return verdict
     }
 
@@ -187,8 +185,8 @@ internal class SceneCullingCompiler(
      * from the town drew every glow in it (#1621). Occlusion is not tested.
      */
     fun billboardInView(transform: Transform, bounds: MeshBounds, culling: FrameCulling): Boolean {
-        val planes = culling.billboardPlanes
-            ?: Frustum.planes(culling.cullingCamera.lens, culling.aspect).also { culling.billboardPlanes = it }
+        val planeCount = ensurePlanes(culling)
+        val planes = requireNotNull(culling.billboardPlanes)
         val local = bounds.localBounds
         val reachX = max(abs(local.min.x), abs(local.max.x))
         val reachY = max(abs(local.min.y), abs(local.max.y))
@@ -201,32 +199,69 @@ internal class SceneCullingCompiler(
         val x = world.m03
         val y = world.m13
         val z = world.m23
-        val inView = planes.intersects(x - radius, y - radius, z - radius, x + radius, y + radius, z + radius)
+        val inView = Frustum.intersectsBox(planes, planeCount, x - radius, y - radius, z - radius, x + radius, y + radius, z + radius)
         if (!inView) lastFrustumCulledCount++
         return inView
     }
 
-    private fun record(probe: CullingProbe, verdict: CullVerdict, transform: Transform, bounds: MeshBounds) {
-        val result = when {
-            verdict == CullVerdict.Visible -> CullResult.Drawn
-            verdict == CullVerdict.ShadowOnly -> CullResult.ShadowOnly
-            lastOutsideView -> CullResult.OutsideView
-            else -> CullResult.Occluded
+    /**
+     * Classifies one instance of an instanced mesh batch against the camera frustum, occluders,
+     * and shadow caster volume, writing its world AABB into [outWorldBounds] without allocating.
+     */
+    fun classifyInstance(
+        localBounds: Aabb,
+        worldMatrix: Mat4,
+        culling: FrameCulling,
+        castsShadows: Boolean,
+        outWorldBounds: Aabb,
+    ): CullVerdict {
+        writeWorldBounds(localBounds, worldMatrix, outWorldBounds)
+        val planeCount = ensurePlanes(culling)
+        val planes = requireNotNull(culling.billboardPlanes)
+        val inFrustum = Frustum.intersectsBox(
+            planes,
+            planeCount,
+            outWorldBounds.min.x,
+            outWorldBounds.min.y,
+            outWorldBounds.min.z,
+            outWorldBounds.max.x,
+            outWorldBounds.max.y,
+            outWorldBounds.max.z,
+        )
+        var outsideView = !inFrustum
+        val visible = if (!inFrustum) {
+            lastFrustumCulledCount++
+            false
+        } else {
+            val occluded = culling.occlusionViewProjection != null &&
+                isOccluded(culling.cullingCamera.lens, outWorldBounds, culling.occlusionViewProjection, clipSpace)
+            if (occluded) {
+                lastOccludedCount++
+                outsideView = false
+            }
+            !occluded
         }
-        probe.record(result, bounds.writeWorldBounds(transform, scratchBounds))
+        val verdict = when {
+            visible -> CullVerdict.Visible
+            castsShadows && reachesShadowMapsBox(outWorldBounds, culling) -> CullVerdict.ShadowOnly
+            else -> CullVerdict.Culled
+        }
+        if (verdict == CullVerdict.ShadowOnly) lastShadowOnlyCount++
+        probe?.record(toCullResult(verdict, outsideView), outWorldBounds)
+        return verdict
     }
 
-    /**
-     * Records, for the [probe], each copy of an instanced mesh: they are drawn every frame without
-     * being culled, so each is [CullResult.NotCulled]. Does nothing without a probe or bounds.
-     */
-    fun recordNotCulled(localBounds: Aabb?, instances: List<Mat4>) {
-        val probe = probe ?: return
-        if (localBounds == null) return
-        for (i in instances.indices) {
-            writeWorldBounds(localBounds, instances[i], scratchBounds)
-            probe.record(CullResult.NotCulled, scratchBounds)
+    private fun ensurePlanes(culling: FrameCulling): Int {
+        if (culling.billboardPlanes == null) {
+            culling.billboardPlaneCount = Frustum.writePlanes(culling.cullingCamera.lens, culling.aspect, frustumPlanes)
+            culling.billboardPlanes = frustumPlanes
         }
+        return culling.billboardPlaneCount
+    }
+
+    private fun reachesShadowMapsBox(box: Aabb, culling: FrameCulling): Boolean {
+        val casters = culling.casters ?: return false
+        return casters.admits(box) && !isBoxTooSmallToCast(box, culling.cullingCamera, minShadowCasterRatio)
     }
 
     /** Whether the frame's caster volume admits the entity, and it is not below the size cutoff. */
@@ -234,23 +269,7 @@ internal class SceneCullingCompiler(
         val casters = culling.casters ?: return false
         val admitted = culling.casterIds?.contains(entityId)
             ?: casters.admits(bounds.writeWorldBounds(transform, scratchBounds))
-        return admitted && !isTooSmallToCast(transform, bounds, culling.cullingCamera)
-    }
-
-    /** Whether [bounds] is below [minShadowCasterRatio] seen from [camera]'s eye. */
-    private fun isTooSmallToCast(transform: Transform, bounds: MeshBounds, camera: Camera): Boolean {
-        if (minShadowCasterRatio <= 0f) return false
-        val box = bounds.writeWorldBounds(transform, scratchBounds)
-        val hx = (box.max.x - box.min.x) * HALF
-        val hy = (box.max.y - box.min.y) * HALF
-        val hz = (box.max.z - box.min.z) * HALF
-        val eye = camera.lens.eye
-        val dx = box.min.x + hx - eye.x
-        val dy = box.min.y + hy - eye.y
-        val dz = box.min.z + hz - eye.z
-        val radiusSquared = hx * hx + hy * hy + hz * hz
-        val distanceSquared = dx * dx + dy * dy + dz * dz
-        return radiusSquared < minShadowCasterRatio * minShadowCasterRatio * distanceSquared
+        return admitted && !isBoxTooSmallToCast(bounds.writeWorldBounds(transform, scratchBounds), culling.cullingCamera, minShadowCasterRatio)
     }
 
     fun passesCulling(
@@ -262,7 +281,8 @@ internal class SceneCullingCompiler(
         val inFrustum = if (culling.visible != null) {
             entityId in culling.visible
         } else {
-            culling.planes?.let { planes -> bounds.intersects(transform, planes) } != false
+            val planes = culling.planes
+            planes == null || bounds.intersects(transform, planes, culling.planeCount)
         }
         lastOutsideView = !inFrustum
         if (!inFrustum) {
@@ -327,4 +347,25 @@ private fun writeWorldBounds(local: Aabb, matrix: Mat4, into: Aabb) {
     val extentZ = abs(matrix.m20) * ex + abs(matrix.m21) * ey + abs(matrix.m22) * ez
     into.min.set(centerX - extentX, centerY - extentY, centerZ - extentZ)
     into.max.set(centerX + extentX, centerY + extentY, centerZ + extentZ)
+}
+
+private fun toCullResult(verdict: CullVerdict, outsideView: Boolean): CullResult = when {
+    verdict == CullVerdict.Visible -> CullResult.Drawn
+    verdict == CullVerdict.ShadowOnly -> CullResult.ShadowOnly
+    outsideView -> CullResult.OutsideView
+    else -> CullResult.Occluded
+}
+
+private fun isBoxTooSmallToCast(box: Aabb, camera: Camera, minRatio: Float): Boolean {
+    if (minRatio <= 0f) return false
+    val hx = (box.max.x - box.min.x) * HALF
+    val hy = (box.max.y - box.min.y) * HALF
+    val hz = (box.max.z - box.min.z) * HALF
+    val eye = camera.lens.eye
+    val dx = box.min.x + hx - eye.x
+    val dy = box.min.y + hy - eye.y
+    val dz = box.min.z + hz - eye.z
+    val radiusSquared = hx * hx + hy * hy + hz * hz
+    val distanceSquared = dx * dx + dy * dy + dz * dz
+    return radiusSquared < minRatio * minRatio * distanceSquared
 }

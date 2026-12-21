@@ -99,6 +99,7 @@ class ModularSkeletalSystem(private val hasRenderer: Boolean) : Family2System<Mo
         player: AnimationPlayer,
         skinnedPose: SkinnedPose?,
     ) {
+        skinnedPose?.unseen = false
         if (skinnedPose == null || readsBones(world, entity, skinnedPose)) {
             pose(world, entity, character, player, skinnedPose, delta)
         } else {
@@ -115,6 +116,7 @@ class ModularSkeletalSystem(private val hasRenderer: Boolean) : Family2System<Mo
         skinnedPose: SkinnedPose,
     ) {
         val unseen = skinnedPose.culled && !skinnedPose.drawn
+        skinnedPose.unseen = unseen
         skinnedPose.culled = false
         skinnedPose.drawn = false
         if (unseen) {

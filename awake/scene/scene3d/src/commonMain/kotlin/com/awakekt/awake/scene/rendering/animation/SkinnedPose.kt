@@ -64,6 +64,16 @@ data class SkinnedPose(
     internal var culled = false
 
     /**
+     * Whether [AnimationSystem] or [ModularSkeletalSystem] observed this pose as culled and undrawn
+     * on the current tick; consulted by downstream [IkSystem] and [SocketAttachmentSystem] after
+     * [culled]/[drawn] have been reset.
+     */
+    internal var unseen = false
+
+    /** True when this pose was culled out on the previous render frame and not drawn anywhere. */
+    internal val isCulledOut: Boolean get() = unseen || (culled && !drawn)
+
+    /**
      * Distance in world units from the camera eye to this model when a renderer last drew it, written
      * alongside [drawn]. [AnimationSystem] reads it through an [AnimationUpdateRate]; it is 0 for a
      * model no renderer has drawn, as in a headless world.

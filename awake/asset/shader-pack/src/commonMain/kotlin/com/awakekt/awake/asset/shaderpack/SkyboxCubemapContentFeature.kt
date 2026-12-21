@@ -10,7 +10,8 @@ import com.awakekt.awake.asset.shaders.ShaderSet
 import com.awakekt.awake.asset.shaders.spec
 import com.awakekt.awake.asset.shaders.stagesFor
 import com.awakekt.awake.core.geometry.VertexFormat
-import com.awakekt.awake.core.math.inverse
+import com.awakekt.awake.core.math.Mat4
+import com.awakekt.awake.core.math.invertInto
 import com.awakekt.awake.render.command.PipelineHandle
 import com.awakekt.awake.render.command.UniformBlock
 import com.awakekt.awake.render.passes.ContentFeature
@@ -20,6 +21,7 @@ import com.awakekt.awake.render.passes.RenderFrameContext
 import com.awakekt.awake.render.passes.RenderPassSlot
 import com.awakekt.awake.render.passes.SharedSkyboxRenderFeature
 import com.awakekt.awake.render.pipeline.PipelineVariant
+import com.awakekt.awake.render.renderer.UniformWriter
 import com.awakekt.awake.render.texture.TextureAsset
 
 /**
@@ -73,15 +75,24 @@ private class SkyboxCubemapRenderFeature(
     override val pass = RenderPassSlot.Scene
 
     private val shared = SharedSkyboxRenderFeature()
+    private val inverseVp = Mat4()
+    private var activeContext: RenderFrameContext? = null
+    private val fillUniforms: UniformWriter.() -> Unit = {
+        val ctx = requireNotNull(activeContext)
+        put(SkyboxCubemapFields.InverseViewProjection, inverseVp)
+        put(SkyboxCubemapFields.CameraEye, ctx.cameraEye)
+        put(SkyboxCubemapFields.Exposure, look.exposure, look.blend, 0f, 0f)
+        put(SkyboxCubemapFields.Tint, look.tintR, look.tintG, look.tintB, 0f)
+    }
 
     override fun recordCommands(context: RenderFrameContext): Unit = with(context) {
         if (!environment.showSky) return
-        val inverse = viewProjection.inverse() ?: return
-        uniforms.write(frameIndex) {
-            put(SkyboxCubemapFields.InverseViewProjection, inverse)
-            put(SkyboxCubemapFields.CameraEye, cameraEye)
-            put(SkyboxCubemapFields.Exposure, look.exposure, look.blend, 0f, 0f)
-            put(SkyboxCubemapFields.Tint, look.tintR, look.tintG, look.tintB, 0f)
+        if (!viewProjection.invertInto(inverseVp)) return
+        activeContext = context
+        try {
+            uniforms.write(frameIndex, fillUniforms)
+        } finally {
+            activeContext = null
         }
         shared.recordCommands(recorder, pipeline, uniforms.binding(frameIndex))
     }
