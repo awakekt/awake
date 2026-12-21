@@ -351,6 +351,7 @@ public final class com/awakekt/awake/asset/shaderpack/CloudLayerRenderFeature : 
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;)V
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/CloudLayerLook;Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;Lcom/awakekt/awake/asset/shaderpack/SpatialSurfaceChunks;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun destroy ()V
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
@@ -754,6 +755,7 @@ public final class com/awakekt/awake/asset/shaderpack/StylizedWaterRenderFeature
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;)V
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/shaderpack/StylizedWaterLook;ZLcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/core/math/Aabb;Lcom/awakekt/awake/asset/shaderpack/SpatialSurfaceChunks;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun destroy ()V
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z
@@ -900,6 +902,7 @@ public final class com/awakekt/awake/asset/shaderpack/TerrainRenderFeature : com
 	public fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/terrain/clipmap/TerrainClipmapTracker;FF[FLkotlin/jvm/functions/Function0;Lcom/awakekt/awake/terrain/PagedTerrain;Lkotlin/jvm/functions/Function0;)V
 	public synthetic fun <init> (Lcom/awakekt/awake/render/command/PipelineHandle;Lcom/awakekt/awake/render/command/UniformBlock;Lcom/awakekt/awake/render/passes/ContentGeometry;Lcom/awakekt/awake/asset/terrain/clipmap/TerrainClipmapTracker;FF[FLkotlin/jvm/functions/Function0;Lcom/awakekt/awake/terrain/PagedTerrain;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun depthDraw (ILcom/awakekt/awake/render/command/GpuEnvironmentState;)Lcom/awakekt/awake/render/command/PreparedDraw;
+	public fun depthDrawRanges (ILcom/awakekt/awake/render/command/GpuEnvironmentState;Lcom/awakekt/awake/core/math/Mat4;Lcom/awakekt/awake/core/math/Vec3f;Z[I[I)I
 	public fun destroy ()V
 	public fun getPass ()Lcom/awakekt/awake/render/passes/RenderPassSlot;
 	public fun needsCoveringExemptMask (Lcom/awakekt/awake/render/command/GpuEnvironmentState;)Z

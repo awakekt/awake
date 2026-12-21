@@ -173,7 +173,7 @@ internal class RendererGpuPassExecutor(
         view: Any,
         reuseMainDepth: Boolean,
     ) {
-        renderer.depthPrePass?.recordCommands(encoder, input.prePasses, input.environment, view)
+        renderer.depthPrePass?.recordCommands(encoder, input.prePasses, input.environment, view, input.cameraEye)
         renderer.recordSceneDepthPass(encoder, input, reuseMainDepth = reuseMainDepth)
         renderer.recordMaskPass(encoder, input)
     }

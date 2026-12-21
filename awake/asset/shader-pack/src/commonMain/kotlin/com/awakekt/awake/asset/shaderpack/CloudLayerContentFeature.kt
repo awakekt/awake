@@ -41,7 +41,8 @@ fun cloudLayerContentFeature(
     name: String = "cloud_layer",
     shaders: ShaderSet = PackShaderSets.CloudLayer,
 ): ContentFeatureSource = ContentFeatureSource { backend ->
-    val localBounds = geometry.bounds
+    val partitioned = SpatialSurfaceChunks.partition(geometry, DEFAULT_CLOUD_CHUNK_SIZE)
+    val localBounds = partitioned.geometry.bounds
     val fastSpec = shaders.solidOpaque?.stagesFor(backend)?.spec(
         vertexFormat = VertexFormat.PositionNormalColorUv,
         variant = PipelineVariant.AlphaBlended,
@@ -54,48 +55,60 @@ fun cloudLayerContentFeature(
             variant = PipelineVariant.AlphaBlended,
             uniforms = CloudLayerUniformLayout,
         ),
-        geometry = geometry,
+        geometry = partitioned.geometry,
         paint = ContentPaint.BeforeTransparent,
         images = emptyMap(),
         alternateSpec = fastSpec,
         buildWithAlternate = { pipeline, fastPipeline, uniforms, uploaded ->
-            CloudLayerRenderFeature(
+            CloudLayerRenderFeature.create(
                 pipeline = pipeline,
                 uniforms = uniforms,
                 geometry = requireNotNull(uploaded) { "Cloud layer declares geometry, so the engine must have uploaded it." },
                 look = look,
                 fastPipeline = fastPipeline,
                 bounds = localBounds,
+                chunks = partitioned.chunks,
             )
         },
     ) { pipeline, uniforms, uploaded ->
-        CloudLayerRenderFeature(
+        CloudLayerRenderFeature.create(
             pipeline = pipeline,
             uniforms = uniforms,
             geometry = requireNotNull(uploaded) { "Cloud layer declares geometry, so the engine must have uploaded it." },
             look = look,
             fastPipeline = null,
             bounds = localBounds,
+            chunks = partitioned.chunks,
         )
     }
 }
 
 /** Records a single-pass procedural cloud layer over uploaded [ContentGeometry]. */
-class CloudLayerRenderFeature(
+class CloudLayerRenderFeature private constructor(
     private val pipeline: PipelineHandle,
     private val uniforms: UniformBlock,
     private val geometry: ContentGeometry,
     private val look: CloudLayerLook,
-    private val fastPipeline: PipelineHandle? = null,
-    bounds: Aabb? = null,
+    private val fastPipeline: PipelineHandle?,
+    bounds: Aabb?,
+    private val chunks: SpatialSurfaceChunks?,
 ) : RenderFeature<RenderFrameContext> {
+    constructor(
+        pipeline: PipelineHandle,
+        uniforms: UniformBlock,
+        geometry: ContentGeometry,
+        look: CloudLayerLook,
+        fastPipeline: PipelineHandle? = null,
+        bounds: Aabb? = null,
+    ) : this(pipeline, uniforms, geometry, look, fastPipeline, bounds, chunks = null)
+
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
         pipeline: PipelineHandle,
         uniforms: UniformBlock,
         geometry: ContentGeometry,
         look: CloudLayerLook,
-    ) : this(pipeline, uniforms, geometry, look, fastPipeline = null, bounds = null)
+    ) : this(pipeline, uniforms, geometry, look, fastPipeline = null, bounds = null, chunks = null)
 
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
@@ -104,15 +117,21 @@ class CloudLayerRenderFeature(
         geometry: ContentGeometry,
         look: CloudLayerLook,
         fastPipeline: PipelineHandle? = null,
-    ) : this(pipeline, uniforms, geometry, look, fastPipeline, bounds = null)
+    ) : this(pipeline, uniforms, geometry, look, fastPipeline, bounds = null, chunks = null)
 
     override val pass = RenderPassSlot.Scene
 
     private val culler = SurfaceBoundsCuller(bounds)
+    private val frustumPlanes = FloatArray(SURFACE_FRUSTUM_FLOATS)
+    private val chunkStates = ByteArray(chunks?.chunkCount ?: 0)
     private val sun = Vec3f()
     internal var drawnFrames: Long = 0L
         private set
     internal var culledFrames: Long = 0L
+        private set
+    internal var drawnChunks: Long = 0L
+        private set
+    internal var culledChunks: Long = 0L
         private set
     private var activeContext: RenderFrameContext? = null
     private var activeLightR = 0f
@@ -137,7 +156,13 @@ class CloudLayerRenderFeature(
 
     override fun recordCommands(context: RenderFrameContext): Unit = with(context) {
         if (!look.enabled || environment.debugView != GpuDebugView.Off) return
-        if (!culler.isVisible(viewProjection, look.origin, cameraEye, effectiveMaxDistance())) {
+        val maxDist = effectiveMaxDistance()
+        val surfaceChunks = chunks
+        if (surfaceChunks != null && geometry.indexBuffer != null && geometry.elementCount == surfaceChunks.totalIndexCount) {
+            recordChunked(context, surfaceChunks, maxDist)
+            return
+        }
+        if (!culler.isVisible(viewProjection, look.origin, cameraEye, maxDist)) {
             culledFrames += 1L
             return
         }
@@ -153,6 +178,54 @@ class CloudLayerRenderFeature(
         } else {
             recorder.draw(geometry.elementCount, 1)
         }
+        drawnFrames += 1L
+    }
+
+    private fun recordChunked(
+        context: RenderFrameContext,
+        surfaceChunks: SpatialSurfaceChunks,
+        maxDist: Float,
+    ): Unit = with(context) {
+        val visibleCount = surfaceChunks.classifyVisible(
+            viewProjection = viewProjection,
+            origin = look.origin,
+            eye = cameraEye,
+            maxDistance = maxDist,
+            fastLodDistance = 0f,
+            forceFast = false,
+            planes = frustumPlanes,
+            outStates = chunkStates,
+        )
+        culledChunks += (surfaceChunks.chunkCount - visibleCount).toLong()
+        if (visibleCount == 0) {
+            culledFrames += 1L
+            return
+        }
+        drawnChunks += visibleCount.toLong()
+        writeCloudUniforms(context)
+        val activePipeline = if (look.quality == CloudLayerQuality.Fast && fastPipeline != null) fastPipeline else pipeline
+        recorder.bindPipeline(activePipeline)
+        recorder.bindMaterial(BindingSemantic.Material, uniforms.binding(frameIndex))
+        recorder.bindVertexBuffer(VERTEX_BINDING, geometry.vertexBuffer)
+        recorder.bindIndexBuffer(requireNotNull(geometry.indexBuffer))
+        var runStart = -1
+        var runCount = 0
+        for (i in 0 until surfaceChunks.chunkCount) {
+            if (chunkStates[i] == CHUNK_CULLED) continue
+            val first = surfaceChunks.firstIndices[i]
+            val count = surfaceChunks.indexCounts[i]
+            if (runCount == 0) {
+                runStart = first
+                runCount = count
+            } else if (runStart + runCount == first) {
+                runCount += count
+            } else {
+                recorder.drawIndexed(runCount, 1, runStart)
+                runStart = first
+                runCount = count
+            }
+        }
+        if (runCount > 0) recorder.drawIndexed(runCount, 1, runStart)
         drawnFrames += 1L
     }
 
@@ -175,4 +248,25 @@ class CloudLayerRenderFeature(
     }
 
     override fun destroy() = Unit
+
+    internal companion object {
+        @Suppress("LongParameterList")
+        fun create(
+            pipeline: PipelineHandle,
+            uniforms: UniformBlock,
+            geometry: ContentGeometry,
+            look: CloudLayerLook,
+            fastPipeline: PipelineHandle?,
+            bounds: Aabb?,
+            chunks: SpatialSurfaceChunks?,
+        ): CloudLayerRenderFeature = CloudLayerRenderFeature(
+            pipeline,
+            uniforms,
+            geometry,
+            look,
+            fastPipeline,
+            bounds,
+            chunks,
+        )
+    }
 }

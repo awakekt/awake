@@ -23,7 +23,7 @@ import com.awakekt.awake.ecs.get
 class IkSystem : System {
     override fun update(world: World, delta: Float) {
         world.family(IK_RIG, SKINNED_POSE).forEach { entity, rig, skinnedPose ->
-            if (!rig.enabled || rig.tasks.isEmpty()) return@forEach
+            if (!rig.enabled || rig.tasks.isEmpty() || skinnedPose.isCulledOut) return@forEach
 
             val animator = world.get(entity, ANIMATOR)
             if (animator != null) {

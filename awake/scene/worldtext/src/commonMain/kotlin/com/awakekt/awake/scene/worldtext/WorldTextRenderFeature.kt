@@ -8,8 +8,6 @@ package com.awakekt.awake.scene.worldtext
 import com.awakekt.awake.core.math.Frustum
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
-import com.awakekt.awake.core.math.containsSphere
-import com.awakekt.awake.core.math.planes
 import com.awakekt.awake.ecs.World
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.renderer.Renderer
@@ -35,6 +33,7 @@ class WorldTextRenderFeature(renderer: Renderer) :
     private val contribution = RenderContribution(draws = draws)
 
     private val center = Vec3f()
+    private val frustumPlanes = FloatArray(Frustum.PLANE_ARRAY_SIZE)
 
     override fun collect(world: World, context: RenderFeatureContext3D): RenderContribution {
         draws.clear()
@@ -46,10 +45,11 @@ class WorldTextRenderFeature(renderer: Renderer) :
         val lens = context.camera.lens
         // Each view draws only the texts in its frustum: a second view (a canvas portrait) drew every
         // label in the world again, in the transparent pass (#1621). The others are kept, not freed.
-        val view = Frustum.planes(lens, context.viewportAspect)
+        val planeCount = Frustum.writePlanes(lens, context.viewportAspect, frustumPlanes)
         family.forEach { _, transform, text ->
             if (text.text.isNotEmpty()) {
-                if (view.containsSphere(centerOf(transform.worldMatrix), radiusOf(text, transform.worldMatrix))) {
+                val c = centerOf(transform.worldMatrix)
+                if (Frustum.containsSphere(frustumPlanes, planeCount, c.x, c.y, c.z, radiusOf(text, transform.worldMatrix))) {
                     batch.collect(text, transform.worldMatrix, lens, draws)
                 } else {
                     batch.keep(text)

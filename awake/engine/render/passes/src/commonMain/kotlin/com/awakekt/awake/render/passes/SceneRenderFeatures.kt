@@ -6,7 +6,8 @@
 package com.awakekt.awake.render.passes
 
 import com.awakekt.awake.core.color.Color
-import com.awakekt.awake.core.math.inverse
+import com.awakekt.awake.core.math.Mat4
+import com.awakekt.awake.core.math.invertInto
 import com.awakekt.awake.render.command.GpuEnvironmentState
 import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.PipelineHandle
@@ -69,19 +70,29 @@ class SkyboxRenderFeature(
     override val pass = RenderPassSlot.Scene
 
     private val shared = SharedSkyboxRenderFeature()
+    private val inverseVp = Mat4()
+    private var activeContext: RenderFrameContext? = null
+    private val fillUniforms: com.awakekt.awake.render.renderer.UniformWriter.() -> Unit = {
+        val ctx = requireNotNull(activeContext)
+        val env = ctx.environment
+        put(SkyboxFields.InverseViewProjection, inverseVp)
+        put(SkyboxFields.CameraEye, ctx.cameraEye)
+        put(SkyboxFields.SunDirection, ctx.light.direction)
+        put(SkyboxFields.HorizonColor, env.horizonColor)
+        put(SkyboxFields.ZenithColor, env.zenithColor)
+        put(SkyboxFields.SunColor, if (env.skyBodies) SUN_DISC_COLOR else Color.Black)
+        put(SkyboxFields.MoonColor, if (env.skyBodies) MOON_DISC_COLOR else Color.Black)
+    }
 
     override fun recordCommands(context: RenderFrameContext): Unit = with(context) {
         if (!environment.showSky) return
-        // Null when this frame's viewProjection can't be inverted -- nothing to draw a sky from.
-        val inverse = viewProjection.inverse() ?: return
-        uniforms.write(frameIndex) {
-            put(SkyboxFields.InverseViewProjection, inverse)
-            put(SkyboxFields.CameraEye, cameraEye)
-            put(SkyboxFields.SunDirection, light.direction)
-            put(SkyboxFields.HorizonColor, environment.horizonColor)
-            put(SkyboxFields.ZenithColor, environment.zenithColor)
-            put(SkyboxFields.SunColor, if (environment.skyBodies) SUN_DISC_COLOR else Color.Black)
-            put(SkyboxFields.MoonColor, if (environment.skyBodies) MOON_DISC_COLOR else Color.Black)
+        // False when this frame's viewProjection can't be inverted -- nothing to draw a sky from.
+        if (!viewProjection.invertInto(inverseVp)) return
+        activeContext = context
+        try {
+            uniforms.write(frameIndex, fillUniforms)
+        } finally {
+            activeContext = null
         }
         shared.recordCommands(
             recorder = recorder,

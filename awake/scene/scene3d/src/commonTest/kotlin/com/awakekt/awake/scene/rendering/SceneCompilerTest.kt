@@ -197,7 +197,8 @@ class SceneCompilerTest {
         val frame = SceneCullingCompiler(ClipSpace.WebGpu).prepare(world, camera)
 
         assertNull(frame.visible)
-        assertEquals(6, frame.planes?.size)
+        assertEquals(6, frame.planeCount)
+        assertEquals(24, frame.planes?.size)
         assertNull(frame.occlusionViewProjection)
     }
 

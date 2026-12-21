@@ -14,7 +14,7 @@ import com.awakekt.awake.core.geometry.VertexFormat
 import com.awakekt.awake.core.math.Aabb
 import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
-import com.awakekt.awake.core.math.inverse
+import com.awakekt.awake.core.math.invertInto
 import com.awakekt.awake.render.command.CommandRecorder
 import com.awakekt.awake.render.command.GpuDebugView
 import com.awakekt.awake.render.command.GpuEnvironmentState
@@ -53,7 +53,8 @@ fun stylizedWaterContentFeature(
     samplesDepth: Boolean = false,
     shaders: ShaderSet = if (samplesDepth) PackShaderSets.StylizedWaterDepth else PackShaderSets.StylizedWater,
 ): ContentFeatureSource = ContentFeatureSource { backend ->
-    val localBounds = geometry.bounds
+    val partitioned = SpatialSurfaceChunks.partition(geometry, DEFAULT_WATER_CHUNK_SIZE)
+    val localBounds = partitioned.geometry.bounds
     val fastSpec = shaders.solidOpaque?.stagesFor(backend)?.spec(
         vertexFormat = VertexFormat.PositionNormalColorUv,
         variant = PipelineVariant.AlphaBlended,
@@ -66,13 +67,13 @@ fun stylizedWaterContentFeature(
             variant = PipelineVariant.AlphaBlended,
             uniforms = StylizedWaterUniformLayout,
         ),
-        geometry = geometry,
+        geometry = partitioned.geometry,
         paint = ContentPaint.BeforeTransparent,
         samplesSceneDepth = samplesDepth,
         images = emptyMap(),
         alternateSpec = fastSpec,
         buildWithAlternate = { pipeline, fastPipeline, uniforms, uploaded ->
-            StylizedWaterRenderFeature(
+            StylizedWaterRenderFeature.create(
                 pipeline = pipeline,
                 uniforms = uniforms,
                 geometry = requireNotNull(uploaded) { "Stylized water declares geometry, so the engine must have uploaded it." },
@@ -80,10 +81,11 @@ fun stylizedWaterContentFeature(
                 samplesDepth = samplesDepth,
                 fastPipeline = fastPipeline,
                 bounds = localBounds,
+                chunks = partitioned.chunks,
             )
         },
     ) { pipeline, uniforms, uploaded ->
-        StylizedWaterRenderFeature(
+        StylizedWaterRenderFeature.create(
             pipeline = pipeline,
             uniforms = uniforms,
             geometry = requireNotNull(uploaded) { "Stylized water declares geometry, so the engine must have uploaded it." },
@@ -91,20 +93,32 @@ fun stylizedWaterContentFeature(
             samplesDepth = samplesDepth,
             fastPipeline = null,
             bounds = localBounds,
+            chunks = partitioned.chunks,
         )
     }
 }
 
 /** Records a stylized water surface pass over uploaded [ContentGeometry]. */
-class StylizedWaterRenderFeature(
+class StylizedWaterRenderFeature private constructor(
     private val pipeline: PipelineHandle,
     private val uniforms: UniformBlock,
     private val geometry: ContentGeometry,
     private val look: StylizedWaterLook,
-    private val samplesDepth: Boolean = false,
-    private val fastPipeline: PipelineHandle? = null,
-    bounds: Aabb? = null,
+    private val samplesDepth: Boolean,
+    private val fastPipeline: PipelineHandle?,
+    bounds: Aabb?,
+    private val chunks: SpatialSurfaceChunks?,
 ) : RenderFeature<RenderFrameContext> {
+    constructor(
+        pipeline: PipelineHandle,
+        uniforms: UniformBlock,
+        geometry: ContentGeometry,
+        look: StylizedWaterLook,
+        samplesDepth: Boolean = false,
+        fastPipeline: PipelineHandle? = null,
+        bounds: Aabb? = null,
+    ) : this(pipeline, uniforms, geometry, look, samplesDepth, fastPipeline, bounds, chunks = null)
+
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
         pipeline: PipelineHandle,
@@ -112,7 +126,7 @@ class StylizedWaterRenderFeature(
         geometry: ContentGeometry,
         look: StylizedWaterLook,
         samplesDepth: Boolean = false,
-    ) : this(pipeline, uniforms, geometry, look, samplesDepth, fastPipeline = null, bounds = null)
+    ) : this(pipeline, uniforms, geometry, look, samplesDepth, fastPipeline = null, bounds = null, chunks = null)
 
     @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
@@ -122,11 +136,14 @@ class StylizedWaterRenderFeature(
         look: StylizedWaterLook,
         samplesDepth: Boolean = false,
         fastPipeline: PipelineHandle? = null,
-    ) : this(pipeline, uniforms, geometry, look, samplesDepth, fastPipeline, bounds = null)
+    ) : this(pipeline, uniforms, geometry, look, samplesDepth, fastPipeline, bounds = null, chunks = null)
 
     override val pass = RenderPassSlot.Scene
 
     private val culler = SurfaceBoundsCuller(bounds)
+    private val frustumPlanes = FloatArray(SURFACE_FRUSTUM_FLOATS)
+    private val chunkStates = ByteArray(chunks?.chunkCount ?: 0)
+    private val inverseVp = Mat4()
     private val sun = Vec3f()
     private var activeContext: RenderFrameContext? = null
     private var activeLightR = 0f
@@ -141,6 +158,12 @@ class StylizedWaterRenderFeature(
     internal var culledFrames: Long = 0L
         private set
     internal var fastLodFrames: Long = 0L
+        private set
+    internal var drawnChunks: Long = 0L
+        private set
+    internal var culledChunks: Long = 0L
+        private set
+    internal var fastLodChunks: Long = 0L
         private set
 
     private val fillUniforms: UniformWriter.() -> Unit = {
@@ -170,14 +193,24 @@ class StylizedWaterRenderFeature(
 
     override fun needsSceneDepth(input: GpuPassInput): Boolean {
         val env = input.environment
-        val active = needsSceneDepth(env)
-        val visible = active && culler.isVisible(input.viewProjection, look.origin, input.cameraEye, effectiveMaxDistance(env))
-        return visible && !usesDistanceFastLod(input.cameraEye)
+        if (!needsSceneDepth(env)) return false
+        val maxDist = effectiveMaxDistance(env)
+        val surfaceChunks = chunks
+        return if (surfaceChunks != null && geometry.indexBuffer != null && geometry.elementCount == surfaceChunks.totalIndexCount) {
+            surfaceChunks.hasVisibleWithin(input.viewProjection, look.origin, input.cameraEye, effectiveDepthLodDistance(maxDist), frustumPlanes)
+        } else {
+            culler.isVisible(input.viewProjection, look.origin, input.cameraEye, maxDist) && !usesDistanceFastLod(input.cameraEye)
+        }
     }
 
     override fun recordCommands(context: RenderFrameContext): Unit = with(context) {
         if (!look.enabled || environment.debugView != GpuDebugView.Off) return
         val maxDist = effectiveMaxDistance(environment)
+        val surfaceChunks = chunks
+        if (surfaceChunks != null && geometry.indexBuffer != null && geometry.elementCount == surfaceChunks.totalIndexCount) {
+            recordChunked(context, surfaceChunks, maxDist)
+            return
+        }
         if (!culler.isVisible(viewProjection, look.origin, cameraEye, maxDist)) {
             culledFrames += 1L
             return
@@ -193,6 +226,58 @@ class StylizedWaterRenderFeature(
             sceneDepthBinding(activePipeline)?.let { recorder.bindMaterial(BindingSemantic.SceneDepth, it) }
         }
         drawGeometry(recorder)
+        drawnFrames += 1L
+    }
+
+    private fun recordChunked(
+        context: RenderFrameContext,
+        surfaceChunks: SpatialSurfaceChunks,
+        maxDist: Float,
+    ): Unit = with(context) {
+        val forceFast = fastPipeline != null && look.quality == StylizedWaterQuality.Fast
+        val fastDist = if (fastPipeline != null) look.fastLodDistance else 0f
+        val visibleCount = surfaceChunks.classifyVisible(
+            viewProjection = viewProjection,
+            origin = look.origin,
+            eye = cameraEye,
+            maxDistance = maxDist,
+            fastLodDistance = fastDist,
+            forceFast = forceFast,
+            planes = frustumPlanes,
+            outStates = chunkStates,
+        )
+        culledChunks += (surfaceChunks.chunkCount - visibleCount).toLong()
+        if (visibleCount == 0) {
+            culledFrames += 1L
+            return
+        }
+        val standardCount = countChunkStates(chunkStates, surfaceChunks.chunkCount, CHUNK_STANDARD)
+        val fastCount = visibleCount - standardCount
+        drawnChunks += visibleCount.toLong()
+        if (fastCount > 0 && !forceFast) {
+            fastLodChunks += fastCount.toLong()
+            if (standardCount == 0) fastLodFrames += 1L
+        }
+        writeSunDirection(sun)
+        val needsDepth = samplesDepth && standardCount > 0
+        writeWaterUniforms(context, needsDepth, maxDist)
+        recorder.bindVertexBuffer(VERTEX_BINDING, geometry.vertexBuffer)
+        recorder.bindIndexBuffer(requireNotNull(geometry.indexBuffer))
+        val materialBinding = uniforms.binding(frameIndex)
+        if (standardCount > 0) {
+            recorder.bindPipeline(pipeline)
+            recorder.bindMaterial(BindingSemantic.Material, materialBinding)
+            if (needsDepth) {
+                sceneDepthBinding(pipeline)?.let { recorder.bindMaterial(BindingSemantic.SceneDepth, it) }
+            }
+            drawWaterChunkRuns(recorder, surfaceChunks, chunkStates, CHUNK_STANDARD)
+        }
+        if (fastCount > 0) {
+            val fast = requireNotNull(fastPipeline)
+            recorder.bindPipeline(fast)
+            recorder.bindMaterial(BindingSemantic.Material, materialBinding)
+            drawWaterChunkRuns(recorder, surfaceChunks, chunkStates, CHUNK_FAST)
+        }
         drawnFrames += 1L
     }
 
@@ -217,6 +302,19 @@ class StylizedWaterRenderFeature(
         }
     }
 
+    private fun effectiveDepthLodDistance(maxDist: Float): Float {
+        val lodDist = if (fastPipeline != null && look.fastLodDistance > 0f && look.fastLodDistance.isFinite()) {
+            look.fastLodDistance
+        } else {
+            0f
+        }
+        return when {
+            maxDist > 0f && lodDist > 0f -> minOf(maxDist, lodDist)
+            lodDist > 0f -> lodDist
+            else -> maxDist
+        }
+    }
+
     private fun usesDistanceFastLod(cameraEye: Vec3f): Boolean {
         val lodDist = look.fastLodDistance
         return fastPipeline != null &&
@@ -237,7 +335,7 @@ class StylizedWaterRenderFeature(
         activeLightG = lightOverride?.g ?: light.color.y
         activeLightB = lightOverride?.b ?: light.color.z
         activeAmbient = look.ambientOverride ?: light.ambient ?: DEFAULT_WATER_AMBIENT
-        activeInverseVp = if (needsDepth) (viewProjection.inverse() ?: IDENTITY_MATRIX) else IDENTITY_MATRIX
+        activeInverseVp = if (needsDepth && viewProjection.invertInto(inverseVp)) inverseVp else IDENTITY_MATRIX
         activeMaxDrawDistance = maxDist
         activeContext = context
         try {
@@ -248,4 +346,61 @@ class StylizedWaterRenderFeature(
     }
 
     override fun destroy() = Unit
+
+    internal companion object {
+        @Suppress("LongParameterList")
+        fun create(
+            pipeline: PipelineHandle,
+            uniforms: UniformBlock,
+            geometry: ContentGeometry,
+            look: StylizedWaterLook,
+            samplesDepth: Boolean,
+            fastPipeline: PipelineHandle?,
+            bounds: Aabb?,
+            chunks: SpatialSurfaceChunks?,
+        ): StylizedWaterRenderFeature = StylizedWaterRenderFeature(
+            pipeline,
+            uniforms,
+            geometry,
+            look,
+            samplesDepth,
+            fastPipeline,
+            bounds,
+            chunks,
+        )
+    }
+}
+
+private fun countChunkStates(states: ByteArray, count: Int, target: Byte): Int {
+    var total = 0
+    for (i in 0 until count) {
+        if (states[i] == target) total += 1
+    }
+    return total
+}
+
+private fun drawWaterChunkRuns(
+    recorder: CommandRecorder,
+    surfaceChunks: SpatialSurfaceChunks,
+    states: ByteArray,
+    targetState: Byte,
+) {
+    var runStart = -1
+    var runCount = 0
+    for (i in 0 until surfaceChunks.chunkCount) {
+        if (states[i] != targetState) continue
+        val first = surfaceChunks.firstIndices[i]
+        val count = surfaceChunks.indexCounts[i]
+        if (runCount == 0) {
+            runStart = first
+            runCount = count
+        } else if (runStart + runCount == first) {
+            runCount += count
+        } else {
+            recorder.drawIndexed(runCount, 1, runStart)
+            runStart = first
+            runCount = count
+        }
+    }
+    if (runCount > 0) recorder.drawIndexed(runCount, 1, runStart)
 }

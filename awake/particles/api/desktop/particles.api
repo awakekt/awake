@@ -72,6 +72,7 @@ public final class com/awakekt/awake/particles/ParticleBurstCycle {
 public final class com/awakekt/awake/particles/ParticleDrawBuilder {
 	public fun <init> ()V
 	public final fun appendWorldDrawCalls (Ljava/util/List;Lcom/awakekt/awake/ecs/World;Lcom/awakekt/awake/particles/EmitterPlacement;Lcom/awakekt/awake/core/math/Lens;F)V
+	public final fun appendWorldDrawCalls (Ljava/util/List;Lcom/awakekt/awake/ecs/World;Lcom/awakekt/awake/particles/EmitterPlacement;Lcom/awakekt/awake/core/math/Lens;FF)V
 }
 
 public final class com/awakekt/awake/particles/ParticleDynamics {

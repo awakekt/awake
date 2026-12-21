@@ -6,6 +6,8 @@
 package com.awakekt.awake.asset.shaders
 
 import com.awakekt.awake.core.geometry.MeshGeometry
+import com.awakekt.awake.core.math.Mat4
+import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.render.command.GpuEnvironmentState
 import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.PipelineHandle
@@ -299,6 +301,28 @@ private class ContentFeaturePassGate(
 
     override fun depthDraw(frameIndex: Int, environment: GpuEnvironmentState): PreparedDraw? =
         if (environment.contentFeatures) (feature as? ContentDepthSource)?.depthDraw(frameIndex, environment) else null
+
+    override fun depthDrawRanges(
+        frameIndex: Int,
+        environment: GpuEnvironmentState,
+        viewProjection: Mat4?,
+        cameraEye: Vec3f?,
+        castingOnly: Boolean,
+        outFirstIndices: IntArray,
+        outIndexCounts: IntArray,
+    ): Int = if (environment.contentFeatures) {
+        (feature as? ContentDepthSource)?.depthDrawRanges(
+            frameIndex,
+            environment,
+            viewProjection,
+            cameraEye,
+            castingOnly,
+            outFirstIndices,
+            outIndexCounts,
+        ) ?: -1
+    } else {
+        0
+    }
 
     override fun destroy() = feature.destroy()
 }

@@ -11,7 +11,8 @@ import com.awakekt.awake.asset.shaders.spec
 import com.awakekt.awake.asset.shaders.stagesFor
 import com.awakekt.awake.core.color.Color
 import com.awakekt.awake.core.geometry.VertexFormat
-import com.awakekt.awake.core.math.inverse
+import com.awakekt.awake.core.math.Mat4
+import com.awakekt.awake.core.math.invertInto
 import com.awakekt.awake.render.command.COVERING_EXEMPT_MASK_LAYER
 import com.awakekt.awake.render.command.CommandRecorder
 import com.awakekt.awake.render.command.GpuDebugView
@@ -27,6 +28,7 @@ import com.awakekt.awake.render.pipeline.BindingSemantic
 import com.awakekt.awake.render.pipeline.PipelineVariant
 import com.awakekt.awake.render.renderer.DepthFogFields
 import com.awakekt.awake.render.renderer.DepthFogUniformLayout
+import com.awakekt.awake.render.renderer.UniformWriter
 
 /** A full-screen triangle covers the viewport in three vertices; see `fullScreenTriangleCorner`. */
 private const val FULLSCREEN_TRIANGLE_VERTICES = 3
@@ -85,24 +87,45 @@ class DepthFogRenderFeature(
 ) : RenderFeature<RenderFrameContext> {
     override val pass = RenderPassSlot.Scene
 
+    private val inverseVp = Mat4()
+    private var activeContext: RenderFrameContext? = null
+    private var activeExemptFlag = 0f
+    private val fillUniforms: UniformWriter.() -> Unit = {
+        val ctx = requireNotNull(activeContext)
+        put(DepthFogFields.InverseViewProjection, inverseVp)
+        put(DepthFogFields.CameraEye, ctx.cameraEye, activeExemptFlag)
+        put(DepthFogFields.FogColor, color)
+    }
+
     override fun needsCoveringExemptMask(environment: GpuEnvironmentState): Boolean =
-        isVisible() && environment.debugView == GpuDebugView.Off
+        color.a > 0f && isVisible() && environment.debugView == GpuDebugView.Off
 
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean =
-        isVisible() && environment.debugView == GpuDebugView.Off
+        color.a > 0f && isVisible() && environment.debugView == GpuDebugView.Off
 
     override fun recordCommands(context: RenderFrameContext) {
         // A debug view's colours are data; fog over them would misreport it.
-        if (!isVisible() || context.environment.debugView != GpuDebugView.Off) return
-        // Null when this frame's viewProjection is singular -- no world position to unproject a
+        if (color.a <= 0f || !isVisible() || context.environment.debugView != GpuDebugView.Off) return
+        // False when this frame's viewProjection is singular -- no world position to unproject a
         // fog distance from, the same guard the sky makes for the same reason.
-        val inverse = context.viewProjection.inverse() ?: return
+        if (!context.viewProjection.invertInto(inverseVp)) return
         // The exempt layer holds this frame's depth only when this frame drew into it.
-        val exemptDrawn = context.passInput?.maskPasses?.any { it.targetLayer == COVERING_EXEMPT_MASK_LAYER } == true
-        uniforms.write(context.frameIndex) {
-            put(DepthFogFields.InverseViewProjection, inverse)
-            put(DepthFogFields.CameraEye, context.cameraEye, if (exemptDrawn) 1f else 0f)
-            put(DepthFogFields.FogColor, color)
+        val masks = context.passInput?.maskPasses
+        var exemptDrawn = false
+        if (masks != null) {
+            for (i in masks.indices) {
+                if (masks[i].targetLayer == COVERING_EXEMPT_MASK_LAYER) {
+                    exemptDrawn = true
+                    break
+                }
+            }
+        }
+        activeExemptFlag = if (exemptDrawn) 1f else 0f
+        activeContext = context
+        try {
+            uniforms.write(context.frameIndex, fillUniforms)
+        } finally {
+            activeContext = null
         }
         val recorder: CommandRecorder = context.recorder
         recorder.bindPipeline(pipeline)

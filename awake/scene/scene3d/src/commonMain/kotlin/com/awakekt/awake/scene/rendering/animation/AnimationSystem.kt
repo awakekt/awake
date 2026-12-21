@@ -73,6 +73,7 @@ class AnimationSystem(
         val pins = detailPins.attach(world)
         world.family(ANIMATOR_CLASS, SKINNED_POSE_CLASS, EXCLUDE_MODULAR).forEach { entity, animator, skinnedPose ->
             val unseen = skinnedPose.culled && !skinnedPose.drawn
+            skinnedPose.unseen = unseen
             skinnedPose.culled = false
             skinnedPose.drawn = false
             if (unseen) {
@@ -102,6 +103,7 @@ class AnimationSystem(
             if (socket.enabled) world.get(socket.targetEntity, SKINNED_POSE)?.boneRead = true
         }
         world.family(ANIMATOR_CLASS, SKINNED_POSE_CLASS, EXCLUDE_MODULAR).forEach { entity, animator, skinnedPose ->
+            skinnedPose.unseen = false
             val read = skinnedPose.boneRead || world.has(entity, POSED_WITHOUT_RENDERER)
             skinnedPose.boneRead = false
             if (read) pose(animator, skinnedPose, delta) else animator.player.advance(delta)

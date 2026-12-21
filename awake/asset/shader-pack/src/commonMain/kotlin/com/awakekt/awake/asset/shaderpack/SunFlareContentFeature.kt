@@ -14,6 +14,7 @@ import com.awakekt.awake.core.math.Mat4
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.render.command.GpuDebugView
 import com.awakekt.awake.render.command.GpuEnvironmentState
+import com.awakekt.awake.render.command.GpuPassInput
 import com.awakekt.awake.render.command.PipelineHandle
 import com.awakekt.awake.render.command.UniformBlock
 import com.awakekt.awake.render.passes.ContentFeature
@@ -21,8 +22,10 @@ import com.awakekt.awake.render.passes.ContentPaint
 import com.awakekt.awake.render.passes.RenderFeature
 import com.awakekt.awake.render.passes.RenderFrameContext
 import com.awakekt.awake.render.passes.RenderPassSlot
+import com.awakekt.awake.render.passes.uniforms.DEFAULT_SCENE_LIGHT
 import com.awakekt.awake.render.pipeline.BindingSemantic
 import com.awakekt.awake.render.pipeline.PipelineVariant
+import com.awakekt.awake.render.renderer.UniformWriter
 import com.awakekt.awake.render.texture.TextureAsset
 import kotlin.math.abs
 import kotlin.math.max
@@ -75,10 +78,36 @@ class SunFlareRenderFeature(
     private val sun = Vec3f()
     private val geometryBuffer = FloatArray(MAX_SUN_FLARE_ELEMENTS * 4)
     private val colorBuffer = FloatArray(MAX_SUN_FLARE_ELEMENTS * 4)
+    private var activeNdcX = 0f
+    private var activeNdcY = 0f
+    private var activeStrength = 0f
+    private var activeAspect = 1f
+    private var activeCount = 0
+    private val fillUniforms: UniformWriter.() -> Unit = {
+        put(SunFlareFields.SunScreen, activeNdcX, activeNdcY, activeStrength, activeAspect)
+        put(SunFlareFields.FlareParams, activeCount.toFloat(), if (textured) 1f else 0f, OCCLUSION_SAMPLE_RADIUS, 0f)
+        put(geometryBuffer, SunFlareFields.ElementGeometry)
+        put(colorBuffer, SunFlareFields.ElementColor)
+    }
 
     override fun needsSceneDepth(environment: GpuEnvironmentState): Boolean =
         occludeByDepth && canDraw(environment)
 
+    @Suppress("ReturnCount")
+    override fun needsSceneDepth(input: GpuPassInput): Boolean {
+        if (!occludeByDepth || !canDraw(input.environment)) return false
+        if (!resolveSunDirection(input)) return false
+        if (sun.y <= 0f) return false
+        val vp = input.viewProjection
+        if (!isPerspectiveViewProjection(vp)) return true
+        val clipW = vp.m30 * sun.x + vp.m31 * sun.y + vp.m32 * sun.z
+        if (clipW <= MIN_CLIP_W) return false
+        val ndcX = (vp.m00 * sun.x + vp.m01 * sun.y + vp.m02 * sun.z) / clipW
+        val ndcY = (vp.m10 * sun.x + vp.m11 * sun.y + vp.m12 * sun.z) / clipW
+        return computeStrength(sun.y, ndcX, ndcY) > 0f
+    }
+
+    @Suppress("ReturnCount")
     override fun recordCommands(context: RenderFrameContext): Unit = with(context) {
         if (!canDraw(environment)) return
         if (!resolveSunDirection(context)) return
@@ -93,13 +122,12 @@ class SunFlareRenderFeature(
         val strength = computeStrength(sun.y, ndcX, ndcY)
         if (strength <= 0f) return
 
-        val count = packElements(look.elements)
-        uniforms.write(frameIndex) {
-            put(SunFlareFields.SunScreen, ndcX, ndcY, strength, aspectFromViewProjection(vp))
-            put(SunFlareFields.FlareParams, count.toFloat(), if (textured) 1f else 0f, OCCLUSION_SAMPLE_RADIUS, 0f)
-            put(geometryBuffer, SunFlareFields.ElementGeometry)
-            put(colorBuffer, SunFlareFields.ElementColor)
-        }
+        activeNdcX = ndcX
+        activeNdcY = ndcY
+        activeStrength = strength
+        activeAspect = aspectFromViewProjection(vp)
+        activeCount = packElements(look.elements)
+        uniforms.write(frameIndex, fillUniforms)
         recorder.bindPipeline(pipeline)
         recorder.bindMaterial(BindingSemantic.Material, uniforms.binding(frameIndex))
         if (occludeByDepth) {
@@ -108,7 +136,7 @@ class SunFlareRenderFeature(
         recorder.draw(FULLSCREEN_TRIANGLE_VERTICES, 1)
     }
 
-    private fun canDraw(environment: com.awakekt.awake.render.command.GpuEnvironmentState): Boolean =
+    private fun canDraw(environment: GpuEnvironmentState): Boolean =
         look.enabled &&
             environment.showSky &&
             environment.debugView == GpuDebugView.Off &&
@@ -118,6 +146,20 @@ class SunFlareRenderFeature(
 
     private fun resolveSunDirection(context: RenderFrameContext): Boolean {
         if (look.followsDirection) sun.set(look.sunDirection.x, look.sunDirection.y, look.sunDirection.z) else context.writeSunDirection(sun)
+        return normalizeSun()
+    }
+
+    private fun resolveSunDirection(input: GpuPassInput): Boolean {
+        if (look.followsDirection) {
+            sun.set(look.sunDirection.x, look.sunDirection.y, look.sunDirection.z)
+        } else if (!input.writeSunDirection(sun)) {
+            val fallback = DEFAULT_SCENE_LIGHT.direction
+            sun.set(fallback.x, fallback.y, fallback.z)
+        }
+        return normalizeSun()
+    }
+
+    private fun normalizeSun(): Boolean {
         val length = sqrt(sun.x * sun.x + sun.y * sun.y + sun.z * sun.z)
         if (length < MIN_LENGTH) return false
         sun.set(sun.x / length, sun.y / length, sun.z / length)

@@ -5,6 +5,8 @@
  */
 package com.awakekt.awake.core.math
 
+import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
@@ -53,6 +55,178 @@ object Frustum {
             farCenter + right * farHalfWidth + up * farHalfHeight,
             farCenter - right * farHalfWidth + up * farHalfHeight,
         )
+    }
+
+    /** Maximum number of planes written by [writePlanes]. */
+    const val MAX_PLANES: Int = 6
+
+    /** Number of floats per plane (`nx, ny, nz, distance`) written by [writePlanes]. */
+    const val FLOATS_PER_PLANE: Int = 4
+
+    /** Required float capacity for buffers passed to [writePlanes]. */
+    const val PLANE_ARRAY_SIZE: Int = MAX_PLANES * FLOATS_PER_PLANE
+
+    /**
+     * Writes the up-to-6 world-space frustum planes of [camera] at [aspect] into [out]
+     * (`nx, ny, nz, distance` per plane, normals pointing inward) without allocating.
+     *
+     * Matches [planes] identically while allocating zero `Vec3f`, `Plane`, or `List` objects.
+     * Returns the number of valid non-degenerate planes written (`0..6`).
+     */
+    fun writePlanes(camera: Lens, aspect: Float, out: FloatArray): Int {
+        if (aspect.isNaN() || aspect <= 0f || out.size < PLANE_ARRAY_SIZE) return 0
+        val fdx = camera.center.x - camera.eye.x
+        val fdy = camera.center.y - camera.eye.y
+        val fdz = camera.center.z - camera.eye.z
+        val fLen = sqrt(fdx * fdx + fdy * fdy + fdz * fdz)
+        return if (!fLen.isFinite() || fLen <= 0f) {
+            0
+        } else {
+            writePlanesFromForward(camera, aspect, fdx / fLen, fdy / fLen, fdz / fLen, out)
+        }
+    }
+
+    @Suppress("LongMethod", "LongParameterList")
+    private fun writePlanesFromForward(
+        camera: Lens,
+        aspect: Float,
+        fx: Float,
+        fy: Float,
+        fz: Float,
+        out: FloatArray,
+    ): Int {
+        val rawUpX = camera.up.x
+        val rawUpY = camera.up.y
+        val rawUpZ = camera.up.z
+        val cx0 = fy * rawUpZ - fz * rawUpY
+        val cy0 = fz * rawUpX - fx * rawUpZ
+        val cz0 = fx * rawUpY - fy * rawUpX
+        val upLenSq = rawUpX * rawUpX + rawUpY * rawUpY + rawUpZ * rawUpZ
+        val useCallerUp = cx0 * cx0 + cy0 * cy0 + cz0 * cz0 > LOOK_AT_PARALLEL_EPSILON * upLenSq
+        val upX = if (useCallerUp) rawUpX else 0f
+        val upY = resolveFallbackUpY(useCallerUp, rawUpY, fy)
+        val upZ = resolveFallbackUpZ(useCallerUp, rawUpZ, fy)
+
+        val rRawX = fy * upZ - fz * upY
+        val rRawY = fz * upX - fx * upZ
+        val rRawZ = fx * upY - fy * upX
+        val rLen = sqrt(rRawX * rRawX + rRawY * rRawY + rRawZ * rRawZ)
+        if (!rLen.isFinite() || rLen <= 0f) return 0
+        val rx = rRawX / rLen
+        val ry = rRawY / rLen
+        val rz = rRawZ / rLen
+
+        val ux = ry * fz - rz * fy
+        val uy = rz * fx - rx * fz
+        val uz = rx * fy - ry * fx
+
+        val orthographic = camera.projection == Lens.Projection.Orthographic
+        val nearHalfH = if (orthographic) camera.orthoHalfHeight else tan(camera.fovYRadians * 0.5f) * camera.near
+        val farHalfH = if (orthographic) camera.orthoHalfHeight else tan(camera.fovYRadians * 0.5f) * camera.far
+        val nearHalfW = nearHalfH * aspect
+        val farHalfW = farHalfH * aspect
+
+        val ncx = camera.eye.x + fx * camera.near
+        val ncy = camera.eye.y + fy * camera.near
+        val ncz = camera.eye.z + fz * camera.near
+        val fcx = camera.eye.x + fx * camera.far
+        val fcy = camera.eye.y + fy * camera.far
+        val fcz = camera.eye.z + fz * camera.far
+
+        val nrx = rx * nearHalfW
+        val nry = ry * nearHalfW
+        val nrz = rz * nearHalfW
+        val nux = ux * nearHalfH
+        val nuy = uy * nearHalfH
+        val nuz = uz * nearHalfH
+
+        val frx = rx * farHalfW
+        val fry = ry * farHalfW
+        val frz = rz * farHalfW
+        val fux = ux * farHalfH
+        val fuy = uy * farHalfH
+        val fuz = uz * farHalfH
+
+        val nblX = ncx - nrx - nux
+        val nblY = ncy - nry - nuy
+        val nblZ = ncz - nrz - nuz
+        val nbrX = ncx + nrx - nux
+        val nbrY = ncy + nry - nuy
+        val nbrZ = ncz + nrz - nuz
+        val ntrX = ncx + nrx + nux
+        val ntrY = ncy + nry + nuy
+        val ntrZ = ncz + nrz + nuz
+        val ntlX = ncx - nrx + nux
+        val ntlY = ncy - nry + nuy
+        val ntlZ = ncz - nrz + nuz
+
+        val fblX = fcx - frx - fux
+        val fblY = fcy - fry - fuy
+        val fblZ = fcz - frz - fuz
+        val fbrX = fcx + frx - fux
+        val fbrY = fcy + fry - fuy
+        val fbrZ = fcz + frz - fuz
+        val ftrX = fcx + frx + fux
+        val ftrY = fcy + fry + fuy
+        val ftrZ = fcz + frz + fuz
+        val ftlX = fcx - frx + fux
+        val ftlY = fcy - fry + fuy
+        val ftlZ = fcz - frz + fuz
+
+        var count = 0
+        count = writePlaneThrough(out, count, nblX, nblY, nblZ, nbrX, nbrY, nbrZ, fbrX, fbrY, fbrZ)
+        count = writePlaneThrough(out, count, ntrX, ntrY, ntrZ, ntlX, ntlY, ntlZ, ftrX, ftrY, ftrZ)
+        count = writePlaneThrough(out, count, nblX, nblY, nblZ, fblX, fblY, fblZ, ntlX, ntlY, ntlZ)
+        count = writePlaneThrough(out, count, nbrX, nbrY, nbrZ, ntrX, ntrY, ntrZ, ftrX, ftrY, ftrZ)
+        count = writePlaneThrough(out, count, nblX, nblY, nblZ, ntlX, ntlY, ntlZ, ntrX, ntrY, ntrZ)
+        count = writePlaneThrough(out, count, fblX, fblY, fblZ, ftrX, ftrY, ftrZ, ftlX, ftlY, ftlZ)
+        return count
+    }
+
+    /** Allocation-free AABB vs flat plane buffer test matching `List<Plane>.intersects`. */
+    @Suppress("LongParameterList")
+    fun intersectsBox(
+        planes: FloatArray,
+        planeCount: Int,
+        minX: Float,
+        minY: Float,
+        minZ: Float,
+        maxX: Float,
+        maxY: Float,
+        maxZ: Float,
+    ): Boolean {
+        var base = 0
+        val limit = planeCount * FLOATS_PER_PLANE
+        while (base < limit) {
+            val nx = planes[base]
+            val ny = planes[base + 1]
+            val nz = planes[base + 2]
+            val px = if (nx >= 0f) maxX else minX
+            val py = if (ny >= 0f) maxY else minY
+            val pz = if (nz >= 0f) maxZ else minZ
+            if (nx * px + ny * py + nz * pz + planes[base + 3] < 0f) return false
+            base += FLOATS_PER_PLANE
+        }
+        return true
+    }
+
+    /** Allocation-free sphere vs flat plane buffer test matching `List<Plane>.containsSphere`. */
+    @Suppress("LongParameterList")
+    fun containsSphere(
+        planes: FloatArray,
+        planeCount: Int,
+        x: Float,
+        y: Float,
+        z: Float,
+        radius: Float,
+    ): Boolean {
+        var base = 0
+        val limit = planeCount * FLOATS_PER_PLANE
+        while (base < limit) {
+            if (planes[base] * x + planes[base + 1] * y + planes[base + 2] * z + planes[base + 3] < -radius) return false
+            base += FLOATS_PER_PLANE
+        }
+        return true
     }
 
     /** The 12 edges of the frustum box (4 near-quad + 4 far-quad + 4 connecting), each as a
@@ -158,7 +332,46 @@ private fun planeThrough(
     return Plane.through(a, normal)
 }
 
+@Suppress("LongParameterList")
+private fun writePlaneThrough(
+    out: FloatArray,
+    count: Int,
+    ax: Float,
+    ay: Float,
+    az: Float,
+    bx: Float,
+    by: Float,
+    bz: Float,
+    cx: Float,
+    cy: Float,
+    cz: Float,
+): Int {
+    val abx = bx - ax
+    val aby = by - ay
+    val abz = bz - az
+    val acx = cx - ax
+    val acy = cy - ay
+    val acz = cz - az
+    val nx = aby * acz - abz * acy
+    val ny = abz * acx - abx * acz
+    val nz = abx * acy - aby * acx
+    val len = sqrt(nx * nx + ny * ny + nz * nz)
+    if (!len.isFinite() || len < DEGENERATE_NORMAL) return count
+    val inv = 1f / len
+    val ux = nx * inv
+    val uy = ny * inv
+    val uz = nz * inv
+    val base = count * Frustum.FLOATS_PER_PLANE
+    out[base] = ux
+    out[base + 1] = uy
+    out[base + 2] = uz
+    out[base + 3] = -(ux * ax + uy * ay + uz * az)
+    return count + 1
+}
+
 private const val NEAR_CORNER_COUNT = 4
+private const val LOOK_AT_PARALLEL_EPSILON = 1e-10f
+private const val LOOK_AT_VERTICAL_LIMIT = 0.9999f
 
 // Matches Frustum.corners()'s own documented order: [nearBL, nearBR, nearTR, nearTL, ...].
 private const val BOTTOM_LEFT = 0
@@ -166,3 +379,15 @@ private const val BOTTOM_RIGHT = 1
 private const val TOP_RIGHT = 2
 private const val TOP_LEFT = 3
 private const val DEGENERATE_NORMAL = 1e-6f
+
+private fun resolveFallbackUpY(useCallerUp: Boolean, rawUpY: Float, fy: Float): Float = when {
+    useCallerUp -> rawUpY
+    abs(fy) > LOOK_AT_VERTICAL_LIMIT -> 0f
+    else -> 1f
+}
+
+private fun resolveFallbackUpZ(useCallerUp: Boolean, rawUpZ: Float, fy: Float): Float = when {
+    useCallerUp -> rawUpZ
+    abs(fy) > LOOK_AT_VERTICAL_LIMIT -> 1f
+    else -> 0f
+}

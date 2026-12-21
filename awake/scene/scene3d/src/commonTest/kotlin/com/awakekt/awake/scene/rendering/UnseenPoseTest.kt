@@ -12,6 +12,8 @@ import com.awakekt.awake.core.animation.AnimationPlayer
 import com.awakekt.awake.core.animation.AnimationProperty
 import com.awakekt.awake.core.animation.AnimationSampler
 import com.awakekt.awake.core.animation.Bone
+import com.awakekt.awake.core.animation.LookAtIkConfig
+import com.awakekt.awake.core.animation.LookAtIkSolver
 import com.awakekt.awake.core.animation.Skeleton
 import com.awakekt.awake.core.animation.Skin
 import com.awakekt.awake.core.geometry.VertexFormat
@@ -28,7 +30,12 @@ import com.awakekt.awake.render.mesh.Mesh
 import com.awakekt.awake.scene.core.transform.Transform
 import com.awakekt.awake.scene.rendering.animation.AnimationSystem
 import com.awakekt.awake.scene.rendering.animation.Animator
+import com.awakekt.awake.scene.rendering.animation.IkRig
+import com.awakekt.awake.scene.rendering.animation.IkSystem
+import com.awakekt.awake.scene.rendering.animation.IkTask
 import com.awakekt.awake.scene.rendering.animation.SkinnedPose
+import com.awakekt.awake.scene.rendering.animation.SocketAttachmentComponent
+import com.awakekt.awake.scene.rendering.animation.SocketAttachmentSystem
 import com.awakekt.awake.scene.rendering.mesh.MeshBounds
 import com.awakekt.awake.scene.rendering.mesh.MeshRenderer
 import com.awakekt.awake.scene.rendering.mesh.SceneDrawCollector
@@ -99,6 +106,40 @@ class UnseenPoseTest {
         AnimationSystem().update(world, delta = 0.5f)
 
         assertEquals(0.5f, pose(world, model).jointPalette[12])
+    }
+
+    @Test
+    fun culledCharacterSkipsIkAndSocketAttachmentUntilVisibleAgain() {
+        val world = World()
+        val (model, _) = model(world)
+        val skeleton = Skeleton(bones = listOf(Bone(Vec3f.ZERO, Quat.IDENTITY, Vec3f(1f, 1f, 1f), null, emptyList())), roots = listOf(0))
+        val animator = requireNotNull(world.get<Animator>(model))
+        val ikSolver = LookAtIkSolver(skeleton, listOf(0), LookAtIkConfig())
+        world.add(model, IkRig(skeleton, animator.skin, mutableListOf(IkTask.LookAt(ikSolver, Vec3f(1f, 0f, 5f)))))
+
+        val weapon = world.create()
+        val weaponTransform = Transform(position = Vec3f(99f, 0f, 0f))
+        world.add(weapon, weaponTransform)
+        world.add(weapon, SocketAttachmentComponent(targetEntity = model, jointIndex = 0))
+
+        val animSystem = AnimationSystem()
+        val ikSystem = IkSystem()
+        val socketSystem = SocketAttachmentSystem()
+
+        collect(world, lookingAway)
+        animSystem.update(world, delta = 0.5f)
+        ikSystem.update(world, delta = 0.5f)
+        socketSystem.update(world, delta = 0.5f)
+
+        assertEquals(0f, pose(world, model).jointPalette[12], "culled model must skip animation and IK")
+        assertEquals(99f, weaponTransform.position.x, "culled character must skip socket updates")
+
+        collect(world, lookingAt)
+        animSystem.update(world, delta = 0.5f)
+        ikSystem.update(world, delta = 0.5f)
+        socketSystem.update(world, delta = 0.5f)
+
+        assertEquals(1f, weaponTransform.position.x, 1e-3f, "visible character resumes animation and socket tracking")
     }
 
     /** A one-bone model at the origin whose clip moves it from x 0 to 2 over 2 s. */

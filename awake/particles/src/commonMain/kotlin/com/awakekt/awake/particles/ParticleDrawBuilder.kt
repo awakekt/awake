@@ -8,16 +8,18 @@ package com.awakekt.awake.particles
 import com.awakekt.awake.core.math.Frustum
 import com.awakekt.awake.core.math.Lens
 import com.awakekt.awake.core.math.Mat4
-import com.awakekt.awake.core.math.Plane
 import com.awakekt.awake.core.math.Vec3
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.core.math.Vec4
-import com.awakekt.awake.core.math.planes
+import com.awakekt.awake.core.particles.ParticleSimulation
 import com.awakekt.awake.ecs.World
+import com.awakekt.awake.render.command.NO_MASK_LAYER
 import com.awakekt.awake.render.passes.RenderDrawCommand
 import com.awakekt.awake.render.passes.uniforms.ParticleExtraFields
 import com.awakekt.awake.render.passes.uniforms.ParticleExtraUniformLayout
 import com.awakekt.awake.render.passes.uniforms.setParticleInstance
+import com.awakekt.awake.render.pipeline.AlphaMode
+import com.awakekt.awake.render.pipeline.CullMode
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -45,6 +47,9 @@ class ParticleDrawBuilder {
     private val worldFrame = EmitterFrame()
     private val placedPosition = Vec3f(0f, 0f, 0f)
     private val placedStretch = Vec3f(0f, 0f, 0f)
+    private val frustumPlanes = FloatArray(Frustum.PLANE_ARRAY_SIZE)
+    private val commandPool = ArrayList<RenderDrawCommand>()
+    private var commandCursor = 0
 
     /**
      * Appends one draw packet to [destination] for every emitter in [world] that has live particles in
@@ -65,26 +70,77 @@ class ParticleDrawBuilder {
         placement: EmitterPlacement,
         lens: Lens,
         aspect: Float,
+    ) = appendWorldDrawCalls(destination, world, placement, lens, aspect, maxDrawDistance = 0f)
+
+    /**
+     * [appendWorldDrawCalls] with an optional world-space [maxDrawDistance] cutoff (`<= 0` disables
+     * distance culling beyond the camera frustum). Allocates nothing on steady frames.
+     */
+    @Suppress("LongParameterList")
+    fun appendWorldDrawCalls(
+        destination: MutableList<RenderDrawCommand>,
+        world: World,
+        placement: EmitterPlacement,
+        lens: Lens,
+        aspect: Float,
+        maxDrawDistance: Float,
     ) {
         val family = world.family<ParticleEmitter>()
         if (family.size == 0) return
-        val forward = (lens.center - lens.eye).normalized()
-        val right = forward.cross(lens.up).normalized()
-        val cameraUp = right.cross(forward)
-        cameraBasis[0] = right.x
-        cameraBasis[1] = right.y
-        cameraBasis[2] = right.z
-        cameraBasis[3] = 0f
-        cameraBasis[PLANE_UP_OFFSET] = cameraUp.x
-        cameraBasis[PLANE_UP_OFFSET + 1] = cameraUp.y
-        cameraBasis[PLANE_UP_OFFSET + 2] = cameraUp.z
-        cameraBasis[PLANE_UP_OFFSET + 3] = 0f
-        val frustumPlanes = Frustum.planes(lens, aspect)
+        commandCursor = 0
+        writeCameraBasis(lens)
+        val planeCount = Frustum.writePlanes(lens, aspect, frustumPlanes)
+        val effectiveMaxDist = if (maxDrawDistance > 0f && maxDrawDistance.isFinite()) maxDrawDistance else 0f
         family.forEach { entity, emitter ->
+            if (!hasAnyLiveParticles(emitter)) return@forEach
             writeEntityBases(placement.orientation(world, entity))
             if (emitter.keepsAnyLocal()) entityFrame.load(placement, world, entity) else entityFrame.setIdentity()
-            appendDrawCalls(destination, emitter, cameraBasis, frustumPlanes, lens.eye)
+            appendDrawCalls(destination, emitter, cameraBasis, planeCount, lens.eye, effectiveMaxDist)
         }
+    }
+
+    private fun hasAnyLiveParticles(emitter: ParticleEmitter): Boolean {
+        var found = emitter.simulation.liveParticleCount > 0
+        var i = 0
+        val children = emitter.children
+        while (!found && i < children.size) {
+            found = hasAnyLiveParticles(children[i])
+            i += 1
+        }
+        return found
+    }
+
+    private fun writeCameraBasis(lens: Lens) {
+        val fdx = lens.center.x - lens.eye.x
+        val fdy = lens.center.y - lens.eye.y
+        val fdz = lens.center.z - lens.eye.z
+        val fLen = sqrt(fdx * fdx + fdy * fdy + fdz * fdz)
+        val invF = if (fLen > 0f) 1f / fLen else 0f
+        val fx = fdx * invF
+        val fy = fdy * invF
+        val fz = fdz * invF
+
+        val rdx = fy * lens.up.z - fz * lens.up.y
+        val rdy = fz * lens.up.x - fx * lens.up.z
+        val rdz = fx * lens.up.y - fy * lens.up.x
+        val rLen = sqrt(rdx * rdx + rdy * rdy + rdz * rdz)
+        val invR = if (rLen > 0f) 1f / rLen else 0f
+        val rx = rdx * invR
+        val ry = rdy * invR
+        val rz = rdz * invR
+
+        val ux = ry * fz - rz * fy
+        val uy = rz * fx - rx * fz
+        val uz = rx * fy - ry * fx
+
+        cameraBasis[0] = rx
+        cameraBasis[1] = ry
+        cameraBasis[2] = rz
+        cameraBasis[3] = 0f
+        cameraBasis[PLANE_UP_OFFSET] = ux
+        cameraBasis[PLANE_UP_OFFSET + 1] = uy
+        cameraBasis[PLANE_UP_OFFSET + 2] = uz
+        cameraBasis[PLANE_UP_OFFSET + 3] = 0f
     }
 
     /** Builds and adds [emitter]'s own particle `RenderDrawCommand` (skipped if it has no live particles),
@@ -95,43 +151,103 @@ class ParticleDrawBuilder {
      * caller), not recomputed per emitter; a [ParticleFacing.Flat] emitter draws along [planeBasis],
      * its entity's plane, and a [ParticleFacing.Upright] one along [uprightBasis], its entity's XY plane;
      * the caller writes both first. */
+    @Suppress("LongParameterList", "LongMethod")
     private fun appendDrawCalls(
         destination: MutableList<RenderDrawCommand>,
         emitter: ParticleEmitter,
         cameraBasis: FloatArray,
-        frustumPlanes: List<Plane>,
+        planeCount: Int,
         eye: Vec3,
+        maxDrawDistance: Float,
     ) {
         val frame = if (emitter.motion.space == ParticleSpace.Local) emitter.frame.apply { copyFrom(entityFrame) } else worldFrame
-        emitter.syncToSimulation()
         val sim = emitter.simulation
-        val sizeScale = frame.sizeScale
-        val placed = placedPosition
-        val depthOrder = emitter.depthOrder
-        val visibleIndices = depthOrder.indices
-        val visibleDistances = depthOrder.distances
-        var visibleCount = 0
-        for (slot in 0 until sim.maxParticles) {
-            if (sim.isAlive(slot)) {
-                frame.toWorld(sim.posX[slot], sim.posY[slot], sim.posZ[slot], placed)
-                val radius = abs(sim.scaleAt(slot)) * sizeScale
-                if (isSphereInFrustum(frustumPlanes, placed.x, placed.y, placed.z, radius)) {
-                    val dx = placed.x - eye.x
-                    val dy = placed.y - eye.y
-                    val dz = placed.z - eye.z
-                    visibleIndices[visibleCount] = slot
-                    visibleDistances[visibleCount] = dx * dx + dy * dy + dz * dz
-                    visibleCount += 1
-                }
+        if (sim.liveParticleCount > 0) {
+            emitter.syncToSimulation()
+            val visibleCount = collectVisibleParticles(sim, frame, emitter.depthOrder, planeCount, eye, maxDrawDistance)
+            emitter.depthOrder.sortFarToNear(visibleCount)
+            buildVisibleInstances(emitter, sim, frame, visibleCount)
+            if (emitter.instanceModelsBuffer.isNotEmpty()) {
+                val visual = emitter.visual
+                val uniformFloats = emitter.uniformFloatsBuffer
+                quadBasis(visual.facing, cameraBasis).copyInto(
+                    uniformFloats,
+                    destinationOffset = ParticleExtraUniformLayout.offsetOf(ParticleExtraFields.CameraRight),
+                )
+                ParticleExtraUniformLayout.writeVec4(
+                    destination = uniformFloats,
+                    field = ParticleExtraFields.FrameInfo,
+                    x = visual.frameCount.toFloat(),
+                    y = if (visual.additive) 1f else 0f,
+                    z = 0f,
+                    w = 0f,
+                )
+                destination.add(
+                    obtainParticleCommand(
+                        emitter = emitter,
+                        instanceModels = emitter.instanceModelsBuffer,
+                        instanceColors = emitter.instanceColorsBuffer,
+                        instanceFrames = emitter.instanceFramesBuffer,
+                        uniformFloats = uniformFloats,
+                        additive = visual.additive,
+                    ),
+                )
             }
         }
-        depthOrder.sortFarToNear(visibleCount)
+        for (i in emitter.children.indices) {
+            appendDrawCalls(destination, emitter.children[i], cameraBasis, planeCount, eye, maxDrawDistance)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun collectVisibleParticles(
+        sim: ParticleSimulation,
+        frame: EmitterFrame,
+        depthOrder: ParticleDepthOrder,
+        planeCount: Int,
+        eye: Vec3,
+        maxDrawDistance: Float,
+    ): Int {
+        val sizeScale = frame.sizeScale
+        val placed = placedPosition
+        val visibleIndices = depthOrder.indices
+        val visibleDistances = depthOrder.distances
+        val hasMaxDist = maxDrawDistance > 0f
+        var visibleCount = 0
+        for (slot in 0 until sim.maxParticles) {
+            if (!sim.isAlive(slot)) continue
+            frame.toWorld(sim.posX[slot], sim.posY[slot], sim.posZ[slot], placed)
+            val radius = abs(sim.scaleAt(slot)) * sizeScale
+            val dx = placed.x - eye.x
+            val dy = placed.y - eye.y
+            val dz = placed.z - eye.z
+            val distSq = dx * dx + dy * dy + dz * dz
+            val inRange = !hasMaxDist || distSq <= (maxDrawDistance + radius) * (maxDrawDistance + radius)
+            if (inRange && Frustum.containsSphere(frustumPlanes, planeCount, placed.x, placed.y, placed.z, radius)) {
+                visibleIndices[visibleCount] = slot
+                visibleDistances[visibleCount] = distSq
+                visibleCount += 1
+            }
+        }
+        return visibleCount
+    }
+
+    private fun buildVisibleInstances(
+        emitter: ParticleEmitter,
+        sim: ParticleSimulation,
+        frame: EmitterFrame,
+        visibleCount: Int,
+    ) {
+        val visibleIndices = emitter.depthOrder.indices
         val instanceModels = emitter.instanceModelsBuffer
         val instanceColors = emitter.instanceColorsBuffer
         val instanceFrames = emitter.instanceFramesBuffer
         instanceModels.clear()
         instanceColors.clear()
         instanceFrames.clear()
+        val sizeScale = frame.sizeScale
+        val placed = placedPosition
+        val streak = placedStretch
         val visual = emitter.visual
         val stretch = if (visual.stretchWithVelocity) visual.stretchFactor else 0f
         for (index in 0 until visibleCount) {
@@ -139,7 +255,6 @@ class ParticleDrawBuilder {
             while (emitter.modelPool.size <= index) emitter.modelPool += Mat4()
             while (emitter.colorPool.size <= index) emitter.colorPool += Vec4()
             frame.toWorld(sim.posX[slot], sim.posY[slot], sim.posZ[slot], placed)
-            val streak = placedStretch
             frame.toWorld(sim.velX[slot] * stretch, sim.velY[slot] * stretch, sim.velZ[slot] * stretch, streak, point = false)
             val model = emitter.modelPool[index].setParticleInstance(
                 placed.x,
@@ -155,37 +270,58 @@ class ParticleDrawBuilder {
             instanceColors += emitter.writeInstanceColor(slot, emitter.colorPool[index])
             instanceFrames += sim.frameAt(slot).toFloat()
         }
-        if (instanceModels.isNotEmpty()) {
-            val uniformFloats = emitter.uniformFloatsBuffer
-            quadBasis(visual.facing, cameraBasis).copyInto(
-                uniformFloats,
-                destinationOffset = ParticleExtraUniformLayout.offsetOf(ParticleExtraFields.CameraRight),
+    }
+
+    @Suppress("LongParameterList")
+    private fun obtainParticleCommand(
+        emitter: ParticleEmitter,
+        instanceModels: List<Mat4>,
+        instanceColors: List<Vec4>,
+        instanceFrames: List<Float>,
+        uniformFloats: FloatArray,
+        additive: Boolean,
+    ): RenderDrawCommand {
+        val midModel = instanceModels[instanceModels.size / 2]
+        if (commandCursor == commandPool.size) {
+            val created = RenderDrawCommand(
+                mesh = emitter.mesh,
+                material = emitter.material,
+                instanceModels = instanceModels,
+                instanceColors = instanceColors,
+                instanceFrames = instanceFrames,
+                extraUniformFloats = uniformFloats,
+                model = midModel,
+                transparent = true,
+                additive = additive,
             )
-            ParticleExtraUniformLayout.writeVec4(
-                destination = uniformFloats,
-                field = ParticleExtraFields.FrameInfo,
-                x = visual.frameCount.toFloat(),
-                y = if (visual.additive) 1f else 0f,
-                z = 0f,
-                w = 0f,
-            )
-            destination.add(
-                RenderDrawCommand(
-                    mesh = emitter.mesh,
-                    material = emitter.material,
-                    instanceModels = instanceModels,
-                    instanceColors = instanceColors,
-                    instanceFrames = instanceFrames,
-                    extraUniformFloats = uniformFloats,
-                    model = instanceModels[instanceModels.size / 2],
-                    transparent = true,
-                    additive = visual.additive,
-                ),
-            )
+            commandPool += created
+            commandCursor += 1
+            return created
         }
-        for (i in emitter.children.indices) {
-            appendDrawCalls(destination, emitter.children[i], cameraBasis, frustumPlanes, eye)
-        }
+        return commandPool[commandCursor++].set(
+            mesh = emitter.mesh,
+            material = emitter.material,
+            model = midModel,
+            extraUniformFloats = uniformFloats,
+            vertexAnimation = NO_PARTICLE_VERTEX_ANIM,
+            timeSeconds = 0f,
+            instanceModels = instanceModels,
+            instanceJointPalettes = null,
+            instanceColors = instanceColors,
+            instanceFrames = instanceFrames,
+            cullMode = CullMode.None,
+            alphaMode = AlphaMode.Opaque,
+            alphaCutoff = 0.5f,
+            transparent = true,
+            shadowsOnly = false,
+            worldBounds = null,
+            additive = additive,
+            sortOrder = 0,
+            maskLayer = NO_MASK_LAYER,
+            sortLayer = 0,
+            castsShadows = true,
+            exemptFromCoverings = false,
+        )
     }
 
     /** The quad axes a [facing] emitter draws along: the camera's, or its entity's plane. */
@@ -193,21 +329,6 @@ class ParticleDrawBuilder {
         ParticleFacing.Camera -> cameraBasis
         ParticleFacing.Flat -> planeBasis
         ParticleFacing.Upright -> uprightBasis
-    }
-
-    private fun isSphereInFrustum(
-        planes: List<Plane>,
-        x: Float,
-        y: Float,
-        z: Float,
-        radius: Float,
-    ): Boolean {
-        for (i in planes.indices) {
-            val plane = planes[i]
-            val n = plane.normal
-            if (n.x * x + n.y * y + n.z * z + plane.distance < -radius) return false
-        }
-        return true
     }
 
     /**
@@ -236,3 +357,4 @@ class ParticleDrawBuilder {
 
 private const val PLANE_UP_OFFSET = 4
 private const val PLANE_BASIS_FLOATS = 8
+private val NO_PARTICLE_VERTEX_ANIM = Vec3f(0f, 0f, 0f)
