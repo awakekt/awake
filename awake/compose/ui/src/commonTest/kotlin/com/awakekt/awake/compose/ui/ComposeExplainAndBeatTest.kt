@@ -40,7 +40,8 @@ class ComposeExplainAndBeatTest {
         }
         val input = FrameInput(viewportWidth = 320, viewportHeight = 200, deltaSeconds = 0.016f)
         var seenBeat: UiBeat? = null
-        val content: context(com.awakekt.awake.compose.runtime.Composer) () -> Unit = {
+        val content: context(com.awakekt.awake.compose.runtime.Composer)
+        () -> Unit = {
             seenBeat = LocalUiBeat.current
             val unused = hud.chrome + hud.notices
             check(unused >= 0f)

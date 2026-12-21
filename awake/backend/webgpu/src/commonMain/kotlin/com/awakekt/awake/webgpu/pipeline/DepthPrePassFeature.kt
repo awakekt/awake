@@ -283,7 +283,6 @@ class DepthPrePassFeature internal constructor(
         cameraEye: Vec3f? = null,
     ) {
         passesRecorded += 1L
-        stats?.recordPass()
         encoder.beginRenderPass(
             RenderPassDescriptor(
                 colorAttachments = emptyList(),
