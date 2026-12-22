@@ -76,7 +76,7 @@ fun TabBar(
                     val w = width.toFloat()
                     val h = height.toFloat()
                     val radius = GameRadius.Control.value * density
-                    drawRoundedRect(0f, 0f, w, h, palette.track.withAlpha(TAB_STRIP_ALPHA), radius)
+                    drawRoundedRect(0f, 0f, w, h, palette.muted.withAlpha(TAB_STRIP_ALPHA), radius)
                     drawRoundedRectBorder(
                         x = 0f,
                         y = 0f,
