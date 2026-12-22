@@ -161,6 +161,8 @@ more than one is run at once). `.claude/launch.json`'s `port` field must match t
 | 8088 | `samples/net-demo` dev (browser client; needs the desktop server on 9540)           | `:samples:net-demo:wasmJsBrowserDevelopmentRun`        |
 | 8089 | `samples/engine-showcase` prod preview                                              | `:samples:engine-showcase:wasmJsBrowserProductionRun`  |
 | 8090 | `tools/shadcn/ui_preview_watch.sh` / `ui_preview_server.py` | live-reload static file server                         |
+| 8091 | `samples/game-ui-showcase` dev                                                      | `:samples:game-ui-showcase:wasmJsBrowserDevelopmentRun` |
+| 8092 | `samples/game-ui-showcase` prod preview                                             | `:samples:game-ui-showcase:wasmJsBrowserProductionRun`  |
 
 Convention: when adding a new dev-server tool (a new sample's wasmJs target, a new preview
 script, etc.), reserve the next free port in this range, wire it into the module's
