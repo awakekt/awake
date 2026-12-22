@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-22
+
+### Added
+
+- **BringIntoView relocation, automatic `BasicTextField` IME auto-scroll, and procedural `Skin` parts.** Added `BringIntoViewModifierNode` and allocation-free `LayoutNode.bringIntoView` / `bringIntoViewViewportHash` to `:awake:compose:ui`, `BringIntoViewRequester` and `Modifier.bringIntoViewRequester` to `:awake:compose:foundation`, same-frame relocation re-placement in `LayoutTree`, `ScrollNode` responder support, and automatic bring-into-view for focused `BasicTextField`s when focus arrives or an enclosing scroll viewport shrinks (such as under `imePadding`). Extended `Skin` / `SkinBuilder` with sheet-free procedural `frame`, `states`, and `bar` drawing callbacks and `drawFrame` / `drawStates` / `drawBar` helpers, and wired `ShadcnProgressBar` so `ShadcnButton`, `ShadcnCard`, and `ShadcnProgressBar` support bitmap, procedural, and mixed `LocalSkin` definitions.
+- **Audio voice throttling, Compose drag-and-drop, overlay window position persistence, and multi-viewport layout auditing.** Added zero-allocation `AudioVoiceThrottle` to `:awake:core:audio` to cap per-source cooldowns, per-clip bursts, and per-frame one-shot voices; added `DragDropState`, `Modifier.dragSource`, `Modifier.dropTarget`, `TouchDragScrollArbitrator`, `Modifier.emptyTouchDragScroll`, `OverlayWindowPlace`, `OverlayWindowPlaceStore`, `InMemoryOverlayWindowPlaceStore`, `OverlayWindowPlaceStore.scopedBy`, and `LocalOverlayWindowPlaceStore` to `:awake:compose:game`; and added clip-aware `ViewportLayoutAudit`, `ViewportSizeMatrix`, and shrinking-only `LayoutAuditBaseline` verification to `:awake:compose:ui-testing`.
+- **Frame-thread coroutine queue (`:awake:core:host`)**: added `FrameQueue`, a `CoroutineDispatcher` whose queued work executes in FIFO order on the frame thread when `runQueued()` is called while deferring re-entrant dispatches to the next frame.
+- **3D water swimming and shore climb assist (`:awake:scene:character`)**: added `SwimPhase`, `SwimProfile`, `SwimState`, `SwimMotion`, and `SwimShore` for zero-allocation surface buoyancy, head-submersion hysteresis, camera-pitch diving/climbing, deterministic world-space intent parity, and riverbank/dock shore-climb assist that rejects tall vertical walls.
+- **Responsive window size classes and keyboard-stable HUD height (`:awake:compose:game`)**: added `WindowSizeClass`, `WindowSize`, `LocalWindowSize`, `WindowSizeBox`, `StableHudScaleHeight`, and `WindowInsets.scaledBy`.
+- **Camera near-plane proximity fade, enclosed static-mesh escape, and spatial zone music controller.** Added zero-allocation `CameraNearSlab` to `:awake:core:camera` and composable `DitherFadeTracker` to `:awake:scene:controls` so characters and attached meshes fade cleanly before the camera near plane clips them without clobbering external occluder fades; added backface-confirmed `EnclosedMeshProbe`, deterministic `EnclosedMeshEscape`, and `MovementControl.hasMovementIntent` to `:awake:scene:character` to rescue characters trapped inside closed static mesh colliders; and added `ZoneMusicController`, `MusicZone`, and `RectMusicZone` to `:awake:scene:audio` for lazy-loaded, memory-evictable spatial BGM playback over both `AudioClip` and `MusicStreamSource`.
+
 ## [0.105.0] - 2026-12-21
 
 ### Changed
