@@ -52,6 +52,16 @@ public final class com/awakekt/awake/compose/game/OverlayWindowStackKt {
 	public static final fun toggle (Lcom/awakekt/awake/compose/game/OverlayWindowStack;Ljava/lang/String;)V
 }
 
+public final class com/awakekt/awake/compose/game/StableHudScaleHeight {
+	public fun <init> ()V
+	public final fun reset ()V
+	public final fun resolve (FFZ)F
+}
+
+public final class com/awakekt/awake/compose/game/StableHudScaleHeightKt {
+	public static final fun scaledBy (Lcom/awakekt/awake/compose/ui/platform/WindowInsets;F)Lcom/awakekt/awake/compose/ui/platform/WindowInsets;
+}
+
 public final class com/awakekt/awake/compose/game/TouchAimKt {
 	public static final field DEFAULT_AIM_DEAD_ZONE F
 	public static final field DEFAULT_AIM_RADIUS F
@@ -107,6 +117,54 @@ public final class com/awakekt/awake/compose/game/TouchStickState {
 	public final fun getX ()F
 	public final fun getY ()F
 	public final fun isHeld ()Z
+}
+
+public final class com/awakekt/awake/compose/game/WindowSize {
+	public static final field Companion Lcom/awakekt/awake/compose/game/WindowSize$Companion;
+	public synthetic fun <init> (FFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-LGk54g8 ()F
+	public final fun component2-LGk54g8 ()F
+	public final fun copy-6gMdd8Y (FF)Lcom/awakekt/awake/compose/game/WindowSize;
+	public static synthetic fun copy-6gMdd8Y$default (Lcom/awakekt/awake/compose/game/WindowSize;FFILjava/lang/Object;)Lcom/awakekt/awake/compose/game/WindowSize;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHeight-LGk54g8 ()F
+	public final fun getHeightSizeClass ()Lcom/awakekt/awake/compose/game/WindowSizeClass;
+	public final fun getSizeClass ()Lcom/awakekt/awake/compose/game/WindowSizeClass;
+	public final fun getSupportsTwoPane ()Z
+	public final fun getWidth-LGk54g8 ()F
+	public final fun getWidthSizeClass ()Lcom/awakekt/awake/compose/game/WindowSizeClass;
+	public fun hashCode ()I
+	public final fun isCompact ()Z
+	public final fun isExpanded ()Z
+	public final fun isLandscape ()Z
+	public final fun isMedium ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/compose/game/WindowSize$Companion {
+	public final fun fromPixels (FFF)Lcom/awakekt/awake/compose/game/WindowSize;
+	public final fun fromPixels (IIF)Lcom/awakekt/awake/compose/game/WindowSize;
+	public final fun getCOMPACT_HEIGHT-LGk54g8 ()F
+	public final fun getCOMPACT_WIDTH-LGk54g8 ()F
+	public final fun getEXPANDED_COMBINED_HEIGHT-LGk54g8 ()F
+	public final fun getEXPANDED_HEIGHT_CLASS-LGk54g8 ()F
+	public final fun getEXPANDED_WIDTH-LGk54g8 ()F
+	public final fun getUnmeasured ()Lcom/awakekt/awake/compose/game/WindowSize;
+}
+
+public final class com/awakekt/awake/compose/game/WindowSizeClass : java/lang/Enum {
+	public static final field Compact Lcom/awakekt/awake/compose/game/WindowSizeClass;
+	public static final field Expanded Lcom/awakekt/awake/compose/game/WindowSizeClass;
+	public static final field Medium Lcom/awakekt/awake/compose/game/WindowSizeClass;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/compose/game/WindowSizeClass;
+	public static fun values ()[Lcom/awakekt/awake/compose/game/WindowSizeClass;
+}
+
+public final class com/awakekt/awake/compose/game/WindowSizeKt {
+	public static final fun WindowSizeBox (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/ui/Alignment;Lkotlin/jvm/functions/Function2;)V
+	public static synthetic fun WindowSizeBox$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/ui/Alignment;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public static final fun getLocalWindowSize ()Lcom/awakekt/awake/compose/runtime/CompositionLocal;
 }
 
 public final class com/awakekt/awake/compose/game/WorldAnchorKt {

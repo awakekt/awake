@@ -154,6 +154,13 @@ public final class com/awakekt/awake/core/host/FramePacing {
 	public final fun swapIntervalNanos (IJ)J
 }
 
+public final class com/awakekt/awake/core/host/FrameQueue : kotlinx/coroutines/CoroutineDispatcher {
+	public fun <init> ()V
+	public final fun clear ()I
+	public fun dispatch (Lkotlin/coroutines/CoroutineContext;Ljava/lang/Runnable;)V
+	public final fun runQueued ()I
+}
+
 public abstract interface class com/awakekt/awake/core/host/FrameRateMode {
 }
 
