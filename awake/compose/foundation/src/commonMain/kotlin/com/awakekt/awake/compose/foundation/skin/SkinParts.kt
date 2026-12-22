@@ -9,8 +9,10 @@ import com.awakekt.awake.compose.foundation.sheet.SheetAxis
 import com.awakekt.awake.compose.foundation.sheet.SheetState
 import com.awakekt.awake.compose.foundation.sheet.SliceInsets
 import com.awakekt.awake.compose.foundation.sheet.StateSheet
+import com.awakekt.awake.compose.ui.graphics.FillDirection
 import com.awakekt.awake.compose.ui.graphics.ImageBitmap
 import com.awakekt.awake.compose.ui.graphics.ImageFill
+import com.awakekt.awake.compose.ui.graphics.drawscope.DrawScope
 
 /** A rectangle of the sheet image in source pixels: [width] by [height] from ([x], [y]). */
 data class SheetRect(val x: Int, val y: Int, val width: Int, val height: Int) {
@@ -19,9 +21,9 @@ data class SheetRect(val x: Int, val y: Int, val width: Int, val height: Int) {
     }
 }
 
-/** How a part is cut from the sheet, before the sheet has decoded. Turns into its [R] given the image. */
+/** How a part is rendered: either cut from a bitmap sheet or painted procedurally into a [DrawScope]. */
 internal sealed interface PartSpec<R : Any> {
-    fun resolve(image: ImageBitmap, pixelsPerDp: Float): R
+    fun resolve(image: ImageBitmap, pixelsPerDp: Float): R?
 }
 
 internal class FrameSpec(
@@ -72,4 +74,24 @@ internal class StatesSpec(
             slice = slice, tiled = tiled, pixelsPerDp = pixelsPerDp,
         )
     }
+}
+
+internal class DrawnFrameSpec(
+    val slice: SliceInsets,
+    val draw: DrawScope.() -> Unit,
+) : PartSpec<ImageFill> {
+    override fun resolve(image: ImageBitmap, pixelsPerDp: Float): ImageFill? = null
+}
+
+internal class DrawnStatesSpec(
+    val draw: DrawScope.(SheetState) -> Unit,
+) : PartSpec<StateSheet> {
+    override fun resolve(image: ImageBitmap, pixelsPerDp: Float): StateSheet? = null
+}
+
+internal class DrawnBarSpec(
+    val slice: SliceInsets,
+    val draw: DrawScope.(Float, FillDirection) -> Unit,
+) : PartSpec<ImageFill> {
+    override fun resolve(image: ImageBitmap, pixelsPerDp: Float): ImageFill? = null
 }

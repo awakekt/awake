@@ -12,8 +12,6 @@ import com.awakekt.awake.compose.runtime.current
 import com.awakekt.awake.compose.ui.Modifier
 import com.awakekt.awake.compose.ui.ModifierNodeElement
 import com.awakekt.awake.compose.ui.graphics.FillDirection
-import com.awakekt.awake.compose.ui.graphics.drawImageFill
-import com.awakekt.awake.compose.ui.graphics.drawImageFillBar
 import com.awakekt.awake.compose.ui.graphics.drawscope.DrawScope
 import com.awakekt.awake.compose.ui.node.DrawModifierNode
 
@@ -78,7 +76,7 @@ private class SkinFrameNode :
     lateinit var skin: Skin
     lateinit var key: FrameKey
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        skin.resolve(key)?.let { drawImageFill(it) }
+        skin.drawFrame(this, key)
         drawContent()
     }
     override fun toString(): String = "skinPart($key)"
@@ -111,7 +109,7 @@ private class SkinStatesNode :
     var enabled: Boolean = true
     var selected: Boolean = false
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        skin.resolve(key)?.fill(source, enabled, selected)?.let { drawImageFill(it) }
+        skin.drawStates(this, key, source, enabled, selected)
         drawContent()
     }
     override fun toString(): String = "skinPart($key)"
@@ -141,7 +139,7 @@ private class SkinBarNode :
     lateinit var value: () -> Float
     var direction: FillDirection = FillDirection.LeftToRight
     override fun DrawScope.draw(drawContent: () -> Unit) {
-        skin.resolve(key)?.let { drawImageFillBar(it, value(), direction) }
+        skin.drawBar(this, key, value(), direction)
         drawContent()
     }
     override fun toString(): String = "skinBar($key)"

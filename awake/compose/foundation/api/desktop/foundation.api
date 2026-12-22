@@ -658,6 +658,20 @@ public final class com/awakekt/awake/compose/foundation/lazy/LazyListStateKt {
 	public static synthetic fun rememberLazyListState$default (Lcom/awakekt/awake/compose/runtime/Composer;IIILjava/lang/Object;)Lcom/awakekt/awake/compose/foundation/lazy/LazyListState;
 }
 
+public abstract interface class com/awakekt/awake/compose/foundation/relocation/BringIntoViewRequester {
+	public abstract fun bringIntoView (Lcom/awakekt/awake/core/math2d/Rectangle;)V
+	public static synthetic fun bringIntoView$default (Lcom/awakekt/awake/compose/foundation/relocation/BringIntoViewRequester;Lcom/awakekt/awake/core/math2d/Rectangle;ILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/compose/foundation/relocation/BringIntoViewRequester$DefaultImpls {
+	public static synthetic fun bringIntoView$default (Lcom/awakekt/awake/compose/foundation/relocation/BringIntoViewRequester;Lcom/awakekt/awake/core/math2d/Rectangle;ILjava/lang/Object;)V
+}
+
+public final class com/awakekt/awake/compose/foundation/relocation/BringIntoViewRequesterKt {
+	public static final fun BringIntoViewRequester ()Lcom/awakekt/awake/compose/foundation/relocation/BringIntoViewRequester;
+	public static final fun bringIntoViewRequester (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/foundation/relocation/BringIntoViewRequester;)Lcom/awakekt/awake/compose/ui/Modifier;
+}
+
 public final class com/awakekt/awake/compose/foundation/selection/SelectionKt {
 	public static final fun selectable (Lcom/awakekt/awake/compose/ui/Modifier;ZZLcom/awakekt/awake/compose/ui/semantics/SemanticsRole;Lcom/awakekt/awake/compose/foundation/interaction/InteractionSource;Lkotlin/jvm/functions/Function0;)Lcom/awakekt/awake/compose/ui/Modifier;
 	public static synthetic fun selectable$default (Lcom/awakekt/awake/compose/ui/Modifier;ZZLcom/awakekt/awake/compose/ui/semantics/SemanticsRole;Lcom/awakekt/awake/compose/foundation/interaction/InteractionSource;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lcom/awakekt/awake/compose/ui/Modifier;
@@ -772,6 +786,12 @@ public final class com/awakekt/awake/compose/foundation/skin/SheetRect {
 
 public final class com/awakekt/awake/compose/foundation/skin/Skin {
 	public final fun contains (Lcom/awakekt/awake/compose/foundation/skin/PartKey;)Z
+	public final fun drawBar (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/compose/foundation/skin/BarKey;FLcom/awakekt/awake/compose/ui/graphics/FillDirection;)Z
+	public static synthetic fun drawBar$default (Lcom/awakekt/awake/compose/foundation/skin/Skin;Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/compose/foundation/skin/BarKey;FLcom/awakekt/awake/compose/ui/graphics/FillDirection;ILjava/lang/Object;)Z
+	public final fun drawFrame (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/compose/foundation/skin/FrameKey;)Z
+	public final fun drawStates (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/interaction/InteractionSource;ZZ)Z
+	public final fun drawStates (Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/sheet/SheetState;)Z
+	public static synthetic fun drawStates$default (Lcom/awakekt/awake/compose/foundation/skin/Skin;Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/interaction/InteractionSource;ZZILjava/lang/Object;)Z
 	public final fun getKeys ()Ljava/util/Set;
 	public final fun getPixelsPerDp ()F
 	public final fun missing (Ljava/util/Collection;)Ljava/util/List;
@@ -781,17 +801,24 @@ public final class com/awakekt/awake/compose/foundation/skin/Skin {
 }
 
 public final class com/awakekt/awake/compose/foundation/skin/SkinBuilder {
+	public final fun bar (Lcom/awakekt/awake/compose/foundation/skin/BarKey;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Lkotlin/jvm/functions/Function3;)V
 	public final fun bar (Lcom/awakekt/awake/compose/foundation/skin/BarKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Z)V
+	public static synthetic fun bar$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/BarKey;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Lkotlin/jvm/functions/Function3;ILjava/lang/Object;)V
 	public static synthetic fun bar$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/BarKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZILjava/lang/Object;)V
+	public final fun frame (Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Lkotlin/jvm/functions/Function1;)V
 	public final fun frame (Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZZZ)V
+	public static synthetic fun frame$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static synthetic fun frame$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZZZILjava/lang/Object;)V
 	public final fun states (Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Ljava/util/List;Lcom/awakekt/awake/compose/foundation/sheet/SheetAxis;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Z)V
+	public final fun states (Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lkotlin/jvm/functions/Function2;)V
 	public static synthetic fun states$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Ljava/util/List;Lcom/awakekt/awake/compose/foundation/sheet/SheetAxis;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZILjava/lang/Object;)V
 }
 
 public final class com/awakekt/awake/compose/foundation/skin/SkinKt {
+	public static final fun skin (FLkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 	public static final fun skin (Lcom/awakekt/awake/compose/ui/graphics/ImageBitmap;FLkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 	public static final fun skin (Lkotlin/jvm/functions/Function0;FLkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
+	public static synthetic fun skin$default (FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 	public static synthetic fun skin$default (Lcom/awakekt/awake/compose/ui/graphics/ImageBitmap;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 	public static synthetic fun skin$default (Lkotlin/jvm/functions/Function0;FLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 }

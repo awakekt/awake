@@ -15,7 +15,10 @@ import com.awakekt.awake.compose.ui.unit.dp
 /**
  * Pads this node clear of the on-screen keyboard: its height on the bottom edge while it is
  * shown, nothing while hidden. Read during composition from [LocalWindowInsets], so it follows the
- * host's report on the next frame. Does not scroll a focused field into view.
+ * host's report on the next frame. Focused [BasicTextField][com.awakekt.awake.compose.foundation.text.BasicTextField]
+ * nodes inside an ancestor `verticalScroll` or `horizontalScroll` automatically bring themselves
+ * into view as the viewport shrinks; other nodes can opt in via
+ * [bringIntoViewRequester][com.awakekt.awake.compose.foundation.relocation.bringIntoViewRequester].
  *
  * Use it alone or [safeDrawingPadding] alone, not stacked with [systemBarsPadding]: the keyboard's
  * height already includes the bar behind it.

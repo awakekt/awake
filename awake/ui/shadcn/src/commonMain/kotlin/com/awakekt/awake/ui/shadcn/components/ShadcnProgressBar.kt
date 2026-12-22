@@ -14,6 +14,7 @@ import com.awakekt.awake.compose.foundation.layout.height
 import com.awakekt.awake.compose.foundation.layout.size
 import com.awakekt.awake.compose.foundation.layout.width
 import com.awakekt.awake.compose.foundation.skin.LocalSkin
+import com.awakekt.awake.compose.foundation.skin.Skin
 import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.runtime.current
 import com.awakekt.awake.compose.ui.Alignment
@@ -91,16 +92,17 @@ fun ShadcnProgressBar(
             if (trail != null) drawRadialSweep(trail, 0f, true, DrawShape.Circle, ring, colors.trail, colors.track, null)
             drawRadialSweep(amount, 0f, true, DrawShape.Circle, ring, colors.fill, if (trail == null) colors.track else Color.Transparent, null)
         } else {
-            // An explicit fill or track wins; else the skin's part, resolved here so a sheet that
-            // decodes later shows without recomposition. Until then the token look draws.
+            // An explicit fill or track wins; else the skin's part (bitmap or procedural), drawn
+            // here so a sheet that decodes later shows without recomposition. Until then the token look draws.
             drawStraightBar(
                 orientation == ShadcnProgressOrientation.Vertical,
                 amount,
                 trail,
                 segments,
                 ticks,
-                fill ?: skin?.resolve(ShadcnSkinKeys.ProgressFill),
-                track ?: skin?.resolve(ShadcnSkinKeys.ProgressTrack),
+                fill,
+                track,
+                skin,
                 colors,
             )
         }
@@ -123,6 +125,7 @@ private fun DrawScope.drawStraightBar(
     ticks: Int,
     fill: ImageFill?,
     track: ImageFill?,
+    skin: Skin?,
     colors: BarColors,
 ) {
     val length = if (vertical) height.toFloat() else width.toFloat()
@@ -133,17 +136,56 @@ private fun DrawScope.drawStraightBar(
         drawSegments(vertical, segments, length, across, value, trail, colors)
     } else {
         val radius = across / 2f
-        if (track != null) drawImageFill(track) else span(vertical, 0f, length, colors.track, radius)
+        drawBarTrack(track, skin, vertical, length, colors.track, radius)
         if (trail != null) span(vertical, 0f, trail * length, colors.trail, radius)
-        when {
-            fill != null -> drawImageFillBar(fill, value, direction)
-            value > 0f -> span(vertical, 0f, value * length, colors.fill, radius)
-        }
+        drawBarFill(fill, skin, vertical, length, value, direction, colors.fill, radius)
     }
     for (i in 1 until ticks) {
         val at = (length * i / ticks).toInt().toFloat()
         span(vertical, at, at + density, colors.tick, 0f)
     }
+}
+
+@Suppress("LongParameterList")
+private fun DrawScope.drawBarTrack(
+    track: ImageFill?,
+    skin: Skin?,
+    vertical: Boolean,
+    length: Float,
+    color: Color,
+    radius: Float,
+) {
+    val painted = when {
+        track != null -> {
+            drawImageFill(track)
+            true
+        }
+        skin != null -> skin.drawFrame(this, ShadcnSkinKeys.ProgressTrack)
+        else -> false
+    }
+    if (!painted) span(vertical, 0f, length, color, radius)
+}
+
+@Suppress("LongParameterList")
+private fun DrawScope.drawBarFill(
+    fill: ImageFill?,
+    skin: Skin?,
+    vertical: Boolean,
+    length: Float,
+    value: Float,
+    direction: FillDirection,
+    color: Color,
+    radius: Float,
+) {
+    val painted = when {
+        fill != null -> {
+            drawImageFillBar(fill, value, direction)
+            true
+        }
+        skin != null -> skin.drawBar(this, ShadcnSkinKeys.ProgressFill, value, direction)
+        else -> false
+    }
+    if (!painted && value > 0f) span(vertical, 0f, value * length, color, radius)
 }
 
 /**

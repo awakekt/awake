@@ -1918,6 +1918,16 @@ public final class com/awakekt/awake/compose/ui/platform/WindowInsetsKt {
 	public static final fun getLocalWindowInsets ()Lcom/awakekt/awake/compose/runtime/CompositionLocal;
 }
 
+public abstract interface class com/awakekt/awake/compose/ui/relocation/BringIntoViewModifierNode {
+	public abstract fun bringChildIntoView ([I[I[I)V
+}
+
+public final class com/awakekt/awake/compose/ui/relocation/BringIntoViewModifierNodeKt {
+	public static final fun bringIntoView (Lcom/awakekt/awake/compose/ui/node/LayoutNode;IIIII)Z
+	public static synthetic fun bringIntoView$default (Lcom/awakekt/awake/compose/ui/node/LayoutNode;IIIIIILjava/lang/Object;)Z
+	public static final fun bringIntoViewViewportHash (Lcom/awakekt/awake/compose/ui/node/LayoutNode;)I
+}
+
 public final class com/awakekt/awake/compose/ui/semantics/SemanticsConfiguration {
 	public fun <init> ()V
 	public final fun contains (Lcom/awakekt/awake/compose/ui/semantics/SemanticsPropertyKey;)Z
