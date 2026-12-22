@@ -44,6 +44,37 @@ public abstract interface class com/awakekt/awake/core/camera/CameraGround {
 	public abstract fun heightAt (FF)F
 }
 
+public final class com/awakekt/awake/core/camera/CameraNearSlab {
+	public static final field Companion Lcom/awakekt/awake/core/camera/CameraNearSlab$Companion;
+	public static final field DEFAULT_ASSUMED_ASPECT F
+	public static final field DEFAULT_FADE_END F
+	public static final field DEFAULT_FADE_START F
+	public static final field DEFAULT_HALF_HEIGHT F
+	public static final field DEFAULT_HEAD_PADDING F
+	public static final field DEFAULT_MIN_CAPSULE_RADIUS F
+	public fun <init> ()V
+	public fun <init> (FFFFF)V
+	public synthetic fun <init> (FFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun capsuleClearance (FFFFF)F
+	public final fun capsuleOpacity (Lcom/awakekt/awake/core/math/Vec3f;FFF)F
+	public static synthetic fun capsuleOpacity$default (Lcom/awakekt/awake/core/camera/CameraNearSlab;Lcom/awakekt/awake/core/math/Vec3f;FFFILjava/lang/Object;)F
+	public final fun getAssumedAspect ()F
+	public final fun getEyeX ()F
+	public final fun getEyeY ()F
+	public final fun getEyeZ ()F
+	public final fun getFadeEnd ()F
+	public final fun getFadeStart ()F
+	public final fun getHeadPadding ()F
+	public final fun getMinCapsuleRadius ()F
+	public final fun getNear ()F
+	public final fun mayBeNear (FFFF)Z
+	public final fun opacityForClearance (F)F
+	public final fun prepare (Lcom/awakekt/awake/core/math/Lens;)Z
+}
+
+public final class com/awakekt/awake/core/camera/CameraNearSlab$Companion {
+}
+
 public abstract interface class com/awakekt/awake/core/camera/CameraObstruction {
 	public abstract fun clearFraction (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;FI)F
 }

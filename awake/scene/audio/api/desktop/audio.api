@@ -80,6 +80,11 @@ public final class com/awakekt/awake/scene/audio/AudioSystem : com/awakekt/awake
 	public fun update (Lcom/awakekt/awake/ecs/World;F)V
 }
 
+public abstract interface class com/awakekt/awake/scene/audio/MusicZone {
+	public abstract fun contains (FF)Z
+	public abstract fun getTrackId ()Ljava/lang/Object;
+}
+
 public final class com/awakekt/awake/scene/audio/OneShotAudioCue {
 	public fun <init> (Ljava/lang/String;FFF)V
 	public synthetic fun <init> (Ljava/lang/String;FFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -94,6 +99,26 @@ public final class com/awakekt/awake/scene/audio/OneShotAudioCue {
 	public final fun getPath ()Ljava/lang/String;
 	public final fun getPitch ()F
 	public final fun getVolume ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/scene/audio/RectMusicZone : com/awakekt/awake/scene/audio/MusicZone {
+	public fun <init> (FFFFLjava/lang/Object;)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()Ljava/lang/Object;
+	public fun contains (FF)Z
+	public final fun copy (FFFFLjava/lang/Object;)Lcom/awakekt/awake/scene/audio/RectMusicZone;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/scene/audio/RectMusicZone;FFFFLjava/lang/Object;ILjava/lang/Object;)Lcom/awakekt/awake/scene/audio/RectMusicZone;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxX ()F
+	public final fun getMaxZ ()F
+	public final fun getMinX ()F
+	public final fun getMinZ ()F
+	public fun getTrackId ()Ljava/lang/Object;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -147,5 +172,32 @@ public final class com/awakekt/awake/scene/audio/SceneAudioSourceKt {
 	public static final fun loadAudioClip (Ljava/lang/String;Lcom/awakekt/awake/core/io/AssetSource;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun loadAudioClips (Lcom/awakekt/awake/scene/document/SceneDocument;Lcom/awakekt/awake/core/io/AssetSource;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun registerAudio (Lcom/awakekt/awake/scene/binding/SceneComponentRegistry;)Lcom/awakekt/awake/scene/binding/SceneComponentRegistry;
+}
+
+public final class com/awakekt/awake/scene/audio/ZoneMusicController {
+	public static final field Companion Lcom/awakekt/awake/scene/audio/ZoneMusicController$Companion;
+	public static final field DEFAULT_VOLUME F
+	public fun <init> ()V
+	public fun <init> (ZLjava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (ZLjava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun clear ()V
+	public final fun evictInactive (Z)V
+	public static synthetic fun evictInactive$default (Lcom/awakekt/awake/scene/audio/ZoneMusicController;ZILjava/lang/Object;)V
+	public final fun getDesiredTrackId ()Ljava/lang/Object;
+	public final fun getPlayingClip ()Lcom/awakekt/awake/core/audio/AudioClip;
+	public final fun getPlayingStream ()Lcom/awakekt/awake/core/audio/MusicStreamSource;
+	public final fun getPlayingTrackId ()Ljava/lang/Object;
+	public final fun getPreferStream ()Z
+	public final fun putClip (Ljava/lang/Object;Lcom/awakekt/awake/core/audio/AudioClip;Z)V
+	public static synthetic fun putClip$default (Lcom/awakekt/awake/scene/audio/ZoneMusicController;Ljava/lang/Object;Lcom/awakekt/awake/core/audio/AudioClip;ZILjava/lang/Object;)V
+	public final fun putStream (Ljava/lang/Object;Lcom/awakekt/awake/core/audio/MusicStreamSource;Z)V
+	public static synthetic fun putStream$default (Lcom/awakekt/awake/scene/audio/ZoneMusicController;Ljava/lang/Object;Lcom/awakekt/awake/core/audio/MusicStreamSource;ZILjava/lang/Object;)V
+	public final fun resolveZoneTrack (Ljava/util/List;FFLjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun resolveZoneTrack$default (Lcom/awakekt/awake/scene/audio/ZoneMusicController;Ljava/util/List;FFLjava/lang/Object;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun updatePlayback (Lcom/awakekt/awake/core/audio/AudioPlayer;Ljava/lang/Object;F)Z
+	public static synthetic fun updatePlayback$default (Lcom/awakekt/awake/scene/audio/ZoneMusicController;Lcom/awakekt/awake/core/audio/AudioPlayer;Ljava/lang/Object;FILjava/lang/Object;)Z
+}
+
+public final class com/awakekt/awake/scene/audio/ZoneMusicController$Companion {
 }
 
