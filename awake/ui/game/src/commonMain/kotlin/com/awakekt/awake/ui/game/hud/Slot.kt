@@ -184,7 +184,15 @@ private fun Modifier.slotSurface(
         }
         val borderWidth = (if (selected) SLOT_SELECTED_BORDER else GameSpace.Hairline).value * density
         drawRoundedRect(0f, 0f, w, h, baseFill, radius)
-        drawRoundedRectBorder(0f, 0f, w, h, borderColor, borderWidth, radius)
+        drawRoundedRectBorder(
+            x = 0f,
+            y = 0f,
+            width = w,
+            height = h,
+            color = borderColor,
+            radius = radius,
+            strokeWidth = borderWidth,
+        )
     }
 }
 

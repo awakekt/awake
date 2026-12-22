@@ -54,10 +54,10 @@ import com.awakekt.awake.ui.game.theme.gamePalette
 /**
  * Skinnable, touch-aware game button with a text [label].
  *
- * Honors [GameSkinKeys.ButtonFace] and its per-state ink from [LocalSkin] for non-ghost variants;
- * unskinned buttons paint directly in the active [GamePalette] with zero recomposition on hover or
- * press. Supports pointer clicks, keyboard `Enter`/`Space` activation, semantic `Role.Button`, and
- * an optional top-end notification [badge].
+ * Honors [GameSkinKeys.ButtonFace] and its per-state ink from [LocalSkin] for [ButtonVariant.Primary];
+ * outline, destructive, and ghost variants preserve their distinct visual hierarchy in the active
+ * [GamePalette] with zero recomposition on hover or press. Supports pointer clicks, keyboard
+ * `Enter`/`Space` activation, semantic `Role.Button`, and an optional top-end notification [badge].
  */
 @Suppress("LongParameterList")
 context(_: Composer)
@@ -76,8 +76,7 @@ fun Button(
     val owned = remember { InteractionSource() }
     val interaction = interactionSource ?: owned
     val skin = LocalSkin.current
-    val isGhost = variant == ButtonVariant.Ghost || variant == ButtonVariant.GhostDestructive
-    val skinned = !isGhost && skin != null && GameSkinKeys.ButtonFace in skin
+    val skinned = variant == ButtonVariant.Primary && skin != null && GameSkinKeys.ButtonFace in skin
     val labelMod = modifier.semantics { this[SemanticsProperties.Label] = label }
 
     ButtonChrome(
@@ -122,8 +121,7 @@ fun Button(
     val owned = remember { InteractionSource() }
     val interaction = interactionSource ?: owned
     val skin = LocalSkin.current
-    val isGhost = variant == ButtonVariant.Ghost || variant == ButtonVariant.GhostDestructive
-    val skinned = !isGhost && skin != null && GameSkinKeys.ButtonFace in skin
+    val skinned = variant == ButtonVariant.Primary && skin != null && GameSkinKeys.ButtonFace in skin
 
     ButtonChrome(
         onClick = onClick,

@@ -44,8 +44,6 @@ import com.awakekt.awake.compose.ui.semantics.semantics
 import com.awakekt.awake.compose.ui.unit.Dp
 import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.text.font.FontWeight
-import com.awakekt.awake.ui.game.components.Button
-import com.awakekt.awake.ui.game.components.ButtonVariant
 import com.awakekt.awake.ui.game.components.Divider
 import com.awakekt.awake.ui.game.components.GameText
 import com.awakekt.awake.ui.game.theme.GameRadius
@@ -205,7 +203,7 @@ private fun GameDialogHeader(
                 singleLine = true,
             )
             if (showClose && onClose != null) {
-                Button(label = "X", onClick = onClose, variant = ButtonVariant.Ghost, compact = true)
+                WindowCloseButton(onClose = onClose)
             }
         }
         if (!skinned) Divider()

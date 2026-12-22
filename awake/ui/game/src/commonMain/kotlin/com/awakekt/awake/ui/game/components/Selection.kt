@@ -120,7 +120,15 @@ private fun GameSwitchTrack(
                 val fill = if (checked) palette.accentFill else palette.muted
                 val edge = if (checked) palette.accentFill else palette.border
                 drawRoundedRect(0f, 0f, w, h, fill, h / 2f)
-                drawRoundedRectBorder(0f, 0f, w, h, edge, GameSpace.Hairline.value * density, h / 2f)
+                drawRoundedRectBorder(
+                    x = 0f,
+                    y = 0f,
+                    width = w,
+                    height = h,
+                    color = edge,
+                    radius = h / 2f,
+                    strokeWidth = GameSpace.Hairline.value * density,
+                )
                 val inset = SWITCH_THUMB_INSET.value * density
                 val thumb = (h - inset * 2f).coerceAtLeast(1f)
                 val x = if (checked) w - thumb - inset else inset
@@ -207,7 +215,15 @@ private fun GameCheckboxIndicator(
                 val fill = if (checked) palette.accentFill else palette.muted
                 val edge = if (checked) palette.accentFill else palette.border
                 drawRoundedRect(0f, 0f, w, h, fill, radius)
-                drawRoundedRectBorder(0f, 0f, w, h, edge, GameSpace.Hairline.value * density, radius)
+                drawRoundedRectBorder(
+                    x = 0f,
+                    y = 0f,
+                    width = w,
+                    height = h,
+                    color = edge,
+                    radius = radius,
+                    strokeWidth = GameSpace.Hairline.value * density,
+                )
                 if (checked) {
                     val checkPath = drawPath {
                         moveTo(w * CHECK_X0, h * CHECK_Y0)
@@ -301,7 +317,15 @@ private fun GameRadioIndicator(
                 val half = w.coerceAtMost(h) / 2f
                 val edge = if (selected) palette.accentFill else palette.border
                 drawRoundedRect(0f, 0f, w, h, palette.muted, half)
-                drawRoundedRectBorder(0f, 0f, w, h, edge, GameSpace.Hairline.value * density, half)
+                drawRoundedRectBorder(
+                    x = 0f,
+                    y = 0f,
+                    width = w,
+                    height = h,
+                    color = edge,
+                    radius = half,
+                    strokeWidth = GameSpace.Hairline.value * density,
+                )
                 if (selected) {
                     val dot = w.coerceAtMost(h) * RADIO_DOT_FRACTION
                     val inset = (w - dot) / 2f

@@ -121,20 +121,103 @@ private fun Modifier.gaugeSurface(
 ): Modifier {
     val skinnedTrack = skin != null && trackSkinKey in skin
     val skinnedFill = skin != null && fillSkinKey in skin
-    return if (skinnedTrack || skinnedFill) {
-        this
-            .let { if (skinnedTrack) it.skinPart(trackSkinKey) else it }
-            .let { if (skinnedFill) it.skinBar(fillSkinKey, { clamped }, direction) else it }
-    } else {
-        drawBehind {
-            val radius = GameRadius.Sharp.value * density
-            val w = width.toFloat()
-            val h = height.toFloat()
-            drawRoundedRect(0f, 0f, w, h, trackColor, radius)
-            if (trailed > clamped) drawGaugeRect(w, h, trailed, direction, trailColor, radius)
-            if (clamped > 0f) drawGaugeRect(w, h, clamped, direction, fillColor, radius)
-            drawRoundedRectBorder(0f, 0f, w, h, palette.hairline, GameSpace.Hairline.value * density, radius)
+    if (skinnedTrack || skinnedFill) {
+        return skinnedGaugeSurface(
+            skinnedTrack = skinnedTrack,
+            skinnedFill = skinnedFill,
+            clamped = clamped,
+            trailed = trailed,
+            direction = direction,
+            fillColor = fillColor,
+            trackColor = trackColor,
+            trailColor = trailColor,
+            trackSkinKey = trackSkinKey,
+            fillSkinKey = fillSkinKey,
+        )
+    }
+    return drawBehind {
+        val radius = GameRadius.Sharp.value * density
+        val w = width.toFloat()
+        val h = height.toFloat()
+        drawRoundedRect(0f, 0f, w, h, trackColor, radius)
+        if (trailed > clamped) drawGaugeRect(w, h, trailed, direction, trailColor, radius)
+        if (clamped > 0f) {
+            drawGaugeRect(w, h, clamped, direction, fillColor, radius)
+            drawGaugeHighlight(w, h, clamped, direction, radius)
         }
+        drawRoundedRectBorder(
+            x = 0f,
+            y = 0f,
+            width = w,
+            height = h,
+            color = palette.hairline,
+            radius = radius,
+            strokeWidth = GameSpace.Hairline.value * density,
+        )
+    }
+}
+
+@Suppress("LongParameterList")
+context(_: Composer)
+private fun Modifier.skinnedGaugeSurface(
+    skinnedTrack: Boolean,
+    skinnedFill: Boolean,
+    clamped: Float,
+    trailed: Float,
+    direction: FillDirection,
+    fillColor: Color,
+    trackColor: Color,
+    trailColor: Color,
+    trackSkinKey: FrameKey,
+    fillSkinKey: BarKey,
+): Modifier = this
+    .let { base ->
+        if (skinnedTrack) {
+            base.skinPart(trackSkinKey)
+        } else {
+            base.drawBehind {
+                drawRoundedRect(0f, 0f, width.toFloat(), height.toFloat(), trackColor, GameRadius.Sharp.value * density)
+            }
+        }
+    }
+    .let { base ->
+        if (trailed > clamped) {
+            base.drawBehind {
+                drawGaugeRect(width.toFloat(), height.toFloat(), trailed, direction, trailColor, GameRadius.Sharp.value * density)
+            }
+        } else {
+            base
+        }
+    }
+    .let { base ->
+        if (skinnedFill) {
+            base.skinBar(fillSkinKey, { clamped }, direction)
+        } else {
+            base.drawBehind {
+                val radius = GameRadius.Sharp.value * density
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (clamped > 0f) {
+                    drawGaugeRect(w, h, clamped, direction, fillColor, radius)
+                    drawGaugeHighlight(w, h, clamped, direction, radius)
+                }
+            }
+        }
+    }
+
+private fun DrawScope.drawGaugeHighlight(
+    w: Float,
+    h: Float,
+    fraction: Float,
+    direction: FillDirection,
+    radius: Float,
+) {
+    if (direction == FillDirection.LeftToRight) {
+        val fillW = w * fraction
+        drawRoundedRect(0f, 0f, fillW, h * HIGHLIGHT_HEIGHT_FRACTION, Color.White.withAlpha(HIGHLIGHT_ALPHA), radius)
+    } else if (direction == FillDirection.RightToLeft) {
+        val fillW = w * fraction
+        drawRoundedRect(w - fillW, 0f, fillW, h * HIGHLIGHT_HEIGHT_FRACTION, Color.White.withAlpha(HIGHLIGHT_ALPHA), radius)
     }
 }
 
@@ -162,3 +245,5 @@ private fun DrawScope.drawGaugeRect(
 
 private const val TRAIL_BRIGHTEN = 0.25f
 private const val TRAIL_ALPHA = 0.65f
+private const val HIGHLIGHT_HEIGHT_FRACTION = 0.38f
+private const val HIGHLIGHT_ALPHA = 0.16f

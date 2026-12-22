@@ -184,13 +184,13 @@ private fun DrawScope.drawGameSlider(
         } else {
             drawRoundedRect(trackLeft, trackTop, trackW, trackH, palette.track, trackH / 2f)
             drawRoundedRectBorder(
-                trackLeft,
-                trackTop,
-                trackW,
-                trackH,
-                palette.hairline,
-                GameSpace.Hairline.value * density,
-                trackH / 2f,
+                x = trackLeft,
+                y = trackTop,
+                width = trackW,
+                height = trackH,
+                color = palette.hairline,
+                radius = trackH / 2f,
+                strokeWidth = GameSpace.Hairline.value * density,
             )
         }
         val fillW = (trackW * fraction).coerceAtLeast(0f)
@@ -205,13 +205,13 @@ private fun DrawScope.drawGameSlider(
             val thumbBorder = if (interaction.isFocused || interaction.isHovered) palette.primary else palette.border
             drawRoundedRect(thumbX, thumbY, thumbPx, thumbPx, palette.foreground, thumbPx / 2f)
             drawRoundedRectBorder(
-                thumbX,
-                thumbY,
-                thumbPx,
-                thumbPx,
-                thumbBorder,
-                SLIDER_THUMB_BORDER.value * density,
-                thumbPx / 2f,
+                x = thumbX,
+                y = thumbY,
+                width = thumbPx,
+                height = thumbPx,
+                color = thumbBorder,
+                radius = thumbPx / 2f,
+                strokeWidth = SLIDER_THUMB_BORDER.value * density,
             )
         }
     }

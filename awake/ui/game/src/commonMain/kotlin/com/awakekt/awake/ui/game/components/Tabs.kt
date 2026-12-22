@@ -47,9 +47,12 @@ import com.awakekt.awake.ui.game.theme.gamePalette
 /**
  * Skinnable horizontal tab strip with `SemanticsRole.Tab` and `selectableGroup` semantics.
  *
- * Honors [GameSkinKeys.TabStripFrame] for the container strip and [GameSkinKeys.TabFace] (with
- * per-state ink) for each tab; falls back cleanly to a palette underline bar when unskinned.
+ * By default tabs size cleanly to their content inside a recessed segmented strip ([fill] = `false`)
+ * so small tab counts never stretch into wide web-style bars; set [fill] = `true` to divide width
+ * evenly. Honors [GameSkinKeys.TabStripFrame] and [GameSkinKeys.TabFace] (with per-state ink) from
+ * [LocalSkin].
  */
+@Suppress("LongParameterList")
 context(_: Composer)
 fun TabBar(
     tabs: List<TabItem>,
@@ -57,21 +60,33 @@ fun TabBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    fill: Boolean = false,
 ) {
     val palette = gamePalette
     val skin = LocalSkin.current
     val skinnedStrip = skin != null && GameSkinKeys.TabStripFrame in skin
     val stripMod = modifier
-        .fillMaxWidth()
+        .let { if (fill) it.fillMaxWidth() else it }
         .selectableGroup()
         .let { base ->
             if (skinnedStrip) {
-                base.skinPart(GameSkinKeys.TabStripFrame)
+                base.skinPart(GameSkinKeys.TabStripFrame).padding(TAB_STRIP_INSET)
             } else {
                 base.drawBehind {
-                    val stroke = GameSpace.Hairline.value * density
-                    drawRect(0f, height.toFloat() - stroke, width.toFloat(), stroke, palette.hairline)
-                }
+                    val w = width.toFloat()
+                    val h = height.toFloat()
+                    val radius = GameRadius.Control.value * density
+                    drawRoundedRect(0f, 0f, w, h, palette.track.withAlpha(TAB_STRIP_ALPHA), radius)
+                    drawRoundedRectBorder(
+                        x = 0f,
+                        y = 0f,
+                        width = w,
+                        height = h,
+                        color = palette.hairline,
+                        radius = radius,
+                        strokeWidth = GameSpace.Hairline.value * density,
+                    )
+                }.padding(TAB_STRIP_INSET)
             }
         }
 
@@ -85,7 +100,7 @@ fun TabBar(
                 item = tabs[i],
                 selected = i == selectedIndex,
                 compact = compact,
-                modifier = Modifier.weight(1f),
+                modifier = if (fill) Modifier.weight(1f) else Modifier,
                 onClick = { onSelect(i) },
             )
         }
@@ -93,6 +108,7 @@ fun TabBar(
 }
 
 /** Convenience [TabBar] overload accepting plain string tab labels. */
+@Suppress("LongParameterList")
 context(_: Composer)
 fun TabBar(
     labels: List<String>,
@@ -101,6 +117,7 @@ fun TabBar(
     modifier: Modifier = Modifier,
     badges: Map<Int, Int> = emptyMap(),
     compact: Boolean = false,
+    fill: Boolean = false,
 ) {
     val items = remember(labels, badges) {
         labels.mapIndexed { idx, label -> TabItem(label = label, badgeCount = badges[idx] ?: 0) }
@@ -111,6 +128,7 @@ fun TabBar(
         onSelect = onSelect,
         modifier = modifier,
         compact = compact,
+        fill = fill,
     )
 }
 
@@ -126,7 +144,7 @@ private fun GameTabButton(
     val metrics = gameMetrics
     val skin = LocalSkin.current
     val interaction = remember { InteractionSource() }
-    val tabHeight = gameControlHeight(compact = compact)
+    val tabHeight = if (compact) COMPACT_TAB_HEIGHT else gameControlHeight(compact = true)
     val ink = resolveTabInk(skin, palette, interaction, item.enabled, selected)
 
     val interactive = modifier
@@ -151,7 +169,8 @@ private fun GameTabButton(
         .semantics { this[SemanticsProperties.Label] = item.label }
         .tabSurface(skin, palette, interaction, item.enabled, selected)
 
-    Box(interactive.padding(horizontal = GameSpace.Sm), contentAlignment = Alignment.Center) {
+    val padX = if (compact) GameSpace.Sm else GameSpace.Md
+    Box(interactive.padding(horizontal = padX), contentAlignment = Alignment.Center) {
         Row(
             horizontalArrangement = Arrangement.spacedByHorizontal(GameSpace.Xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -160,7 +179,7 @@ private fun GameTabButton(
                 text = item.label,
                 color = ink,
                 size = if (compact) metrics.captionFontSize else metrics.controlFontSize,
-                weight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                weight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 singleLine = true,
             )
             if (item.badgeCount > 0) {
@@ -206,18 +225,32 @@ private fun Modifier.tabSurface(
     drawBehind {
         val w = width.toFloat()
         val h = height.toFloat()
-        val radius = GameRadius.Control.value * density
+        val radius = GameRadius.Sharp.value * density
         if (selected) {
-            drawRoundedRect(0f, 0f, w, h, palette.primary.withAlpha(TAB_ACTIVE_WASH_ALPHA), radius)
+            drawRoundedRect(0f, 0f, w, h, palette.surface, radius)
+            drawRoundedRectBorder(
+                x = 0f,
+                y = 0f,
+                width = w,
+                height = h,
+                color = palette.primary.withAlpha(TAB_ACTIVE_EDGE_ALPHA),
+                radius = radius,
+                strokeWidth = GameSpace.Hairline.value * density,
+            )
             val barH = TAB_INDICATOR_HEIGHT.value * density
-            drawRect(0f, h - barH, w, barH, palette.primary)
+            val inset = TAB_INDICATOR_INSET.value * density
+            drawRect(inset, h - barH, (w - inset * 2f).coerceAtLeast(0f), barH, palette.primary)
         } else if (enabled && interaction.isHovered) {
             drawRoundedRect(0f, 0f, w, h, palette.muted.withAlpha(TAB_HOVER_WASH_ALPHA), radius)
         }
     }
 }
 
+private val COMPACT_TAB_HEIGHT: Dp = 26.dp
+private val TAB_STRIP_INSET: Dp = 3.dp
 private val TAB_INDICATOR_HEIGHT: Dp = 2.dp
-private const val TAB_ACTIVE_WASH_ALPHA = 0.12f
+private val TAB_INDICATOR_INSET: Dp = 6.dp
+private const val TAB_STRIP_ALPHA = 0.75f
+private const val TAB_ACTIVE_EDGE_ALPHA = 0.55f
 private const val TAB_HOVER_WASH_ALPHA = 0.45f
 private const val TAB_DISABLED_ALPHA = 0.45f

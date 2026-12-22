@@ -107,7 +107,15 @@ private fun Modifier.inputSurface(
             palette.border.withAlpha(palette.border.a * share)
         }
         drawRoundedRect(0f, 0f, width.toFloat(), height.toFloat(), palette.muted.withAlpha(palette.muted.a * share), radius)
-        drawRoundedRectBorder(0f, 0f, width.toFloat(), height.toFloat(), borderColor, borderW, radius)
+        drawRoundedRectBorder(
+            x = 0f,
+            y = 0f,
+            width = width.toFloat(),
+            height = height.toFloat(),
+            color = borderColor,
+            radius = radius,
+            strokeWidth = borderW,
+        )
     }
 }
 

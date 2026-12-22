@@ -108,10 +108,10 @@ public final class com/awakekt/awake/ui/game/components/TabItem {
 }
 
 public final class com/awakekt/awake/ui/game/components/TabsKt {
-	public static final fun TabBar (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;Ljava/util/Map;Z)V
-	public static final fun TabBar (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;Z)V
-	public static synthetic fun TabBar$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;Ljava/util/Map;ZILjava/lang/Object;)V
-	public static synthetic fun TabBar$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;ZILjava/lang/Object;)V
+	public static final fun TabBar (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;Ljava/util/Map;ZZ)V
+	public static final fun TabBar (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;ZZ)V
+	public static synthetic fun TabBar$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;Ljava/util/Map;ZZILjava/lang/Object;)V
+	public static synthetic fun TabBar$default (Lcom/awakekt/awake/compose/runtime/Composer;Ljava/util/List;ILkotlin/jvm/functions/Function1;Lcom/awakekt/awake/compose/ui/Modifier;ZZILjava/lang/Object;)V
 }
 
 public final class com/awakekt/awake/ui/game/hud/GaugeKt {
