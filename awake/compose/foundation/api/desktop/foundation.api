@@ -794,7 +794,10 @@ public final class com/awakekt/awake/compose/foundation/skin/Skin {
 	public static synthetic fun drawStates$default (Lcom/awakekt/awake/compose/foundation/skin/Skin;Lcom/awakekt/awake/compose/ui/graphics/drawscope/DrawScope;Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/interaction/InteractionSource;ZZILjava/lang/Object;)Z
 	public final fun getKeys ()Ljava/util/Set;
 	public final fun getPixelsPerDp ()F
+	public final fun ink (Lcom/awakekt/awake/compose/foundation/skin/PartKey;Lcom/awakekt/awake/compose/foundation/sheet/SheetState;)Lcom/awakekt/awake/core/color/Color;
+	public static synthetic fun ink$default (Lcom/awakekt/awake/compose/foundation/skin/Skin;Lcom/awakekt/awake/compose/foundation/skin/PartKey;Lcom/awakekt/awake/compose/foundation/sheet/SheetState;ILjava/lang/Object;)Lcom/awakekt/awake/core/color/Color;
 	public final fun missing (Ljava/util/Collection;)Ljava/util/List;
+	public final fun plus (Lcom/awakekt/awake/compose/foundation/skin/Skin;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 	public final fun requireParts (Ljava/util/Collection;)V
 	public final fun resolve (Lcom/awakekt/awake/compose/foundation/skin/PartKey;)Ljava/lang/Object;
 	public final fun sliceInsets (Lcom/awakekt/awake/compose/foundation/skin/PartKey;)Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;
@@ -807,14 +810,21 @@ public final class com/awakekt/awake/compose/foundation/skin/SkinBuilder {
 	public static synthetic fun bar$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/BarKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZILjava/lang/Object;)V
 	public final fun frame (Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Lkotlin/jvm/functions/Function1;)V
 	public final fun frame (Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZZZ)V
+	public final fun frame (Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/skin/SurfaceStyle;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;)V
 	public static synthetic fun frame$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static synthetic fun frame$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZZZILjava/lang/Object;)V
+	public static synthetic fun frame$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/FrameKey;Lcom/awakekt/awake/compose/foundation/skin/SurfaceStyle;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ILjava/lang/Object;)V
+	public final fun ink (Lcom/awakekt/awake/compose/foundation/skin/PartKey;Lcom/awakekt/awake/core/color/Color;)V
+	public final fun ink (Lcom/awakekt/awake/compose/foundation/skin/PartKey;Ljava/util/Map;)V
 	public final fun states (Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Ljava/util/List;Lcom/awakekt/awake/compose/foundation/sheet/SheetAxis;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;Z)V
+	public final fun states (Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Ljava/util/Map;)V
 	public final fun states (Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lkotlin/jvm/functions/Function2;)V
 	public static synthetic fun states$default (Lcom/awakekt/awake/compose/foundation/skin/SkinBuilder;Lcom/awakekt/awake/compose/foundation/skin/StatesKey;Lcom/awakekt/awake/compose/foundation/skin/SheetRect;Ljava/util/List;Lcom/awakekt/awake/compose/foundation/sheet/SheetAxis;Lcom/awakekt/awake/compose/foundation/sheet/SliceInsets;ZILjava/lang/Object;)V
 }
 
 public final class com/awakekt/awake/compose/foundation/skin/SkinKt {
+	public static final fun ink (Lcom/awakekt/awake/compose/foundation/skin/Skin;Lcom/awakekt/awake/compose/foundation/skin/PartKey;Lcom/awakekt/awake/compose/foundation/interaction/InteractionSource;ZZ)Lcom/awakekt/awake/core/color/Color;
+	public static synthetic fun ink$default (Lcom/awakekt/awake/compose/foundation/skin/Skin;Lcom/awakekt/awake/compose/foundation/skin/PartKey;Lcom/awakekt/awake/compose/foundation/interaction/InteractionSource;ZZILjava/lang/Object;)Lcom/awakekt/awake/core/color/Color;
 	public static final fun skin (FLkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 	public static final fun skin (Lcom/awakekt/awake/compose/ui/graphics/ImageBitmap;FLkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
 	public static final fun skin (Lkotlin/jvm/functions/Function0;FLkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/foundation/skin/Skin;
@@ -834,6 +844,91 @@ public final class com/awakekt/awake/compose/foundation/skin/SkinModifiersKt {
 
 public final class com/awakekt/awake/compose/foundation/skin/StatesKey : com/awakekt/awake/compose/foundation/skin/PartKey {
 	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/awakekt/awake/compose/foundation/skin/SurfaceStyle {
+	public static final field Companion Lcom/awakekt/awake/compose/foundation/skin/SurfaceStyle$Companion;
+	public static final field DEFAULT_SHADOW_OFFSET F
+	public fun <init> (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Ljava/util/List;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFLjava/lang/Float;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFFFLcom/awakekt/awake/core/color/Color;)V
+	public synthetic fun <init> (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Ljava/util/List;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFLjava/lang/Float;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFFFLcom/awakekt/awake/core/color/Color;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component10 ()F
+	public final fun component11 ()Ljava/lang/Float;
+	public final fun component12 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component13 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component14 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component15 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component16 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component17 ()F
+	public final fun component18 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component19 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component2 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component20 ()F
+	public final fun component21 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component22 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component23 ()F
+	public final fun component24 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component25 ()F
+	public final fun component26 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component27 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component28 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component29 ()F
+	public final fun component3 ()Ljava/util/List;
+	public final fun component30 ()F
+	public final fun component31 ()F
+	public final fun component32 ()F
+	public final fun component33 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component4 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component5 ()F
+	public final fun component6 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component7 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component8 ()Lcom/awakekt/awake/core/color/Color;
+	public final fun component9 ()F
+	public final fun copy (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Ljava/util/List;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFLjava/lang/Float;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFFFLcom/awakekt/awake/core/color/Color;)Lcom/awakekt/awake/compose/foundation/skin/SurfaceStyle;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/compose/foundation/skin/SurfaceStyle;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Ljava/util/List;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFLjava/lang/Float;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;FLcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;FFFFLcom/awakekt/awake/core/color/Color;IILjava/lang/Object;)Lcom/awakekt/awake/compose/foundation/skin/SurfaceStyle;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBand ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getBandBottom ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getBandGroove ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getBandHeight ()F
+	public final fun getBandLine ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getBevelInner ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getBevelMid ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getBottom ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getEdge ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getEdgeWidth ()F
+	public final fun getFoot ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getFootBottom ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getFootHeight ()F
+	public final fun getHighlight ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getInnerShade ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getInnerShadeDepth ()F
+	public final fun getRadius ()F
+	public final fun getShade ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getShadow ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getShadowOffset ()F
+	public final fun getStops ()Ljava/util/List;
+	public final fun getStripe ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getStripeEvery ()F
+	public final fun getTabSeam ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getTop ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getTopRadius ()Ljava/lang/Float;
+	public final fun getWell ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getWellBottom ()F
+	public final fun getWellEdge ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getWellLeft ()F
+	public final fun getWellRight ()F
+	public final fun getWellShade ()Lcom/awakekt/awake/core/color/Color;
+	public final fun getWellTop ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/compose/foundation/skin/SurfaceStyle$Companion {
+}
+
+public final class com/awakekt/awake/compose/foundation/skin/SurfaceStyleKt {
+	public static final fun surfaceStyle (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/foundation/skin/SurfaceStyle;)Lcom/awakekt/awake/compose/ui/Modifier;
 }
 
 public final class com/awakekt/awake/compose/foundation/style/MutableStyleState : com/awakekt/awake/compose/foundation/style/StyleState {
