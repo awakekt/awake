@@ -9,7 +9,7 @@
 | Group | `com.awakekt.awake`, plus the module's parent path: `:awake:scene:runtime` publishes `com.awakekt.awake.scene:runtime`. The Vulkan bindings are the exception: `com.awakekt.awake:vulkan-kmp`. |
 | Version | Core modules share one version; the newest is `{{ awake_version }}`. Vulkan family: `{{ awake_vulkan_version }}`, built against Core `{{ awake_vulkan_core_version }}`. See [Releases and compatibility](releases.md). |
 | Catalog alias | `awake-` plus the group after `com.awakekt.awake`, then the name, joined with `-`. The accessor replaces `-` with `.`: `awake-scene-runtime` is `libs.awake.scene.runtime`. The alias is your choice; this is the convention these docs use. |
-| Published modules | 119: 116 in Core, 3 in the Vulkan family. |
+| Published modules | 120: 117 in Core, 3 in the Vulkan family. |
 | Transitive modules | Declare only the modules your code uses. Each module's published metadata brings the modules it depends on. |
 
 A catalog entry looks like this:
@@ -182,6 +182,7 @@ awake-backend-vulkan = { module = "com.awakekt.awake.backend:vulkan", version.re
 | `com.awakekt.awake.compose:ui-testing` | `awake-compose-ui-testing` | Test helpers for AwakeKt Compose: semantics queries and a headless rasterizer. |
 | `com.awakekt.awake:tailwind` | `awake-tailwind` | Tailwind-style design tokens and modifiers for Compose Foundation. |
 | `com.awakekt.awake.ui:shadcn` | `awake-ui-shadcn` | shadcn components: themes, tokens, variants and component recipes. |
+| `com.awakekt.awake.ui:game` | `awake-ui-game` | Skinnable, themeable game UI design system: semantic game palettes, touch-aware controls, draggable windows, dialogs, gauges, and item slots. |
 | `com.awakekt.awake.ui:canvas` | `awake-ui-canvas` | Screen-anchored game UI (text, panels, bars, buttons) drawn over the game, with no scene or ECS dependency. |
 | `com.awakekt.awake.ui:node-graph-canvas` | `awake-ui-node-graph-canvas` | Pan-and-zoom node graph editing surface. |
 
