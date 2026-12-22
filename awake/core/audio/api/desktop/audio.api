@@ -80,6 +80,24 @@ public final class com/awakekt/awake/core/audio/AudioPlayerFactory {
 	public final fun setProvider (Lkotlin/jvm/functions/Function0;)V
 }
 
+public final class com/awakekt/awake/core/audio/AudioVoiceThrottle {
+	public static final field Companion Lcom/awakekt/awake/core/audio/AudioVoiceThrottle$Companion;
+	public static final field DEFAULT_CAPACITY I
+	public static final field DEFAULT_COOLDOWN_SECONDS D
+	public static final field DEFAULT_MAX_PER_FRAME I
+	public static final field DEFAULT_MAX_SAME_CLIP_PER_FRAME I
+	public fun <init> ()V
+	public fun <init> (DIII)V
+	public synthetic fun <init> (DIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun allow (JLjava/lang/String;)Z
+	public final fun beginFrame (F)V
+	public final fun getPlayedThisFrame ()I
+	public final fun reset ()V
+}
+
+public final class com/awakekt/awake/core/audio/AudioVoiceThrottle$Companion {
+}
+
 public final class com/awakekt/awake/core/audio/FocusAudioPlayer : com/awakekt/awake/core/audio/AudioPlayer {
 	public fun <init> (Lcom/awakekt/awake/core/audio/AudioPlayer;Lkotlin/jvm/functions/Function0;)V
 	public fun <init> (Lcom/awakekt/awake/core/audio/AudioPlayer;Z)V

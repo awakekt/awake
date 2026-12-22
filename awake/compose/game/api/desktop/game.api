@@ -1,3 +1,18 @@
+public final class com/awakekt/awake/compose/game/ActiveDrag {
+	public fun <init> (Ljava/lang/Object;FF)V
+	public final fun component1 ()Ljava/lang/Object;
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun copy (Ljava/lang/Object;FF)Lcom/awakekt/awake/compose/game/ActiveDrag;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/compose/game/ActiveDrag;Ljava/lang/Object;FFILjava/lang/Object;)Lcom/awakekt/awake/compose/game/ActiveDrag;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPayload ()Ljava/lang/Object;
+	public final fun getScreenX ()F
+	public final fun getScreenY ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/awakekt/awake/compose/game/AnchorPoint {
 	public fun <init> ()V
 	public fun <init> (II)V
@@ -20,10 +35,94 @@ public abstract interface class com/awakekt/awake/compose/game/AnchorProvider {
 	public abstract fun anchor (Lcom/awakekt/awake/compose/game/AnchorPoint;)V
 }
 
+public final class com/awakekt/awake/compose/game/DragDropEvent {
+	public fun <init> (Ljava/lang/Object;FFLjava/lang/String;)V
+	public final fun component1 ()Ljava/lang/Object;
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/Object;FFLjava/lang/String;)Lcom/awakekt/awake/compose/game/DragDropEvent;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/compose/game/DragDropEvent;Ljava/lang/Object;FFLjava/lang/String;ILjava/lang/Object;)Lcom/awakekt/awake/compose/game/DragDropEvent;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPayload ()Ljava/lang/Object;
+	public final fun getScreenX ()F
+	public final fun getScreenY ()F
+	public final fun getTargetId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/compose/game/DragDropModifiersKt {
+	public static final fun dragSource (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/game/DragDropState;Ljava/lang/Object;ZLcom/awakekt/awake/compose/game/TouchDragScrollArbitrator;Lkotlin/jvm/functions/Function1;)Lcom/awakekt/awake/compose/ui/Modifier;
+	public static synthetic fun dragSource$default (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/game/DragDropState;Ljava/lang/Object;ZLcom/awakekt/awake/compose/game/TouchDragScrollArbitrator;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/awakekt/awake/compose/ui/Modifier;
+	public static final fun dropTarget (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/game/DragDropState;Ljava/lang/String;)Lcom/awakekt/awake/compose/ui/Modifier;
+	public static final fun emptyTouchDragScroll (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/game/TouchDragScrollArbitrator;)Lcom/awakekt/awake/compose/ui/Modifier;
+}
+
+public final class com/awakekt/awake/compose/game/DragDropState {
+	public fun <init> ()V
+	public final fun cancelDrag ()V
+	public final fun consumeUnclaimed (Lkotlin/jvm/functions/Function1;)Z
+	public final fun drainForOwner (Ljava/lang/String;)Ljava/util/List;
+	public final fun endFrame ()V
+	public final fun finishDrag (Ljava/lang/Object;FF)Lcom/awakekt/awake/compose/game/DragDropEvent;
+	public final fun getActive ()Lcom/awakekt/awake/compose/game/ActiveDrag;
+	public final fun getHasPendingDrops ()Z
+	public final fun releaseUnclaimed (Lcom/awakekt/awake/compose/game/DragDropEvent;)V
+	public final fun targetAt (FF)Ljava/lang/String;
+	public final fun updateDrag (Ljava/lang/Object;FF)V
+}
+
+public final class com/awakekt/awake/compose/game/DragDropStateKt {
+	public static final fun rememberDragDropState (Lcom/awakekt/awake/compose/runtime/Composer;)Lcom/awakekt/awake/compose/game/DragDropState;
+}
+
+public final class com/awakekt/awake/compose/game/InMemoryOverlayWindowPlaceStore : com/awakekt/awake/compose/game/OverlayWindowPlaceStore {
+	public fun <init> ()V
+	public fun clear (Ljava/lang/String;)V
+	public fun clearAll ()V
+	public fun getVersion ()I
+	public fun load (Ljava/lang/String;)Lcom/awakekt/awake/compose/game/OverlayWindowPlace;
+	public fun save (Ljava/lang/String;Lcom/awakekt/awake/compose/game/OverlayWindowPlace;)V
+}
+
 public final class com/awakekt/awake/compose/game/OverlayWindowHostKt {
 	public static final fun OverlayWindowHost (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun OverlayWindowHost$default (Lcom/awakekt/awake/compose/runtime/Composer;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Lcom/awakekt/awake/compose/ui/Modifier;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static final fun bringToFrontOnPress (Lcom/awakekt/awake/compose/ui/Modifier;Lcom/awakekt/awake/compose/game/OverlayWindowStack;Ljava/lang/String;)Lcom/awakekt/awake/compose/ui/Modifier;
+}
+
+public final class com/awakekt/awake/compose/game/OverlayWindowPlace {
+	public fun <init> (FF)V
+	public final fun component1 ()F
+	public final fun component2 ()F
+	public final fun copy (FF)Lcom/awakekt/awake/compose/game/OverlayWindowPlace;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/compose/game/OverlayWindowPlace;FFILjava/lang/Object;)Lcom/awakekt/awake/compose/game/OverlayWindowPlace;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getX ()F
+	public final fun getY ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/awakekt/awake/compose/game/OverlayWindowPlaceStore {
+	public fun clear (Ljava/lang/String;)V
+	public fun clearAll ()V
+	public fun getVersion ()I
+	public abstract fun load (Ljava/lang/String;)Lcom/awakekt/awake/compose/game/OverlayWindowPlace;
+	public abstract fun save (Ljava/lang/String;Lcom/awakekt/awake/compose/game/OverlayWindowPlace;)V
+}
+
+public final class com/awakekt/awake/compose/game/OverlayWindowPlaceStore$DefaultImpls {
+	public static fun clear (Lcom/awakekt/awake/compose/game/OverlayWindowPlaceStore;Ljava/lang/String;)V
+	public static fun clearAll (Lcom/awakekt/awake/compose/game/OverlayWindowPlaceStore;)V
+	public static fun getVersion (Lcom/awakekt/awake/compose/game/OverlayWindowPlaceStore;)I
+}
+
+public final class com/awakekt/awake/compose/game/OverlayWindowPlacesKt {
+	public static final fun getLocalOverlayWindowPlaceStore ()Lcom/awakekt/awake/compose/runtime/CompositionLocal;
+	public static final fun rememberOverlayWindowPlaceStore (Lcom/awakekt/awake/compose/runtime/Composer;)Lcom/awakekt/awake/compose/game/InMemoryOverlayWindowPlaceStore;
+	public static final fun scopedBy (Lcom/awakekt/awake/compose/game/OverlayWindowPlaceStore;Lkotlin/jvm/functions/Function0;)Lcom/awakekt/awake/compose/game/OverlayWindowPlaceStore;
 }
 
 public final class com/awakekt/awake/compose/game/OverlayWindowScope {
@@ -65,6 +164,14 @@ public final class com/awakekt/awake/compose/game/TouchAimState {
 	public final fun getX ()F
 	public final fun getY ()F
 	public final fun isAiming ()Z
+}
+
+public final class com/awakekt/awake/compose/game/TouchDragScrollArbitrator {
+	public fun <init> (FLkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (FLkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getOnSteps ()Lkotlin/jvm/functions/Function1;
+	public final fun getPitchPx ()F
+	public final fun setOnSteps (Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class com/awakekt/awake/compose/game/TouchLook {
