@@ -34,6 +34,27 @@ public final class com/awakekt/awake/core/color/Color$Companion {
 	public final fun getWhite ()Lcom/awakekt/awake/core/color/Color;
 }
 
+public final class com/awakekt/awake/core/color/ColorContrast {
+	public static final field AAA_LARGE F
+	public static final field AAA_NORMAL F
+	public static final field AA_LARGE F
+	public static final field AA_NORMAL F
+	public static final field INSTANCE Lcom/awakekt/awake/core/color/ColorContrast;
+	public final fun isLight (Lcom/awakekt/awake/core/color/Color;)Z
+	public final fun ratio (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;)F
+	public final fun relativeLuminance (Lcom/awakekt/awake/core/color/Color;)F
+}
+
+public final class com/awakekt/awake/core/color/ColorContrastKt {
+	public static final fun contrastRatio (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;)F
+	public static final fun isLight (Lcom/awakekt/awake/core/color/Color;)Z
+	public static final fun meetsContrastAA (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Z)Z
+	public static synthetic fun meetsContrastAA$default (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;ZILjava/lang/Object;)Z
+	public static final fun meetsContrastAAA (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;Z)Z
+	public static synthetic fun meetsContrastAAA$default (Lcom/awakekt/awake/core/color/Color;Lcom/awakekt/awake/core/color/Color;ZILjava/lang/Object;)Z
+	public static final fun relativeLuminance (Lcom/awakekt/awake/core/color/Color;)F
+}
+
 public final class com/awakekt/awake/core/color/ColorHexKt {
 	public static final fun toHex (Lcom/awakekt/awake/core/color/Color;)Ljava/lang/String;
 	public static final fun toHex (Lcom/awakekt/awake/core/color/Color;Z)Ljava/lang/String;
