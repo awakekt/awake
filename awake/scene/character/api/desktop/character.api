@@ -128,3 +128,170 @@ public final class com/awakekt/awake/scene/character/SceneCharacterController$Co
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/awakekt/awake/scene/character/SwimMotion {
+	public static final field DIVE_CAMERA_PITCH F
+	public static final field INSTANCE Lcom/awakekt/awake/scene/character/SwimMotion;
+	public static final field PULSE_DURATION_SECONDS F
+	public static final field UNDERWATER_CLIMB_PITCH F
+	public static final field UNDERWATER_DIVE_PITCH F
+	public final fun maxCenterY (FFZLcom/awakekt/awake/scene/character/SwimProfile;)F
+	public static synthetic fun maxCenterY$default (Lcom/awakekt/awake/scene/character/SwimMotion;FFZLcom/awakekt/awake/scene/character/SwimProfile;ILjava/lang/Object;)F
+	public final fun step (Lcom/awakekt/awake/scene/character/SwimState;FFFLcom/awakekt/awake/scene/character/SwimProfile;)V
+	public static synthetic fun step$default (Lcom/awakekt/awake/scene/character/SwimMotion;Lcom/awakekt/awake/scene/character/SwimState;FFFLcom/awakekt/awake/scene/character/SwimProfile;ILjava/lang/Object;)V
+	public final fun stepWithDirection (Lcom/awakekt/awake/scene/character/SwimState;FFFFFLcom/awakekt/awake/scene/character/SwimProfile;)V
+	public static synthetic fun stepWithDirection$default (Lcom/awakekt/awake/scene/character/SwimMotion;Lcom/awakekt/awake/scene/character/SwimState;FFFFFLcom/awakekt/awake/scene/character/SwimProfile;ILjava/lang/Object;)V
+	public final fun updateKeyedIntent (Lcom/awakekt/awake/scene/character/SwimState;)V
+}
+
+public final class com/awakekt/awake/scene/character/SwimPhase : java/lang/Enum {
+	public static final field Float Lcom/awakekt/awake/scene/character/SwimPhase;
+	public static final field SurfaceSwim Lcom/awakekt/awake/scene/character/SwimPhase;
+	public static final field Underwater Lcom/awakekt/awake/scene/character/SwimPhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/awakekt/awake/scene/character/SwimPhase;
+	public static fun values ()[Lcom/awakekt/awake/scene/character/SwimPhase;
+}
+
+public final class com/awakekt/awake/scene/character/SwimProfile {
+	public static final field Companion Lcom/awakekt/awake/scene/character/SwimProfile$Companion;
+	public static final field DEFAULT_ASCEND_SPEED F
+	public static final field DEFAULT_DIVE_HOLD_SPEED F
+	public static final field DEFAULT_DIVE_PULSE_SPEED F
+	public static final field DEFAULT_ENTER_DEPTH F
+	public static final field DEFAULT_EXIT_DEPTH F
+	public static final field DEFAULT_FLOAT_FEET_DEPTH F
+	public static final field DEFAULT_HEAD_EXIT_DEPTH F
+	public static final field DEFAULT_HEAD_SUBMERGE_DEPTH F
+	public static final field DEFAULT_SLOW_SWIM_SPEED F
+	public static final field DEFAULT_SURFACE_HOP_SPEED F
+	public static final field DEFAULT_SURFACE_SWIM_FEET_DEPTH F
+	public static final field DEFAULT_SWIM_SPEED F
+	public static final field DEFAULT_UNDERWATER_SWIM_SPEED F
+	public fun <init> ()V
+	public fun <init> (FFFFFFFFFFFFF)V
+	public synthetic fun <init> (FFFFFFFFFFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component10 ()F
+	public final fun component11 ()F
+	public final fun component12 ()F
+	public final fun component13 ()F
+	public final fun component2 ()F
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun component7 ()F
+	public final fun component8 ()F
+	public final fun component9 ()F
+	public final fun copy (FFFFFFFFFFFFF)Lcom/awakekt/awake/scene/character/SwimProfile;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/scene/character/SwimProfile;FFFFFFFFFFFFFILjava/lang/Object;)Lcom/awakekt/awake/scene/character/SwimProfile;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAscendSpeed ()F
+	public final fun getDiveHoldSpeed ()F
+	public final fun getDivePulseSpeed ()F
+	public final fun getEnterDepth ()F
+	public final fun getExitDepth ()F
+	public final fun getFloatFeetDepth ()F
+	public final fun getHeadExitDepth ()F
+	public final fun getHeadSubmergeDepth ()F
+	public final fun getSlowSwimSpeed ()F
+	public final fun getSurfaceHopSpeed ()F
+	public final fun getSurfaceSwimFeetDepth ()F
+	public final fun getSwimSpeed ()F
+	public final fun getUnderwaterSwimSpeed ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/scene/character/SwimProfile$Companion {
+	public final fun getDefault ()Lcom/awakekt/awake/scene/character/SwimProfile;
+}
+
+public final class com/awakekt/awake/scene/character/SwimShore {
+	public static final field EXIT_LIFT_EPSILON F
+	public static final field INSTANCE Lcom/awakekt/awake/scene/character/SwimShore;
+	public final fun applyClimbAssist (Lcom/awakekt/awake/scene/character/CharacterController;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/scene/character/SwimState;FFLcom/awakekt/awake/physics/PhysicsWorld;Lcom/awakekt/awake/core/math/Vec3f;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/scene/character/SwimProfile;)F
+	public static synthetic fun applyClimbAssist$default (Lcom/awakekt/awake/scene/character/SwimShore;Lcom/awakekt/awake/scene/character/CharacterController;Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/scene/character/SwimState;FFLcom/awakekt/awake/physics/PhysicsWorld;Lcom/awakekt/awake/core/math/Vec3f;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/scene/character/SwimProfile;ILjava/lang/Object;)F
+	public final fun groundHeightOrNaN (Lcom/awakekt/awake/scene/character/CharacterController;FFLkotlin/jvm/functions/Function2;)F
+	public static synthetic fun groundHeightOrNaN$default (Lcom/awakekt/awake/scene/character/SwimShore;Lcom/awakekt/awake/scene/character/CharacterController;FFLkotlin/jvm/functions/Function2;ILjava/lang/Object;)F
+	public final fun shouldExitWater (FFLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/scene/character/CharacterController;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/scene/character/SwimProfile;)Z
+	public static synthetic fun shouldExitWater$default (Lcom/awakekt/awake/scene/character/SwimShore;FFLcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/scene/character/CharacterController;Lkotlin/jvm/functions/Function2;Lcom/awakekt/awake/scene/character/SwimProfile;ILjava/lang/Object;)Z
+}
+
+public final class com/awakekt/awake/scene/character/SwimState {
+	public static final field Companion Lcom/awakekt/awake/scene/character/SwimState$Companion;
+	public static final field DEFAULT_CAMERA_PITCH F
+	public fun <init> ()V
+	public fun <init> (FF)V
+	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun clearInput ()V
+	public final fun getAscendHeld ()Z
+	public final fun getAscendPulseSeconds ()F
+	public final fun getBodyPitch ()F
+	public final fun getCameraPitch ()F
+	public final fun getDiveHeld ()Z
+	public final fun getDiveIntent ()Z
+	public final fun getDivePulseSeconds ()F
+	public final fun getForwardX ()F
+	public final fun getForwardZ ()F
+	public final fun getKeyedAscend ()Z
+	public final fun getKeyedDive ()Z
+	public final fun getKeyedRun ()Z
+	public final fun getKeyedWorldX ()F
+	public final fun getKeyedWorldZ ()F
+	public final fun getMoveForward ()F
+	public final fun getMoveX ()F
+	public final fun getPhase ()Lcom/awakekt/awake/scene/character/SwimPhase;
+	public final fun getRightX ()F
+	public final fun getRightZ ()F
+	public final fun getRunMode ()Z
+	public final fun getTouchAscendHeld ()Z
+	public final fun getTouchDiveHeld ()Z
+	public final fun getUnderwater ()Z
+	public final fun getVx ()F
+	public final fun getVy ()F
+	public final fun getVz ()F
+	public final fun getWaterDepth ()F
+	public final fun getWaterY ()F
+	public final fun getWorldControlled ()Z
+	public final fun getWorldMoveX ()F
+	public final fun getWorldMoveZ ()F
+	public final fun isAscending ()Z
+	public final fun isDiveActive ()Z
+	public final fun isDiveHeld ()Z
+	public final fun setAscendHeld (Z)V
+	public final fun setAscendPulseSeconds (F)V
+	public final fun setBodyPitch (F)V
+	public final fun setCameraPitch (F)V
+	public final fun setDiveHeld (Z)V
+	public final fun setDiveIntent (Z)V
+	public final fun setDivePulseSeconds (F)V
+	public final fun setForwardX (F)V
+	public final fun setForwardZ (F)V
+	public final fun setKeyedAscend (Z)V
+	public final fun setKeyedDive (Z)V
+	public final fun setKeyedRun (Z)V
+	public final fun setKeyedWorldX (F)V
+	public final fun setKeyedWorldZ (F)V
+	public final fun setMoveForward (F)V
+	public final fun setMoveX (F)V
+	public final fun setPhase (Lcom/awakekt/awake/scene/character/SwimPhase;)V
+	public final fun setRightX (F)V
+	public final fun setRightZ (F)V
+	public final fun setRunMode (Z)V
+	public final fun setTouchAscendHeld (Z)V
+	public final fun setTouchDiveHeld (Z)V
+	public final fun setUnderwater (Z)V
+	public final fun setVx (F)V
+	public final fun setVy (F)V
+	public final fun setVz (F)V
+	public final fun setWaterDepth (F)V
+	public final fun setWaterY (F)V
+	public final fun setWorldControlled (Z)V
+	public final fun setWorldMoveX (F)V
+	public final fun setWorldMoveZ (F)V
+}
+
+public final class com/awakekt/awake/scene/character/SwimState$Companion {
+}
+
