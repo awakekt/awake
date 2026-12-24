@@ -18,7 +18,13 @@ internal class GameUiShowcaseState(
     val selectedSlot: MutableState<Int> = mutableStateOf(0)
     val hpFraction: MutableState<Float> = mutableStateOf(0.84f)
     val mpFraction: MutableState<Float> = mutableStateOf(0.62f)
-    val page: MutableState<Int> = mutableStateOf(1)
+    val page = mutableStateOf(0)
+    val partyOpen = mutableStateOf<Boolean?>(null)
+    val wide = mutableStateOf(false)
+    val party = mutableStateOf("Sky Citadel")
+    val joined = mutableStateOf<String?>(null)
+    val order = mutableStateOf(ShowcaseIcon.entries.toList())
+    val cooldownEnds = ShowcaseIcon.entries.associateWith { mutableStateOf(0f) }
     val soundEnabled: MutableState<Boolean> = mutableStateOf(true)
     val autoLoot: MutableState<Boolean> = mutableStateOf(true)
     val hudScale: MutableState<Float> = mutableStateOf(0.75f)
@@ -26,4 +32,16 @@ internal class GameUiShowcaseState(
     val dialogOpen: MutableState<Boolean> = mutableStateOf(false)
     val filterState: TextFieldState = TextFieldState("")
     val placeStore: InMemoryOverlayWindowPlaceStore = InMemoryOverlayWindowPlaceStore()
+
+    fun swap(from: Int, to: Int) {
+        val items = order.value.toMutableList()
+        items[from] = items.set(to, items[from])
+        order.value = items
+        selectedSlot.value = to
+    }
+
+    fun invite(name: String) {
+        party.value = name
+        dialogOpen.value = true
+    }
 }

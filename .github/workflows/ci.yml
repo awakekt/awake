@@ -493,6 +493,9 @@ jobs:
       - name: Build desktop demo
         run: scripts/gradle-retry.sh ./gradlew :samples:ui-showcase:desktopJar
 
+      - name: Test game UI showcase interactions and compile the browser sample
+        run: scripts/gradle-retry.sh ./gradlew :samples:game-ui-showcase:desktopTest :samples:game-ui-showcase:compileKotlinWasmJs
+
       # engine-showcase has complete multiplatform coverage across core ECS, physics, audio,
       # particles and navigation showcases.
       - name: Engine showcase sample (tests and desktop jar)

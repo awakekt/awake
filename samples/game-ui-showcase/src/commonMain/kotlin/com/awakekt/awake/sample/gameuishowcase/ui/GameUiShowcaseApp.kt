@@ -7,6 +7,7 @@
 
 package com.awakekt.awake.sample.gameuishowcase.ui
 
+import com.awakekt.awake.compose.foundation.Image
 import com.awakekt.awake.compose.foundation.background
 import com.awakekt.awake.compose.foundation.layout.Arrangement
 import com.awakekt.awake.compose.foundation.layout.Box
@@ -15,16 +16,25 @@ import com.awakekt.awake.compose.foundation.layout.Row
 import com.awakekt.awake.compose.foundation.layout.fillMaxSize
 import com.awakekt.awake.compose.foundation.layout.fillMaxWidth
 import com.awakekt.awake.compose.foundation.layout.padding
+import com.awakekt.awake.compose.foundation.layout.size
 import com.awakekt.awake.compose.foundation.layout.width
+import com.awakekt.awake.compose.foundation.rememberScrollState
+import com.awakekt.awake.compose.foundation.verticalScroll
 import com.awakekt.awake.compose.game.LocalOverlayWindowPlaceStore
+import com.awakekt.awake.compose.game.LocalWindowSize
 import com.awakekt.awake.compose.game.WindowSizeBox
+import com.awakekt.awake.compose.game.dragSource
+import com.awakekt.awake.compose.game.dropTarget
+import com.awakekt.awake.compose.game.rememberDragDropState
 import com.awakekt.awake.compose.runtime.Composer
 import com.awakekt.awake.compose.runtime.CompositionLocalProvider
+import com.awakekt.awake.compose.runtime.current
 import com.awakekt.awake.compose.runtime.provides
 import com.awakekt.awake.compose.runtime.remember
 import com.awakekt.awake.compose.ui.Alignment
 import com.awakekt.awake.compose.ui.Modifier
 import com.awakekt.awake.compose.ui.draw.drawBehind
+import com.awakekt.awake.compose.ui.platform.LocalFrameClock
 import com.awakekt.awake.compose.ui.semantics.testTag
 import com.awakekt.awake.compose.ui.unit.dp
 import com.awakekt.awake.core.color.Color
@@ -63,16 +73,14 @@ private data class HotbarItem(
     val tint: Color?,
     val tag: String?,
     val count: String?,
-    val cooldown: Float,
-    val cooldownLabel: String?,
 )
 
 private val ShowcaseHotbarItems = listOf(
-    HotbarItem("Solar Blade", "Mythic Weapon", "+120 Attack, +15% Crit Rate", Color.fromHex(0xB89A5E), "+9", null, 0f, null),
-    HotbarItem("Elixir of Vigor", "Consumable", "Restores 2,500 HP instantly.", null, null, "24", 0f, null),
-    HotbarItem("Aegis Ward", "Defense Skill", "Absorbs 3,000 damage for 8s.", Color.fromHex(0x5E7E9C), null, null, 0.38f, "1.8"),
-    HotbarItem("Astral Dash", "Mobility Skill", "Blink forward 12m.", null, null, null, 0f, null),
-    HotbarItem("Phoenix Seal", "Epic Relic", "Revive with 60% HP.", Color.fromHex(0x9E5E5E), "Lv5", "3", 0f, null),
+    HotbarItem("Solar Blade", "Mythic Weapon", "+120 Attack, +15% Crit Rate", Color.fromHex(0xB89A5E), "+9", null),
+    HotbarItem("Elixir of Vigor", "Consumable", "Restores 2,500 HP instantly.", null, null, "24"),
+    HotbarItem("Aegis Ward", "Defense Skill", "Absorbs 3,000 damage for 8s.", Color.fromHex(0x5E7E9C), null, null),
+    HotbarItem("Astral Dash", "Mobility Skill", "Blink forward 12m.", null, null, null),
+    HotbarItem("Phoenix Seal", "Epic Relic", "Revive with 60% HP.", Color.fromHex(0x9E5E5E), "Lv5", "3"),
 )
 
 /**
@@ -98,20 +106,26 @@ internal fun GameUiShowcaseApp(state: GameUiShowcaseState = remember { GameUiSho
                         )
                     },
                 ) {
-                    TopSkinBar(state)
-                    LeftHudColumn(state)
-                    FloatingShowcaseWindow(state)
+                    val viewport = LocalWindowSize.current
+                    val open = state.partyOpen.value ?: (viewport.width.value >= 840f && !viewport.isCompact)
+                    if (!open || !viewport.isCompact) {
+                        TopSkinBar(state, open)
+                        LeftHudColumn(state)
+                    }
+                    if (open) {
+                        FloatingShowcaseWindow(state)
+                    }
                     if (state.dialogOpen.value) {
                         Dialog(
-                            title = "Enter Sky Citadel?",
+                            title = "Enter ${state.party.value}?",
                             onDismiss = { state.dialogOpen.value = false },
                             modifier = Modifier.testTag("showcase.dialog"),
                             actions = {
                                 Button("Cancel", onClick = { state.dialogOpen.value = false }, variant = ButtonVariant.Outline)
-                                Button("Ready", onClick = { state.dialogOpen.value = false }, variant = ButtonVariant.Primary)
+                                Button("Ready", onClick = { state.joined.value = state.party.value; state.dialogOpen.value = false }, variant = ButtonVariant.Primary)
                             },
                         ) {
-                            GameText("Your party (5/8) is ready to enter Sky Citadel (Heroic).")
+                            GameText("Your party is ready to enter ${state.party.value}.")
                             GameText("Active skin: ${active.label}")
                         }
                     }
@@ -122,56 +136,58 @@ internal fun GameUiShowcaseApp(state: GameUiShowcaseState = remember { GameUiSho
 }
 
 context(_: Composer)
-private fun TopSkinBar(state: GameUiShowcaseState) {
+private fun TopSkinBar(state: GameUiShowcaseState, open: Boolean) {
     val palette = gamePalette
     val active = state.preset.value
+    val narrow = LocalWindowSize.current.width.value < 840f
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.background.withAlpha(0.92f))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().background(palette.background).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetweenHorizontal,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedByHorizontal(GameSpace.Sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GameText("Awake :ui:game", size = GameType.Title, weight = FontWeight.SemiBold)
-            Badge(active.label, tone = BadgeTone.Accent)
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedByHorizontal(GameSpace.Xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (!narrow) GameText("Awake  /  Game UI", size = GameType.Title, weight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedByHorizontal(GameSpace.Xs), verticalAlignment = Alignment.CenterVertically) {
             for (preset in ShowcaseSkinPreset.entries) {
+                if (narrow && preset != active) continue
+                val next = if (narrow) ShowcaseSkinPreset.entries[(active.ordinal + 1) % ShowcaseSkinPreset.entries.size] else preset
                 Button(
-                    label = preset.label,
-                    onClick = { state.preset.value = preset },
+                    onClick = { state.preset.value = next },
                     variant = if (preset == active) ButtonVariant.Primary else ButtonVariant.Outline,
                     compact = true,
                     modifier = Modifier.testTag("skin.${preset.name}"),
-                )
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedByHorizontal(GameSpace.Xs), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(12.dp).background(preset.palette.surface).padding(3.dp).background(preset.palette.primary))
+                        GameText(
+                            if (narrow) "${preset.label} >" else preset.label,
+                            color = if (preset == active) palette.buttonForeground else palette.foreground,
+                            size = GameType.Caption,
+                        )
+                    }
+                }
             }
-            Button(
-                label = "Dialog",
-                onClick = { state.dialogOpen.value = true },
-                variant = ButtonVariant.Ghost,
-                compact = true,
-                modifier = Modifier.testTag("showcase.openDialog"),
-            )
         }
+        if (!open) {
+            Button("Party", { state.partyOpen.value = true }, compact = true, modifier = Modifier.testTag("party.open"))
+        }
+        Button(
+            "Dialog",
+            { state.invite("Sky Citadel") },
+            variant = ButtonVariant.Ghost,
+            compact = true,
+            modifier = Modifier.testTag("showcase.openDialog"),
+        )
     }
 }
 
 context(_: Composer)
 private fun LeftHudColumn(state: GameUiShowcaseState) {
-    val selected = ShowcaseHotbarItems[state.selectedSlot.value.coerceIn(0, ShowcaseHotbarItems.lastIndex)]
+    val selected = ShowcaseHotbarItems[state.order.value[state.selectedSlot.value].ordinal]
     val hpNow = (state.hpFraction.value * 10_000).toInt()
     val mpNow = (state.mpFraction.value * 1_000).toInt()
 
     Column(
-        modifier = Modifier.padding(start = 18.dp, top = 64.dp).width(310.dp),
+        modifier = Modifier.padding(start = 12.dp, top = 64.dp, end = 12.dp).width(310.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(GameSpace.Md),
     ) {
         UnitFrame(
@@ -212,6 +228,7 @@ private fun LeftHudColumn(state: GameUiShowcaseState) {
             }
         }
 
+        GameText("Quick slots", size = GameType.Title, weight = FontWeight.SemiBold)
         HotbarSlotsRow(state)
 
         TooltipCard(
@@ -221,80 +238,135 @@ private fun LeftHudColumn(state: GameUiShowcaseState) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             GameText(selected.description)
-            GameText("Click any hotbar slot or switch skins above.", size = GameType.Caption)
+            GameText("Tap to activate or drag to swap slots.", size = GameType.Caption)
         }
+        state.joined.value?.let { Badge("Joined $it", tone = BadgeTone.Positive) }
     }
 }
 
 context(_: Composer)
 private fun HotbarSlotsRow(state: GameUiShowcaseState) {
+    val drag = rememberDragDropState<Int>()
+    val clock = LocalFrameClock.current
+    val size = ((LocalWindowSize.current.width.value - 44f) / 5f).coerceIn(36f, 58f)
     Row(horizontalArrangement = Arrangement.spacedByHorizontal(GameSpace.Xs)) {
-        ShowcaseHotbarItems.forEachIndexed { index, item ->
+        state.order.value.forEachIndexed { index, icon ->
+            val item = ShowcaseHotbarItems[icon.ordinal]
+            val end = state.cooldownEnds.getValue(icon)
+            val left = if (end.value > 0f) (end.value - clock.totalSeconds).coerceAtLeast(0f) else 0f
+            // Stop observing frame time when this slot is ready again.
+            if (left == 0f && end.value > 0f) end.value = 0f
+            val target = "slot.$index"
+            val hover = drag.active?.let { drag.targetAt(it.screenX, it.screenY) == target } ?: false
             Slot(
-                size = 54.dp,
+                size = size.dp,
                 tint = item.tint,
-                selected = state.selectedSlot.value == index,
+                selected = hover || state.selectedSlot.value == index,
+                dimmed = drag.active?.payload == index,
                 hotkey = (index + 1).toString(),
                 tag = item.tag,
                 count = item.count,
-                cooldownFraction = item.cooldown,
-                cooldownLabel = item.cooldownLabel,
+                cooldownFraction = left / 2f,
+                cooldownLabel = if (left > 0f) kotlin.math.ceil(left).toInt().toString() else null,
                 contentDescription = item.name,
-                onClick = { state.selectedSlot.value = index },
-                modifier = Modifier.testTag("hud.slot.$index"),
-            )
+                onClick = {
+                    state.selectedSlot.value = index
+                    if (clock.totalSeconds >= end.value) end.value = clock.totalSeconds + 2f
+                },
+                modifier = Modifier.testTag("hud.slot.$index").dropTarget(drag, target).dragSource(drag, index) {
+                    for (drop in drag.drainForOwner("slot")) {
+                        val to = drop.targetId?.substringAfter('.')?.toIntOrNull() ?: continue
+                        state.swap(drop.payload, to)
+                    }
+                    drag.consumeUnclaimed { true }
+                },
+            ) {
+                Image(icon.bitmap, null, Modifier.size(33.dp).background(Color.fromHex(0x182032)))
+            }
         }
     }
 }
 
 context(_: Composer)
 private fun FloatingShowcaseWindow(state: GameUiShowcaseState) {
+    val viewport = LocalWindowSize.current
     Window(
         id = "party-finder",
         title = "Party Finder",
-        width = 580.dp,
-        height = 468.dp,
-        initialX = 352.dp,
+        width = if (state.wide.value) 680.dp else (viewport.width.value - 348f).coerceIn(480f, 592f).dp,
+        initialX = if (viewport.width.value >= 840f) 336.dp else 12.dp,
         initialY = 64.dp,
         placeStore = state.placeStore,
-        onClose = { state.placeStore.clear("party-finder") },
+        onClose = { state.partyOpen.value = false },
+        headerActions = {
+            if (!LocalWindowSize.current.isCompact) {
+                Button(
+                    if (state.wide.value) "Shrink" else "Expand",
+                    { state.wide.value = !state.wide.value },
+                    compact = true,
+                    modifier = Modifier.testTag("party.resize"),
+                )
+                Button(
+                    "Reset",
+                    { state.wide.value = false; state.placeStore.clear("party-finder") },
+                    compact = true,
+                    modifier = Modifier.testTag("party.reset"),
+                )
+            }
+        },
         modifier = Modifier.testTag("showcase.window"),
     ) {
-        TabBar(
-            tabs = listOf(TabItem("Browse", badgeCount = 3), TabItem("Controls")),
-            selectedIndex = state.selectedTab.value,
-            onSelect = { state.selectedTab.value = it },
-        )
-        if (state.selectedTab.value == 0) {
-            BrowseTabBody(state)
-        } else {
-            ControlsTabBody(state)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(GameSpace.Sm)) {
+            TabBar(
+                tabs = listOf(TabItem("Browse", badgeCount = 3), TabItem("Controls")),
+                selectedIndex = state.selectedTab.value,
+                onSelect = { state.selectedTab.value = it },
+            )
+            if (state.selectedTab.value == 0) {
+                BrowseTabBody(state)
+            } else {
+                ControlsTabBody(state)
+            }
         }
     }
 }
 
 context(_: Composer)
 private fun BrowseTabBody(state: GameUiShowcaseState) {
-    val palette = gamePalette
     Input(
         state = state.filterState,
-        placeholder = "Search party, class, or dungeon...",
+        placeholder = "Search parties...",
         modifier = Modifier.fillMaxWidth(),
     )
-    PartyListingRow("Vanguard Raid", "Lv. 75-100  5/8 members", "Open", BadgeTone.Positive, "Join", ButtonVariant.Primary) {
-        state.dialogOpen.value = true
+    val query = state.filterState.text.trim()
+    val matches = remember(query) { parties.filter { it.name.contains(query, ignoreCase = true) } }
+    val pages = ((matches.size + 2) / 3).coerceAtLeast(1)
+    val page = state.page.value.coerceAtMost(pages - 1)
+    if (matches.isEmpty()) GameText("No matching parties")
+    for (index in page * 3 until minOf(page * 3 + 3, matches.size)) {
+        val party = matches[index]
+        PartyListingRow(
+            party.name,
+            party.meta,
+            party.tag,
+            party.tone,
+            if (party.tag == "Open") "Join" else "Apply",
+            if (party.tag == "Open") ButtonVariant.Primary else ButtonVariant.Outline,
+        ) { state.invite(party.name) }
     }
-    PartyListingRow("Sky Citadel", "Lv. 60-90   4/8 members", "Apply", BadgeTone.Accent, "Apply", ButtonVariant.Outline) {}
-    PartyListingRow("Crystal Cavern", "Lv. 50-80   7/8 members", "1 Spot", BadgeTone.Warning, "Apply", ButtonVariant.Outline) {}
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = GameSpace.Xs),
-        horizontalArrangement = Arrangement.SpaceBetweenHorizontal,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        GameText("Drag title bar to move window", color = palette.mutedForeground, size = GameType.Caption)
-        Pagination(page = state.page.value, pageCount = 4, onPageChange = { state.page.value = it })
-    }
+    if (pages > 1) Pagination(page = page, pageCount = pages, onPageChange = { state.page.value = it })
 }
+
+private data class Party(val name: String, val meta: String, val tag: String, val tone: BadgeTone)
+
+private val parties = listOf(
+    Party("Vanguard Raid", "Lv. 75-100   5/8 members", "Open", BadgeTone.Positive),
+    Party("Sky Citadel", "Lv. 60-90   4/8 members", "Apply", BadgeTone.Accent),
+    Party("Crystal Cavern", "Lv. 50-80   7/8 members", "1 Spot", BadgeTone.Warning),
+    Party("Amber Vale", "Lv. 40-60   3/8 members", "Open", BadgeTone.Positive),
+    Party("Frost Peak", "Lv. 65-90   6/8 members", "Apply", BadgeTone.Accent),
+    Party("Sunken Keep", "Lv. 70-95   7/8 members", "1 Spot", BadgeTone.Warning),
+)
 
 context(_: Composer)
 private fun PartyListingRow(
@@ -307,7 +379,7 @@ private fun PartyListingRow(
     onAction: () -> Unit,
 ) {
     val palette = gamePalette
-    Panel(Modifier.fillMaxWidth()) {
+    Panel(Modifier.fillMaxWidth().testTag("party.$name")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetweenHorizontal,
@@ -342,7 +414,7 @@ private fun ControlsTabBody(state: GameUiShowcaseState) {
                 Slider(
                     value = state.hudScale.value,
                     onValueChange = { state.hudScale.value = it },
-                    modifier = Modifier.width(180.dp),
+                    modifier = Modifier.width(112.dp),
                 )
             }
             SettingRow("Render Quality", subtitle = "Choose shading preset") {
