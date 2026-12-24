@@ -140,6 +140,7 @@ val verifyCiTestCoverage = tasks.register<VerifyCiTestCoverageTask>("verifyCiTes
             ":awake:core:state:desktopTest",
             ":awake:net:client-ktor:desktopTest",
             ":awake:ui:material3:desktopTest",
+            ":awake:ui:game:desktopTest",
             ":awake:compose:di:desktopTest",
             ":awake:tailwind:desktopTest",
             ":awake:terrain:desktopTest",
