@@ -144,6 +144,7 @@ include(":samples:ui-showcase")
 include(":samples:engine-showcase")
 include(":samples:engine-showcase:androidApp")
 include(":samples:compose-showcase")
+include(":samples:game-ui-showcase")
 include(":samples:server")
 include(":samples:net-demo")
 

@@ -493,6 +493,9 @@ jobs:
       - name: Build desktop demo
         run: scripts/gradle-retry.sh ./gradlew :samples:ui-showcase:desktopJar
 
+      - name: Test game UI showcase interactions and compile the browser sample
+        run: scripts/gradle-retry.sh ./gradlew :samples:game-ui-showcase:desktopTest :samples:game-ui-showcase:compileKotlinWasmJs
+
       # engine-showcase has complete multiplatform coverage across core ECS, physics, audio,
       # particles and navigation showcases.
       - name: Engine showcase sample (tests and desktop jar)
@@ -741,9 +744,8 @@ jobs:
           submodules: recursive
 
       - name: Setup JDK
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: ./.github/actions/setup-build-java
         with:
-          distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
       # This job keeps its own Gradle User Home cache. The basic provider restores only an exact

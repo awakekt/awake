@@ -1,0 +1,38 @@
+name: Set up build JDK
+description: Prefer the hosted macOS image's JDK so iOS builds can run without a vendor API lookup.
+inputs:
+  java-version:
+    description: JDK major version
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Select the preinstalled macOS JDK
+      id: image
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        MAJOR: ${{ inputs.java-version }}
+      run: |
+        set -euo pipefail
+        [[ "$MAJOR" =~ ^[0-9]+$ ]]
+        case "$RUNNER_ARCH" in
+          ARM64) key="JAVA_HOME_${MAJOR}_arm64" ;;
+          X64) key="JAVA_HOME_${MAJOR}_X64" ;;
+          *) exit 0 ;;
+        esac
+        home="${!key:-}"
+        if [[ -n "$home" && -x "$home/bin/javac" ]]; then
+          version=$("$home/bin/javac" -version)
+          echo "$version"
+          [[ "$version" == "javac $MAJOR."* ]]
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
+          echo "selected=true" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Set up Temurin on other runners
+      if: steps.image.outputs.selected != 'true'
+      uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
