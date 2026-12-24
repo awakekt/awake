@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-24
+
+### Added
+
+- Added `:samples:game-ui-showcase`, a runnable desktop and WasmJs starter sample demonstrating live theme and `Skin` switching across `:awake:ui:game` widgets (`Default Dark`, `Default Light`, `Bronze & Stone`, `Tactical Steel`, and bitmap `Retro 9-Slice` layered with `Skin + Skin`).
+Added `ColorContrast` WCAG luminance/contrast helpers in `:awake:core:color`, plus `SurfaceStyle` (zero-allocation procedural surfaces), per-part `Skin.ink(...)` foreground overrides, and `Skin + Skin` layering in `:awake:compose:foundation`.
+- Added `:awake:ui:game` (`com.awakekt.awake.ui:game`), a skinnable, themeable game UI design system built on `:awake:compose:foundation`, `:awake:compose:game`, and `:awake:core:color`, providing WCAG AA-verified `GamePalettes`, `GameMetrics`, `GameSkinKeys`, `GameTheme`, touch-aware controls (`Button`, `Input`, `Switch`, `Checkbox`, `Radio`, `Slider`, `TabBar`, `Pagination`, `Badge`, `EmptyState`, `SettingRow`), responsive chrome (`Window`, `Dialog`, `ListDetail`), and HUD primitives (`Gauge`, `Slot`, `UnitFrame`, `TooltipCard`).
+
 ## [0.106.0] - 2026-12-22
 
 ### Added
