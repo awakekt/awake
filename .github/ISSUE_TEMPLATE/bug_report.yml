@@ -93,6 +93,25 @@ body:
     validations:
       required: true
   - type: textarea
+    id: visual_comparison
+    attributes:
+      label: Current vs Expected — Visual
+      description: Attach or link a simple before/after sketch, diagram, screenshot, graph, or comparison matrix. Label observed evidence separately from proposed behavior. For non-visual changes, use a flow or evidence matrix rather than a decorative image.
+      placeholder: |
+        Current: [observed state / source]
+        Expected: [target state / acceptance criterion]
+        Visual: [attach or link the comparison]
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: State the observable or testable conditions that distinguish current from expected.
+      placeholder: "- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
     id: logs
     attributes:
       label: Logs, Stack Traces, or Screenshots

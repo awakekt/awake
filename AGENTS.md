@@ -18,6 +18,19 @@ game "a private consumer pack", describe its formats generically ("a legacy tile
 format"), and use neutral fixture names ("Harbor Town"). Check the diff and any PR or issue text
 for such names before committing or posting.
 
+## Visual plans and evidence
+
+Every issue, PR, and milestone must include a concise visual comparison. Show current versus
+expected behavior (or current capability versus target), the gap, and testable acceptance
+criteria. Use a minimal annotated sketch, diagram, screenshot, graph, or evidence matrix
+appropriate to the change; distinguish observed evidence from proposed concepts and omit
+decorative detail. No fabricated measurements or render evidence.
+
+For milestones, maintain a linked tracker visualizing capability status, planned work, and
+verification. For PRs, link the issue's plan and show the actual change and verification state;
+the existing Render Evidence workflow remains authoritative for render comparisons. Follow
+`awake-milestone-workflow` in the owning skill bundle for the workflow.
+
 ## Skill precedence and technology boundaries
 
 Project-owned `awake-*` skills are authoritative for Awake engine code and the
