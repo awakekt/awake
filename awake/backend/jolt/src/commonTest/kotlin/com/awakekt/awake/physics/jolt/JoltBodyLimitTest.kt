@@ -9,6 +9,7 @@ import com.awakekt.awake.core.math.Quat
 import com.awakekt.awake.core.math.Vec3f
 import com.awakekt.awake.physics.BoxShape
 import com.awakekt.awake.physics.MotionType
+import com.awakekt.awake.physics.PhysicsWorldConfig
 import com.awakekt.awake.physics.SphereShape
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -19,7 +20,9 @@ import kotlin.test.assertNotNull
 class JoltBodyLimitTest {
     @Test
     fun aWorldHoldsAndStepsMoreBodiesThanTheOldLimits() = runTest {
-        val world = createJoltPhysicsWorld()
+        val world = createJoltPhysicsWorld(
+            config = PhysicsWorldConfig.Mobile.copy(maxBodies = 16_384),
+        )
         try {
             val boxes = List(BODIES) { index ->
                 world.createBody(BOX, Vec3f((index % ROW) * SPACING, 0f, (index / ROW) * SPACING), Quat.IDENTITY, MotionType.STATIC)
