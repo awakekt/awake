@@ -32,11 +32,24 @@ Fixes #
 
 ## Visual evidence
 
+### Current vs expected (required)
+
+<!-- Attach or link a compact before/after sketch, diagram, screenshot, graph, or evidence matrix.
+For API, build, or other headless work, show the behavior/flow or evidence matrix. Link the
+issue visual, distinguish proposed concepts from observed results, and state acceptance criteria
+and verification status. Do not invent measurements or use a concept sketch in place of actual
+render evidence. -->
+
+- Current:
+- Expected:
+- Visual comparison:
+- Acceptance criteria / verification status:
+
 <!-- Engine rendering: the Render Evidence workflow comments before/after renders of the parity
 scenarios automatically. If your change is visible somewhere those scenarios don't cover (a sample,
 a UI component, a new pass), add a scenario to `RenderEvidence.kt` or attach screenshots here. -->
 
-Rendered by the Render Evidence workflow.
+Render Evidence workflow (where applicable):
 
 ## Change hygiene
 

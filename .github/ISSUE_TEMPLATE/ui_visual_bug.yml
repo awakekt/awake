@@ -92,9 +92,17 @@ body:
   - type: textarea
     id: evidence
     attributes:
-      label: Screenshot or Recording
-      description: Required for visual issues. Attach an image or short recording, or write “Not applicable” for a non-visual interaction/accessibility issue.
-      placeholder: "Drag and drop evidence here, or write Not applicable."
+      label: Current vs Expected — Visual
+      description: Attach or link the current screenshot or recording and the expected reference, sketch, or interaction flow. For non-visual accessibility changes, use a focus or interaction diagram. Label proposed and observed evidence distinctly.
+      placeholder: "Attach or link the current and expected comparison."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: State the observable or testable conditions that distinguish current from expected.
+      placeholder: "- [ ] ..."
     validations:
       required: true
   - type: textarea
