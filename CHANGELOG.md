@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.107.1] - 2026-12-26
+
+### Fixed
+
+- Accept zero scene movement speeds so stationary actors can retain a controller, matching runtime movement behavior. Keep negative speeds invalid and expose the same range to editors.
+
 ## [0.107.0] - 2026-12-24
 
 ### Added
