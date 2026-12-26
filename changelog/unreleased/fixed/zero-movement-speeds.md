@@ -1,1 +1,0 @@
-- Accept zero scene movement speeds so stationary actors can retain a controller, matching runtime movement behavior. Keep negative speeds invalid and expose the same range to editors.
