@@ -8,6 +8,7 @@ package com.awakekt.awake.scene.controls
 import com.awakekt.awake.ecs.World
 import com.awakekt.awake.scene.controls.movement.MatrixRelativeMovementSystem
 import com.awakekt.awake.scene.controls.movement.MovementControl
+import com.awakekt.awake.scene.controls.movement.SceneMovementControl
 import com.awakekt.awake.scene.core.transform.Transform
 import kotlin.math.PI
 import kotlin.math.abs
@@ -16,6 +17,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class RunAndTurnTest {
+    @Test
+    fun zeroSceneSpeedsStayStillWhileNegativeSpeedsRemainInvalid() {
+        val scene = SceneMovementControl(speed = 0f, runSpeed = 0f)
+        assertTrue(scene.validate("anchor").isEmpty())
+        assertTrue(SceneMovementControl().validate("default").isEmpty())
+        assertTrue(SceneMovementControl(speed = -1f).validate("walk").isNotEmpty())
+        assertTrue(SceneMovementControl(runSpeed = -1f).validate("run").isNotEmpty())
+        control.speed = scene.speed
+        control.runSpeed = scene.runSpeed
+        repeat(STEPS) { system.update(world, STEP) }
+        assertEquals(0f, transform.position.z)
+        control.run = true
+        repeat(STEPS) { system.update(world, STEP) }
+        assertEquals(0f, transform.position.z)
+    }
+
     private val world = World()
     private val transform = Transform()
     private val control = MovementControl().apply {
