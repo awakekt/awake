@@ -1,0 +1,1 @@
+- Configure the Jolt capacity regression explicitly so Android device tests cover 10,501 bodies without increasing production mobile limits.
