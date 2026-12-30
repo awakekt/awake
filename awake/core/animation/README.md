@@ -34,6 +34,8 @@ implementation(project(":awake:core:animation"))
   ground-adaptation IK solvers.
 - `BoneMask` and `AnimationPose.blendMasked` / `blendAdditive` — zero-allocation partial-body
   masking and additive pose layering on top of locomotion.
+- `SpringBoneSolver` advances a chain of joints. `ClothGridSolver` advances a rectangular
+  surface with pinned vertices, stretch, shear, bending resistance and capsule contacts.
 - `Skeleton.validate`, `validateSkinWeights`, `RigProblem`, `RigValidationConfig`, `RigProfile`
   (`Humanoid`, `Quadruped`, `Avian`, `SplineChain`, `matchProfile`, `detectProfile`), and `RigHealer`
   (`normalizeSkinWeights`, `pruneSkinWeights`, `recomputeInverseBindMatrices`, `compactUnusedJoints`)
@@ -100,8 +102,53 @@ locomotion.update(player, x, y, z, deltaSeconds, grounded = true)
 val pose = player.update(deltaSeconds)
 ```
 
+## A moving cloth panel
+
+Give each panel its own solver. Supply positions in metres as row-major XYZ triples. Start
+from an unfolded rest shape. The distance to the nearest pin in that shape limits how
+far each free vertex can travel from its anchor. This example pins the top edge of a
+hanging panel with 5 cm spacing.
+
+```kotlin
+import com.awakekt.awake.core.animation.ClothGridSolver
+
+val columns = 9
+val rest = FloatArray(columns * 13 * 3) { i ->
+    val vertex = i / 3
+    when (i % 3) {
+        0 -> (vertex % columns) * 0.05f
+        1 -> -(vertex / columns) * 0.05f
+        else -> 0f
+    }
+}
+val targets = rest.copyOf()
+val cloth = ClothGridSolver(columns, rest, IntArray(columns) { it })
+val positions = FloatArray(rest.size)
+
+fun fixedTick(railX: Float, gustZ: Float) {
+    for (i in 0 until columns) targets[i * 3] = rest[i * 3] + railX
+    cloth.step(targets, accelerationZ = gustZ)
+    cloth.writePositions(positions)
+}
+```
+
+Call `fixedTick` once per `cloth.config.stepSeconds` of simulation time, 1/60 s by default.
+Update pin targets after evaluating the animated pose. Keep gravity, wind acceleration,
+pins and collision shapes in the same coordinate space. To follow a limb, update the
+endpoints of a `ClothCapsule` before each tick and pass the list as `colliders`. Equal
+endpoints give a sphere. After a teleport, call `cloth.reset` with the whole repositioned
+panel to clear its velocity.
+
+Use `positions` to drive a mesh or a set of controls. Keep UVs and indices stable and
+refresh normals if the surface is lit. More iterations or shorter ticks can reduce
+stretch at extra CPU cost. When halving the tick duration, use
+`1 - sqrt(1 - drag)` to preserve the same damping over two steps.
+Contacts only test free particles at each tick. Choose grid spacing and step size small
+enough for the obstacle. Thin objects can pass between particles or through the panel
+between ticks. The solver does not handle self-collision.
+
 ## Scope
 
-Skeletal pose evaluation, blending, frame-index playback, and position-driven locomotion clip
-selection. GPU joint matrix palette generation, skinning shaders, and applying frames to image
+Skeletal pose evaluation, blending, secondary motion, frame-index playback, and position-driven
+locomotion clip selection. GPU joint matrix palette generation, skinning shaders, and applying frames to image
 atlases belong downstream.
