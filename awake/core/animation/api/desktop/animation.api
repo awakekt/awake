@@ -302,6 +302,47 @@ public final class com/awakekt/awake/core/animation/CcdIkSolver {
 	public static synthetic fun solve$default (Lcom/awakekt/awake/core/animation/CcdIkSolver;Lcom/awakekt/awake/core/animation/AnimationPose;Lcom/awakekt/awake/core/math/Vec3f;FILjava/lang/Object;)V
 }
 
+public final class com/awakekt/awake/core/animation/ClothCapsule {
+	public fun <init> (Lcom/awakekt/awake/core/math/Vec3f;Lcom/awakekt/awake/core/math/Vec3f;F)V
+	public final fun getEnd ()Lcom/awakekt/awake/core/math/Vec3f;
+	public final fun getRadius ()F
+	public final fun getStart ()Lcom/awakekt/awake/core/math/Vec3f;
+}
+
+public final class com/awakekt/awake/core/animation/ClothGridConfig {
+	public fun <init> ()V
+	public fun <init> (FIFFF)V
+	public synthetic fun <init> (FIFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()F
+	public final fun component2 ()I
+	public final fun component3 ()F
+	public final fun component4 ()F
+	public final fun component5 ()F
+	public final fun copy (FIFFF)Lcom/awakekt/awake/core/animation/ClothGridConfig;
+	public static synthetic fun copy$default (Lcom/awakekt/awake/core/animation/ClothGridConfig;FIFFFILjava/lang/Object;)Lcom/awakekt/awake/core/animation/ClothGridConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBendStiffness ()F
+	public final fun getDrag ()F
+	public final fun getIterations ()I
+	public final fun getShearStiffness ()F
+	public final fun getStepSeconds ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/awakekt/awake/core/animation/ClothGridSolver {
+	public static final field XYZ I
+	public fun <init> (I[F[ILcom/awakekt/awake/core/animation/ClothGridConfig;)V
+	public synthetic fun <init> (I[F[ILcom/awakekt/awake/core/animation/ClothGridConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColumns ()I
+	public final fun getConfig ()Lcom/awakekt/awake/core/animation/ClothGridConfig;
+	public final fun getRows ()I
+	public final fun reset ([F)V
+	public final fun step ([FFFFLjava/util/List;)V
+	public static synthetic fun step$default (Lcom/awakekt/awake/core/animation/ClothGridSolver;[FFFFLjava/util/List;ILjava/lang/Object;)V
+	public final fun writePositions ([F)V
+}
+
 public final class com/awakekt/awake/core/animation/CompactedSkin {
 	public fun <init> (Lcom/awakekt/awake/core/animation/Skin;[I)V
 	public final fun getJointRemap ()[I
