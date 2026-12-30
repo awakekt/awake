@@ -280,26 +280,13 @@ class SpringBoneSolver(
 
     private fun resolveSphere(colWs: IkPoseWorkspace, col: SpringCollider.Sphere, point: Vec3f) {
         transformLocalPoint(colWs, col.boneIndex, col.offsetX, col.offsetY, col.offsetZ, colliderPosA)
-        pushOutsidePoint(colliderPosA, col.radius + config.hitRadius, point)
+        projectCapsule(point, colliderPosA, colliderPosA, col.radius + config.hitRadius)
     }
 
     private fun resolveCapsule(colWs: IkPoseWorkspace, col: SpringCollider.Capsule, point: Vec3f) {
         transformLocalPoint(colWs, col.boneIndex, col.startX, col.startY, col.startZ, colliderPosA)
         transformLocalPoint(colWs, col.boneIndex, col.endX, col.endY, col.endZ, colliderPosB)
-        val abx = colliderPosB.x - colliderPosA.x
-        val aby = colliderPosB.y - colliderPosA.y
-        val abz = colliderPosB.z - colliderPosA.z
-        val abLenSq = abx * abx + aby * aby + abz * abz
-        val t = if (abLenSq > SplineIkMath.EPSILON) {
-            val apx = point.x - colliderPosA.x
-            val apy = point.y - colliderPosA.y
-            val apz = point.z - colliderPosA.z
-            ((apx * abx + apy * aby + apz * abz) / abLenSq).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        colliderPosA.set(colliderPosA.x + abx * t, colliderPosA.y + aby * t, colliderPosA.z + abz * t)
-        pushOutsidePoint(colliderPosA, col.radius + config.hitRadius, point)
+        projectCapsule(point, colliderPosA, colliderPosB, col.radius + config.hitRadius)
     }
 
     private fun transformLocalPoint(
@@ -319,22 +306,6 @@ class SpringBoneSolver(
             bonePosScratch.y + rotatedScratch.y,
             bonePosScratch.z + rotatedScratch.z,
         )
-    }
-
-    private fun pushOutsidePoint(center: Vec3f, minRadius: Float, point: Vec3f) {
-        val dx = point.x - center.x
-        val dy = point.y - center.y
-        val dz = point.z - center.z
-        val distSq = dx * dx + dy * dy + dz * dz
-        if (distSq < minRadius * minRadius) {
-            val dist = sqrt(distSq)
-            if (dist > SplineIkMath.EPSILON) {
-                val scale = minRadius / dist
-                point.set(center.x + dx * scale, center.y + dy * scale, center.z + dz * scale)
-            } else {
-                point.set(center.x, center.y + minRadius, center.z)
-            }
-        }
     }
 
     private fun shortestArcInto(fromUnit: Vec3f, toUnit: Vec3f, out: Quat) {
