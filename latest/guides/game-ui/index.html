@@ -5409,8 +5409,7 @@ decoded image, so draw nothing, or a placeholder, until then:</p>
   path both name is decoded once, and Compose draws the same image the canvas does.</li>
 <li><strong>Freed on a scene switch.</strong> What the last scene's UI asked for is dropped when the next scene
   starts. A path the next scene asks for is read again.</li>
-<li><strong>A missing path never throws.</strong> It stays null and is logged once. <code>LocalAssetImages.current
-  ?.failure(path)</code> says why, for a window that shows a fallback.</li>
+<li><strong>A missing path never throws.</strong> It stays null and is logged once. <code>LocalAssetImages.current ?.failure(path)</code> says why, for a window that shows a fallback.</li>
 </ul>
 <p>An app that runs its own Compose host provides both itself, and owns their lifetime:
 <code>ProvideAssets(files, AssetImages(files, scope)) { ... }</code>. Call <code>reset(images)</code> on the cache when its

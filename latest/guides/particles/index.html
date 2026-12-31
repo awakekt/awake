@@ -3687,8 +3687,7 @@ fits, and <code>burstCount</code> still caps the total.</p>
 <p><code>ParticleDynamics</code>: <code>followEntity</code> moves <code>origin</code> to that entity's world position every frame (a
 child node's from its world matrix as of the last transform pass);
 <code>dynamicSpawnRate</code> replaces <code>spawnRate</code> with its result every frame.</p>
-<p>For a one-shot burst, <code>spawnParticleBurst(world, mesh, material, position, count, spawnRate,
-lifetime, startAlpha, baseVelocity, ...)</code> creates an entity with a <code>burstCount</code> emitter and returns
+<p>For a one-shot burst, <code>spawnParticleBurst(world, mesh, material, position, count, spawnRate, lifetime, startAlpha, baseVelocity, ...)</code> creates an entity with a <code>burstCount</code> emitter and returns
 it. <code>ParticleSystem</code> destroys it when the burst is over.</p>
 <h2 id="2d-particles-scene2d">2D particles (<code>scene2d</code>)</h2>
 <p>In 2D scenes (<code>awake:scene:scene2d</code>), place <code>particle_emitter_2d</code> on a node to emit quads on the XY

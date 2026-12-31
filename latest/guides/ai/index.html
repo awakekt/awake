@@ -3716,13 +3716,7 @@ many perceivers look in a frame, by count and by time.</p>
 <p>In a scene, give agents <code>perceiver</code> and targets <code>perceivable</code>, and put the faction table in a
 <code>factions</code> component. A played project runs perception for them, seeing through the physics world
 when it has one and the navigation grid otherwise:</p>
-<p><code>json title="scene nodes"
-{ "name": "Map", "components": [ { "component": "factions",
-    "relations": [ { "from": "watch", "to": "thieves", "relation": "hostile" } ] } ] },
-{ "name": "Guard", "components": [
-    { "component": "perceiver", "faction": "watch", "settings": { "sight": { "focusRange": 15 } } },
-    { "component": "behavior_tree", "asset": "ai/guard.tree.json" } ] },
-{ "name": "Thief", "components": [ { "component": "perceivable", "faction": "thieves" } ] }</code> It writes <code>perception.target</code>, <code>perception.target.position</code>,
+<p><code>json title="scene nodes" { "name": "Map", "components": [ { "component": "factions", "relations": [ { "from": "watch", "to": "thieves", "relation": "hostile" } ] } ] }, { "name": "Guard", "components": [ { "component": "perceiver", "faction": "watch", "settings": { "sight": { "focusRange": 15 } } }, { "component": "behavior_tree", "asset": "ai/guard.tree.json" } ] }, { "name": "Thief", "components": [ { "component": "perceivable", "faction": "thieves" } ] }</code> It writes <code>perception.target</code>, <code>perception.target.position</code>,
 <code>perception.sees-hostile</code>, <code>perception.hostiles</code> and <code>perception.noise.position</code> to the agent's
 blackboard, and trees and machines can ask <code>ai.perception.sees</code>, <code>ai.perception.remembers</code> and
 <code>ai.perception.heard</code>.</p>

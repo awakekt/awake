@@ -3368,8 +3368,7 @@ bytes posted to it that it hasn't taken yet. Send-side backpressure can rely on 
 <h2 id="how-it-works">How it works</h2>
 <p>The page and the worker exchange messages. The page posts <code>{t: 'open', url}</code> once, then each packet
 as a bare <code>ArrayBuffer</code> it transfers, then <code>{t: 'close'}</code>. The worker posts <code>{t: 'open'}</code> when the
-socket opens, <code>{t: 'm', data, at}</code> for each binary message with its buffer transferred, <code>{t: 'b',
-buffered, taken}</code> for <code>bufferedAmount</code> and the bytes it has taken, and <code>{t: 'x', code, reason, error}</code>
+socket opens, <code>{t: 'm', data, at}</code> for each binary message with its buffer transferred, <code>{t: 'b', buffered, taken}</code> for <code>bufferedAmount</code> and the bytes it has taken, and <code>{t: 'x', code, reason, error}</code>
 when the socket closes. Every packet that came before a close is handed on before it. A text message
 is not a packet and is ignored.</p>
 <p>A connection doesn't reconnect: when it closes, connect again. Answering the server's pings is your
