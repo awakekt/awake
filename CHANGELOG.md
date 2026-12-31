@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-31
+
+### Added
+
+- **Simulate pinned cloth panels in `:awake:core:animation`.** `ClothGridSolver` advances a rectangular grid with moving anchors, gravity, wind, stretch and fold resistance, and sphere or capsule contacts. Spring bones and cloth share the same capsule projection, including particles exactly on the capsule axis.
+
+### Fixed
+
+- Configure the Jolt capacity regression explicitly so Android device tests cover 10,501 bodies without increasing production mobile limits.
+
 ## [0.107.1] - 2026-12-26
 
 ### Fixed
