@@ -1,0 +1,1 @@
+- **Simulate pinned cloth panels in `:awake:core:animation`.** `ClothGridSolver` advances a rectangular grid with moving anchors, gravity, wind, stretch and fold resistance, and sphere or capsule contacts. Spring bones and cloth share the same capsule projection, including particles exactly on the capsule axis.
