@@ -22,12 +22,16 @@ game or tool code across desktop, mobile, and the web.
 
 ## Run headlessly
 
-Both workflows run without opening Studio. Choose the one that matches your input.
+Both workflows run on a desktop or CI host without opening Studio. Choose by input.
 
 | Starting point | Build or check | Preview |
 |---|---|---|
 | A Kotlin desktop game | Gradle tests and distribution tasks | `awake record` runs the compiled game with its HUD and audio |
 | A saved Studio project (`awake.project.json`) | `awake validate` and `awake scene list` | `awake render` for a scene or `awake capture` for a scripted sequence |
+
+The CLI runs on the JVM. The game ZIP and `awake record` use a desktop build.
+To ship on [other targets](#supported-targets), start from the [Kotlin game template](https://github.com/awakekt/awake-template)
+or the [Studio project player](https://github.com/awakekt/awake-project-template) and build each target separately.
 
 Build the [Core CLI](awake/project/cli/README.md) once from this checkout with Java 25.
 Add `awake/project/cli/build/install/awake/bin` to your `PATH`.
@@ -171,16 +175,18 @@ contains the complete module map.
 
 ## Supported targets
 
-Awake is designed for Kotlin Multiplatform projects targeting:
+Share gameplay in Kotlin Multiplatform. Each platform has its own launcher and graphics backend.
+Run these tasks from the template project, outside the Core checkout.
 
-- Desktop JVM
-- Android
-- iOS
-- WebAssembly/browser
+| Game target | Graphics | Build or run |
+|---|---|---|
+| Desktop JVM | Vulkan (MoltenVK on macOS) | `./gradlew :app:desktopApp:run` |
+| Android | Vulkan | `./gradlew :app:androidApp:assembleDebug` with the Android SDK |
+| iOS | MoltenVK | Open the iOS app in Xcode on macOS |
+| WebAssembly/browser | WebGPU | `./gradlew :app:webApp:wasmJsBrowserDistribution` |
 
-Desktop uses Vulkan (MoltenVK on macOS and iOS), Android uses Vulkan, and the browser uses
-WebGPU. Use the examples and [release notes](https://github.com/awakekt/awake/releases) as the
-compatibility reference for the version you are using.
+Check platform-specific behavior on the target. A desktop recording verifies only that build.
+See the [release notes](https://github.com/awakekt/awake/releases) for version compatibility.
 
 ## Application security
 
