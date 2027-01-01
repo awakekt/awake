@@ -1,0 +1,1 @@
+- Package desktop games with the game-distribution Gradle plugin and record compiled gameplay, including the HUD and audio, with `awake record`.

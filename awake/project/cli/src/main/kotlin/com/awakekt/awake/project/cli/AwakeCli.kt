@@ -54,6 +54,7 @@ class AwakeCli(
         "director" -> director(arguments)
         "storyboard" -> storyboard(arguments)
         "capture" -> capture(arguments)
+        "record" -> record(arguments)
         "render" -> render(arguments)
         "bundle" -> bundle(arguments)
         "mcp" -> OK.also { AwakeMcp(ProjectScenes(projectRoot(arguments.value("project"))), workingDir).serve(input(), out) }
@@ -258,7 +259,28 @@ class AwakeCli(
             hudOverride = hudOverride,
             keepFrames = arguments.flag("keep-frames"),
         )
-        val report = TrailerCapture(project).capture(request)
+        return printCapture(arguments, TrailerCapture(project).capture(request))
+    }
+
+    private fun record(arguments: CliArguments): Int {
+        arguments.requireRecordingOptions()
+        if (arguments.words.size != 2) throw UsageException("record needs one installed game directory")
+        val game = workingDir.resolve(arguments.required(1, "game"))
+        val output = workingDir.resolve(arguments.value("output") ?: "game.mp4")
+        val request = TrailerCaptureRequest(
+            segments = emptyList(),
+            output = output,
+            format = CaptureFormat.fromOutputOrLabel(output, arguments.value("format")),
+            width = arguments.int("width", DEFAULT_WIDTH, PIXELS),
+            height = arguments.int("height", DEFAULT_HEIGHT, PIXELS),
+            fps = arguments.int("fps", DEFAULT_FPS, 1..RECORD_TICKS),
+            keepFrames = arguments.flag("keep-frames"),
+        )
+        val frames = arguments.int("frames", request.fps * 60, FRAMES)
+        return printCapture(arguments, recordGame(game, request, frames))
+    }
+
+    private fun printCapture(arguments: CliArguments, report: TrailerCaptureReport): Int {
         if (arguments.flag("json")) {
             out.appendLine(PRETTY_JSON.encodeToString(TrailerCaptureReport.serializer(), report))
         } else {
@@ -381,6 +403,7 @@ class AwakeCli(
             |  awake stage <scene>                            Inspect a scene's world-space entities, lights, rails, cameras and audio.
             |  awake director validate <file> [--scene <s>]   Validate a .director.json script or .reel.json trailer reel.
             |  awake storyboard <scene> --director <file>     Render a multi-shot storyboard contact sheet PNG and framing report.
+            |  awake record <installDir> [--frames <limit>]  Run a trusted compiled game headless (60 ticks/s, default 60 s).
             |  awake capture [scene] --director <f>|--reel <f> Record a deterministic headless gameplay trailer (MP4/WebM/GIF/PNG+WAV).
             |  awake render <scene> [--output <png>]          Play a scene headless and save what its camera sees.
             |  awake bundle <index> --output <dir>            Pack a project index's files into content bundles.

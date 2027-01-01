@@ -20,6 +20,49 @@ game or tool code across desktop, mobile, and the web.
 - **Multiple backends** — Vulkan for native targets and WebGPU for the web.
 - **Native UI runtime** — build retained UI with Awake's own UI and Shadcn component modules.
 
+## Run headlessly
+
+Both workflows run without opening Studio. Choose the one that matches your input.
+
+| Starting point | Build or check | Preview |
+|---|---|---|
+| A Kotlin desktop game | Gradle tests and distribution tasks | `awake record` runs the compiled game with its HUD and audio |
+| A saved Studio project (`awake.project.json`) | `awake validate` and `awake scene list` | `awake render` for a scene or `awake capture` for a scripted sequence |
+
+Build the [Core CLI](awake/project/cli/README.md) once from this checkout with Java 25.
+Add `awake/project/cli/build/install/awake/bin` to your `PATH`.
+
+```sh
+./gradlew :awake:project:cli:installDist
+```
+
+### Build and record a Kotlin game
+
+In your JVM game, apply the [game distribution plugin and register a GameRecording provider](awake/project/cli/README.md#packaging-and-recording-a-compiled-game).
+From the game directory, replace `demo` with your distribution name.
+
+```sh
+./gradlew check installDist distZip
+awake record build/install/demo --fps 24 --frames 240 --output demo.mp4
+```
+
+The ZIP is in `build/distributions`. Recording executes the installed game code. Use a trusted
+build and a compatible graphics driver. MP4 encoding requires FFmpeg.
+
+### Check and render a saved Studio project
+
+Point the CLI at the directory containing the manifest. Use a scene path from the list.
+
+```sh
+awake validate path/to/project
+awake scene list --project path/to/project
+awake render scenes/main.scene.json --project path/to/project --backend vulkan --output preview.png
+```
+
+Validation and scene inspection need no GPU. Rendering needs a [supported backend](awake/project/cli/README.md#rendering).
+For agent access to files, use [`awake mcp`](awake/project/cli/README.md#serving-an-ai-agent).
+Studio's separate `--mcp` launcher connects to a running editor.
+
 ## Awake Studio
 
 [Awake Studio](https://studio.awakekt.com/) is the visual editor for Awake Engine. It edits 2D and

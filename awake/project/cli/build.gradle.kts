@@ -17,7 +17,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     // The fixture project's own capability has a component, whose schema is @Serializable.
     alias(libs.plugins.kotlin.serialization)
-    application
+    id("com.awakekt.awake.plugin.game-distribution")
     id("com.awakekt.awake.plugin.dokka")
     id("com.awakekt.awake.plugin.detekt")
     id("com.awakekt.awake.plugin.spotless")
@@ -154,37 +154,4 @@ tasks.register<Test>("renderTest") {
 // `run` from the repository root, so a relative project path is from there rather than this module.
 tasks.named<JavaExec>("run") {
     workingDir = rootProject.projectDir
-}
-
-// Several Core modules build jars of one name (scene:runtime and project:runtime both build
-// runtime-desktop.jar), which the distribution's lib folder can't hold side by side. Each module's jar
-// is named after the module's path there, and the start scripts list the same names.
-fun distributedName(jar: File): String {
-    val module = jar.parentFile?.takeIf { it.name == "libs" }?.parentFile?.takeIf { it.name == "build" }?.parentFile
-    return if (module == null || !module.startsWith(rootDir)) jar.name else module.relativeTo(rootDir).invariantSeparatorsPath.replace('/', '-') + "-" + jar.name
-}
-
-val distributionLibsDir = layout.buildDirectory.dir("distribution-libs")
-val distributionLibs = tasks.register<Sync>("distributionLibs") {
-    from(tasks.jar)
-    from(configurations.runtimeClasspath)
-    into(distributionLibsDir)
-    eachFile { name = distributedName(file) }
-}
-
-tasks.named<CreateStartScripts>("startScripts") {
-    // The runtime classpath's own order, under the names lib holds.
-    val ordered = provider {
-        (tasks.jar.get().outputs.files + configurations.runtimeClasspath.get()).map { distributionLibsDir.get().file(distributedName(it)).asFile }
-    }
-    classpath = files(ordered).builtBy(distributionLibs)
-}
-
-distributions {
-    main {
-        contents {
-            // An archive puts lib under a top folder, so the file's own folder is what names it.
-            eachFile { if (relativePath.parent?.lastName == "lib") name = distributedName(file) }
-        }
-    }
 }
