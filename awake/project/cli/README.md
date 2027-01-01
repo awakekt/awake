@@ -26,6 +26,7 @@ awake/project/cli/build/install/awake/bin/awake validate path/to/project
 | `awake stage <scene>` | Inspects a scene's composed world-space entities, lights, cameras, rails, stage markers, and project audio/director/take assets on CPU |
 | `awake director validate <file> [--scene <scene>]` | Validates a `.director.json` script or `.reel.json` trailer reel against the project's scenes, rails, cameras, takes, and audio assets |
 | `awake storyboard <scene> --director <file> [--guides] [--output <png>]` | Renders a multi-shot storyboard contact sheet PNG (or single shot with `--shot <id> --at <0..1>`) plus quantitative framing/occlusion/luminance telemetry |
+| `awake record <installDir> --output game.mp4` | Records a trusted compiled desktop game, its HUD and game audio on a fixed simulation clock |
 | `awake capture [scene] --director <file> \| --reel <file> --output <path>` | Records a deterministic headless gameplay trailer (MP4/WebM/GIF or PNG sequence + sample-accurate mixed WAV) with `--preset`, `--take`, `--audio`, and `--hud` |
 | `awake render <scene> [--output <png>]` | Plays the scene headless and saves what its primary camera sees |
 | `awake bundle <index> --output <dir>` | Packs the files a loose project index lists into content bundles under `<dir>/bundles`, named by SHA-256, and writes the bundled index to `<dir>/project.index.json`: see [Content bundles](../../../website/docs/guides/content-bundles.md) |
@@ -43,6 +44,54 @@ hand-written scene keeps its layout, its old component names and the fields it l
 defaults, and a one-line scene, as Studio saves it, stays on one line. Where the file spells a field
 another way than the codec does, such as a colour's `x` for `r`, the object holding it is written as
 the codec spells it, so nothing is left that reads differently from what was set.
+
+## Packaging and recording a compiled game
+
+For a JVM game, apply `com.awakekt.awake.plugin.game-distribution` at the matching Core plugin version
+and set `application { mainClass.set("example.MainKt") }`. The plugin applies Gradle's application
+plugin. Its `installDist`, `distZip` and `distTar` outputs contain an ordered `lib/awake-classpath.jar`.
+Dependencies with colliding names receive a group or project prefix. Keep the whole installation
+together. The index also keeps Windows launch commands short.
+
+For recording, implement `com.awakekt.awake.project.runtime.GameRecording` in the desktop game.
+Provide a public no-argument constructor. Put its fully qualified name on one line in
+`src/main/resources/META-INF/services/com.awakekt.awake.project.runtime.GameRecording`.
+The host loads exactly one provider from the local installation with the CLI's Core libraries
+taking precedence. This **executes game code**. Use trusted installations with compatible Core
+and backend versions. No project manifest or editor is needed.
+
+```kotlin
+class Demo : GameRecording {
+    private val round = DemoRound()
+
+    override fun create(audio: AudioPlayer): GraphicsEngine =
+        VulkanEngine(round.app(audio), ProjectRenderPlan)
+
+    override fun beforeTick(tick: Long) {
+        round.applyCommandsAndCamera(tick)
+    }
+
+    override fun finished() = round.done
+}
+```
+
+Return a fresh, unstarted engine. The host owns startup, offscreen surface, final presented
+pixels, audio mixer and disposal. Use the supplied player for sound. Keep gameplay and camera
+scripting in the provider. Each tick is 1/60 s, numbered from zero, regardless of output FPS.
+The game can stop early via `finished()`. Otherwise recording stops at the frame limit, which
+defaults to one minute. An explicit frame count is a ceiling. Use `--frames` for longer sessions.
+
+```sh
+./gradlew installDist distZip
+awake record build/install/demo --fps 24 --frames 2880 --output demo.mp4 --json
+awake record build/install/demo --width 960 --height 540 --frames 12 --output frames --format png-sequence
+```
+
+Use Java 25 for the CLI and a supported graphics driver. Output defaults to 1280 by 720,
+60 fps, `game.mp4`. The command accepts 1–60 fps and 1–36,000 frames. MP4 and WebM use FFmpeg.
+PNG sequences and optional WAV need no external encoder. GIF uses gifski or FFmpeg and is silent.
+`--keep-frames` also saves individual PNGs. Use a fresh directory for each image sequence.
+Use `awake capture` for scene files, director scripts, input takes or reel editing.
 
 ## Rendering
 

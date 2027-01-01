@@ -32,6 +32,11 @@ internal class CliArguments private constructor(
     /** The word at [index] after the command's own words, or a usage error naming [what] is missing. */
     fun required(index: Int, what: String): String = words.getOrNull(index) ?: throw UsageException("missing $what")
 
+    fun requireRecordingOptions() {
+        val unknown = (flags + values.keys) - setOf("output", "format", "fps", "width", "height", "frames", "json", "keep-frames")
+        if (unknown.isNotEmpty()) throw UsageException("record does not support --${unknown.first()}")
+    }
+
     companion object {
         private val FLAGS = setOf("json", "dry-run", "help", "opaque-ids", "prune", "guides", "keep-frames")
         private val VALUED = setOf(

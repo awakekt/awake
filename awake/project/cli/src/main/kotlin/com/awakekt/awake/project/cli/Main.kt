@@ -12,6 +12,6 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
     val stdout = System.out
     // `awake mcp` speaks MCP on stdout, so whatever a library prints goes to stderr instead.
-    if (args.firstOrNull() == "mcp") System.setOut(System.err)
+    if (args.firstOrNull() == "mcp" || (args.firstOrNull() == "record" && "--json" in args)) System.setOut(System.err)
     exitProcess(AwakeCli(out = stdout, err = System.err, workingDir = File("").absoluteFile).run(args.toList()))
 }

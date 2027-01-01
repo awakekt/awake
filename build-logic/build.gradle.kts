@@ -15,6 +15,7 @@ version = extra["gitDerivedVersion"] as String
 
 val publicPluginIds = setOf(
     "com.awakekt.awake.plugin.application",
+    "com.awakekt.awake.plugin.game-distribution",
     "com.awakekt.awake.plugin.library",
     "com.awakekt.awake.plugin.project-content",
     "com.awakekt.awake.plugin.shader-pipeline",

@@ -423,60 +423,7 @@ internal class TrailerCapture(private val project: ProjectScenes) {
         if (request.segments.isEmpty()) throw CommandFailure("capture needs at least one scene segment")
         val step = 1f / request.fps.toFloat()
         val aspect = request.width.toFloat() / request.height.toFloat()
-        val mixer = OfflineAudioMixer(sampleRate = AUDIO_SAMPLE_RATE)
-
-        // Start external --audio override on the shared offline mixer if supplied.
-        request.audioOverride?.let { overrideFile ->
-            if (!overrideFile.isFile) throw UsageException("no audio file ${overrideFile.path}")
-            val clip = WavDecoder.decode(overrideFile.name, overrideFile.name, overrideFile.readBytes())
-                ?: throw CommandFailure("unsupported audio format (expected uncompressed PCM WAV): ${overrideFile.path}")
-            mixer.playMusic(clip, volume = 1f, loop = false)
-        }
-
-        val tempDir = Files.createTempDirectory("awake-capture").toFile()
-        var videoProcess: Process? = null
-        var videoStdin: OutputStream? = null
-        var rawVideoTarget: File? = null
-        var framesDir: File? = null
-        var encoderLabel = "png-sequence"
-
-        var totalFrames = 0
-        var luminanceSum = 0.0
-
-        try {
-            when (request.format) {
-                CaptureFormat.PngSequence -> {
-                    request.output.mkdirs()
-                    framesDir = request.output
-                    encoderLabel = "png-sequence"
-                }
-
-                CaptureFormat.Gif -> {
-                    framesDir = if (request.keepFrames) {
-                        request.output.absoluteFile.parentFile.resolve("${request.output.nameWithoutExtension}-frames").also(File::mkdirs)
-                    } else {
-                        tempDir.resolve("frames").also(File::mkdirs)
-                    }
-                    encoderLabel = if (findExecutable("gifski") != null) "gifski" else "ffmpeg"
-                }
-
-                CaptureFormat.Mp4, CaptureFormat.Webm -> {
-                    val ffmpeg = findExecutable("ffmpeg")
-                        ?: throw CommandFailure("ffmpeg was not found on PATH; install ffmpeg or capture to a directory (--format png-sequence)")
-                    encoderLabel = "ffmpeg"
-                    if (request.keepFrames) {
-                        framesDir = request.output.absoluteFile.parentFile
-                            .resolve("${request.output.nameWithoutExtension}-frames")
-                            .also(File::mkdirs)
-                    }
-                    rawVideoTarget = tempDir.resolve("video_only.${request.format.label}")
-                    val cmd = buildRawVideoFfmpegCommand(ffmpeg, request, rawVideoTarget)
-                    val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                    videoProcess = proc
-                    videoStdin = proc.outputStream
-                }
-            }
-
+        RecordingOutput.write(request) { mixer, present ->
             val renderHelper = ProjectRender(project)
             for (segment in request.segments) {
                 val sceneName = project.relative(segment.sceneFile)
@@ -523,14 +470,7 @@ internal class TrailerCapture(private val project: ProjectScenes) {
                                 if (pose != null) {
                                     applyFrameOverlays(rgba, request.width, request.height, pose.fadeBlack, pose.letterboxAspect)
                                 }
-                                luminanceSum += measureAverageLuminance(rgba, request.width, request.height).toDouble()
-                                totalFrames++
-
-                                videoStdin?.write(rgba)
-                                framesDir?.let { dir ->
-                                    val pngFile = dir.resolve("frame_${totalFrames.toString().padStart(FRAME_PAD, '0')}.png")
-                                    RenderedImage(request.width, request.height, rgba).writePng(pngFile)
-                                }
+                                present(rgba)
                             }
                         } finally {
                             session.renderer.waitIdle()
@@ -539,14 +479,82 @@ internal class TrailerCapture(private val project: ProjectScenes) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** The director and compiled-game hosts share one encoder, audio timeline and PNG fallback. */
+internal object RecordingOutput {
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    suspend fun write(
+        request: TrailerCaptureRequest,
+        draw: suspend (OfflineAudioMixer, (ByteArray) -> Unit) -> Unit,
+    ): TrailerCaptureReport {
+        val mixer = OfflineAudioMixer(sampleRate = AUDIO_SAMPLE_RATE)
+
+        val tempDir = Files.createTempDirectory("awake-capture").toFile()
+        var videoProcess: Process? = null
+        var videoStdin: OutputStream? = null
+        var rawVideoTarget: File? = null
+        var framesDir: File? = null
+        var encoderLabel = "png-sequence"
+
+        var totalFrames = 0
+        var luminanceSum = 0.0
+
+        try {
+            startAudioOverride(request, mixer)
+            when (request.format) {
+                CaptureFormat.PngSequence -> {
+                    request.output.mkdirs()
+                    framesDir = request.output
+                    encoderLabel = "png-sequence"
+                }
+
+                CaptureFormat.Gif -> {
+                    framesDir = if (request.keepFrames) {
+                        request.output.absoluteFile.parentFile.resolve("${request.output.nameWithoutExtension}-frames").also(File::mkdirs)
+                    } else {
+                        tempDir.resolve("frames").also(File::mkdirs)
+                    }
+                    encoderLabel = if (findExecutable("gifski") != null) "gifski" else "ffmpeg"
+                }
+
+                CaptureFormat.Mp4, CaptureFormat.Webm -> {
+                    val ffmpeg = findExecutable("ffmpeg")
+                        ?: throw CommandFailure("ffmpeg was not found on PATH; install ffmpeg or capture to a directory (--format png-sequence)")
+                    encoderLabel = "ffmpeg"
+                    if (request.keepFrames) {
+                        framesDir = request.output.absoluteFile.parentFile
+                            .resolve("${request.output.nameWithoutExtension}-frames")
+                            .also(File::mkdirs)
+                    }
+                    rawVideoTarget = tempDir.resolve("video_only.${request.format.label}")
+                    val cmd = buildRawVideoFfmpegCommand(ffmpeg, request, rawVideoTarget)
+                    val proc = ProcessBuilder(cmd).redirectError(tempDir.resolve("encoder.log")).start()
+                    videoProcess = proc
+                    videoStdin = proc.outputStream
+                }
+            }
+
+            draw(mixer) { rgba ->
+                check(rgba.size == request.width * request.height * 4) { "Expected an RGBA frame at the requested size" }
+                luminanceSum += measureAverageLuminance(rgba, request.width, request.height).toDouble()
+                totalFrames++
+                videoStdin?.write(rgba)
+                framesDir?.let { dir ->
+                    val pngFile = dir.resolve("frame_${totalFrames.toString().padStart(FRAME_PAD, '0')}.png")
+                    RenderedImage(request.width, request.height, rgba).writePng(pngFile)
+                }
+            }
 
             // Close raw video stdin and check ffmpeg encoding exit status.
             videoStdin?.flush()
             videoStdin?.close()
             videoStdin = null
             videoProcess?.let { proc ->
-                val log = proc.inputStream.bufferedReader().readText()
                 val exit = proc.waitFor()
+                val log = tempDir.resolve("encoder.log").readText()
                 if (exit != 0) throw CommandFailure("ffmpeg failed (exit $exit): $log")
             }
 
@@ -567,7 +575,7 @@ internal class TrailerCapture(private val project: ProjectScenes) {
 
             val savedWavPath = if (request.format == CaptureFormat.PngSequence && wavFile != null) wavFile.path else null
             val keptDirPath = if (request.keepFrames && request.format != CaptureFormat.PngSequence) framesDir?.path else null
-            TrailerCaptureReport(
+            return TrailerCaptureReport(
                 output = request.output.path,
                 format = request.format.label,
                 encoder = encoderLabel,
@@ -575,7 +583,7 @@ internal class TrailerCapture(private val project: ProjectScenes) {
                 height = request.height,
                 fps = request.fps,
                 framesCaptured = totalFrames,
-                durationSeconds = totalFrames * step,
+                durationSeconds = totalFrames.toFloat() / request.fps,
                 averageLuminance = if (totalFrames > 0) (luminanceSum / totalFrames).toFloat() else 0f,
                 audioPeakAmplitude = peakAudio,
                 audioWav = savedWavPath,
@@ -584,7 +592,18 @@ internal class TrailerCapture(private val project: ProjectScenes) {
         } finally {
             runCatching { videoStdin?.close() }
             runCatching { videoProcess?.destroyForcibly() }
+            mixer.dispose()
             tempDir.deleteRecursively()
+        }
+    }
+
+    private fun startAudioOverride(request: TrailerCaptureRequest, mixer: OfflineAudioMixer) {
+        // Start external --audio override on the shared offline mixer if supplied.
+        request.audioOverride?.let { overrideFile ->
+            if (!overrideFile.isFile) throw UsageException("no audio file ${overrideFile.path}")
+            val clip = WavDecoder.decode(overrideFile.name, overrideFile.name, overrideFile.readBytes())
+                ?: throw CommandFailure("unsupported audio format (expected uncompressed PCM WAV): ${overrideFile.path}")
+            mixer.playMusic(clip, volume = 1f, loop = false)
         }
     }
 
@@ -703,11 +722,9 @@ internal class TrailerCapture(private val project: ProjectScenes) {
         if (exit != 0) throw CommandFailure("$label failed (exit $exit): $output")
     }
 
-    private companion object {
-        const val AUDIO_SAMPLE_RATE = 48_000
-        const val AUDIO_SILENCE_EPSILON = 1e-5f
-        const val FRAME_PAD = 6
-    }
+    private const val AUDIO_SAMPLE_RATE = 48_000
+    private const val AUDIO_SILENCE_EPSILON = 1e-5f
+    private const val FRAME_PAD = 6
 }
 
 /** Loads all uncompressed WAV clips referenced by [script] under [projectRoot]. */
